@@ -1,0 +1,22 @@
+package model
+
+import (
+	"net/netip"
+	"time"
+)
+
+// Device syslog gönderen bir FortiGate cihazının kaydıdır.
+type Device struct {
+	DevID, DevName, Transport string
+	SourceIP                  netip.Addr
+	FirstSeen, LastSeen       time.Time
+}
+
+// Stats collector'ın periyodik sayaç anlık görüntüsüdür.
+type Stats struct {
+	Ts   time.Time
+	Host string
+
+	Received, Parsed, ParseErrors, Truncated, Written uint64
+	Spooled, SpoolReplayed, Dropped, UDPKernelDrops   uint64
+}
