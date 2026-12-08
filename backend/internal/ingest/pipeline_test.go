@@ -1,0 +1,229 @@
+package ingest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/store"
+)
+
+var _ Sink = (*store.Writer)(nil)
+
+type fakeSink struct {
+	mu       sync.Mutex
+	failN    int
+	calls    []int
+	logs     []model.Log
+	upserts  [][]model.Device
+	upsertFn int
+}
+
+func (f *fakeSink) InsertLogs(_ context.Context, l []model.Log) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failN > 0 {
+		f.failN--
+		return errors.New("down")
+	}
+	f.calls = append(f.calls, len(l))
+	f.logs = append(f.logs, l...)
+	return nil
+}
+
+func (f *fakeSink) UpsertDevices(_ context.Context, d []model.Device) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.upsertFn > 0 {
+		f.upsertFn--
+		return errors.New("down")
+	}
+	f.upserts = append(f.upserts, append([]model.Device(nil), d...))
+	return nil
+}
+
+func (f *fakeSink) rows() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.logs)
+}
+
+func fgMsg(devid string, i int) model.Message {
+	m := mkMsg(fmt.Sprintf(`<189>date=2024-05-01 time=10:00:00 devname="fw-%s" devid="%s" logid="0000000013" type="traffic" subtype="forward" level="notice" msg="n%d"`, devid, devid, i))
+	m.Received = time.Now()
+	return m
+}
+
+func startPipe(t *testing.T, cfg PipelineConfig, sink Sink, sp *Spool, c *Counters) (chan model.Message, context.CancelFunc, chan error) {
+	t.Helper()
+	in := make(chan model.Message, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	p := NewPipeline(cfg, sink, sp, c)
+	go func() { done <- p.Run(ctx, in) }()
+	return in, cancel, done
+}
+
+func newSpool(t *testing.T) *Spool {
+	sp, err := OpenSpool(t.TempDir(), 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sp
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	for i := 0; i < 300; i++ {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("zaman aşımı")
+}
+
+func TestPipeline_FlushByRows(t *testing.T) {
+	s := &fakeSink{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxRows: 3, BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, newSpool(t), &Counters{})
+	for i := 0; i < 7; i++ {
+		in <- fgMsg("A", i)
+	}
+	waitFor(t, func() bool { return s.rows() == 6 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if fmt.Sprint(s.calls) != "[3 3 1]" {
+		t.Fatalf("calls=%v", s.calls)
+	}
+}
+
+func TestPipeline_FlushByTime(t *testing.T) {
+	s := &fakeSink{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: 50 * time.Millisecond, ReplayInterval: time.Hour}, s, newSpool(t), &Counters{})
+	defer func() { cancel(); <-done }()
+	in <- fgMsg("A", 1)
+	time.Sleep(150 * time.Millisecond)
+	if s.rows() != 1 {
+		t.Fatalf("rows=%d", s.rows())
+	}
+}
+
+func TestPipeline_SinkDownThenUp(t *testing.T) {
+	s := &fakeSink{failN: 3}
+	sp := newSpool(t)
+	c := &Counters{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxRows: 5, BatchMaxWait: 20 * time.Millisecond, ReplayInterval: 20 * time.Millisecond}, s, sp, c)
+	const n = 20
+	for i := 0; i < n; i++ {
+		in <- fgMsg("A", i)
+		time.Sleep(5 * time.Millisecond)
+	}
+	waitFor(t, func() bool { _, _, ok, _ := sp.Oldest(); return s.rows() == n && !ok })
+	cancel()
+	<-done
+	if s.rows() != n || sp.Size() != 0 {
+		t.Fatalf("rows=%d spool=%d", s.rows(), sp.Size())
+	}
+	st := c.Snapshot()
+	if st.Spooled == 0 || st.Dropped != 0 || st.SpoolReplayed != st.Spooled || st.Received != n {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestPipeline_ShutdownFlush(t *testing.T) {
+	s := &fakeSink{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, newSpool(t), &Counters{})
+	in <- fgMsg("A", 1)
+	in <- fgMsg("A", 2)
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+	if s.rows() != 2 {
+		t.Fatalf("rows=%d", s.rows())
+	}
+}
+
+func TestPipeline_ChannelClosedFlushes(t *testing.T) {
+	s := &fakeSink{}
+	in, _, done := startPipe(t, PipelineConfig{BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, newSpool(t), &Counters{})
+	in <- fgMsg("A", 1)
+	close(in)
+	<-done
+	if s.rows() != 1 {
+		t.Fatalf("rows=%d", s.rows())
+	}
+}
+
+func TestPipeline_StartupReplaysExistingSpool(t *testing.T) {
+	sp := newSpool(t)
+	for f := 0; f < 3; f++ {
+		var ms []model.Message
+		for i := 0; i < 4; i++ {
+			ms = append(ms, fgMsg("A", f*10+i))
+		}
+		if err := sp.Write(ms); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &fakeSink{}
+	c := &Counters{}
+	_, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: time.Hour, ReplayInterval: 10 * time.Millisecond}, s, sp, c)
+	waitFor(t, func() bool { return s.rows() == 12 })
+	cancel()
+	<-done
+	if c.Snapshot().SpoolReplayed != 12 || sp.Size() != 0 {
+		t.Fatalf("%+v size=%d", c.Snapshot(), sp.Size())
+	}
+}
+
+func TestPipeline_DeviceUpsert(t *testing.T) {
+	s := &fakeSink{upsertFn: 1}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: 20 * time.Millisecond, ReplayInterval: time.Hour}, s, newSpool(t), &Counters{})
+	in <- fgMsg("A", 1)
+	in <- fgMsg("B", 2)
+	waitFor(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.upserts) > 0 })
+	cancel()
+	<-done
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.upserts[0]) != 2 {
+		t.Fatalf("upserts=%+v", s.upserts)
+	}
+}
+
+func TestPipeline_UnparsedCounted(t *testing.T) {
+	s := &fakeSink{}
+	c := &Counters{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: 20 * time.Millisecond, ReplayInterval: time.Hour}, s, newSpool(t), c)
+	in <- mkMsg("<189>garbage")
+	waitFor(t, func() bool { return s.rows() == 1 })
+	cancel()
+	<-done
+	if s.logs[0].Type != "unparsed" || c.Snapshot().ParseErrors != 1 {
+		t.Fatalf("type=%q %+v", s.logs[0].Type, c.Snapshot())
+	}
+	prev := c.Snapshot()
+	c.Received.Add(5)
+	if d := c.Delta(prev); d.Received != 5 || d.ParseErrors != 0 {
+		t.Fatalf("%+v", d)
+	}
+}
+
+func TestPipeline_SpoolFullDrops(t *testing.T) {
+	sp, _ := OpenSpool(t.TempDir(), 10)
+	s := &fakeSink{failN: 1000}
+	c := &Counters{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: 20 * time.Millisecond, ReplayInterval: time.Hour}, s, sp, c)
+	in <- fgMsg("A", 1)
+	waitFor(t, func() bool { return c.Snapshot().Dropped == 1 })
+	cancel()
+	<-done
+}
