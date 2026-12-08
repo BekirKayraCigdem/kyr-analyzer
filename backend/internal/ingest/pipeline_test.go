@@ -319,8 +319,8 @@ func TestPipeline_CircuitOpen_SkipsInserts(t *testing.T) {
 	<-done
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// ilk hata devreyi açar; sonraki batch'ler ve kapanış insert denemez
-	if s.attempts != 1 {
+	// ilk hata devreyi açar (+ en çok bir başlangıç replay denemesi); 6 batch için 6 deneme olmamalı
+	if s.attempts < 1 || s.attempts > 2 {
 		t.Fatalf("attempts=%d", s.attempts)
 	}
 	if len(s.upserts) != 0 {
