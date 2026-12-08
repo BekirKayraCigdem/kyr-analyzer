@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"testing"
 	"time"
 
@@ -18,8 +19,12 @@ func TestMigrate_AppliesAllOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	if len(applied) != 5 {
-		t.Fatalf("applied = %v, 5 eleman bekleniyordu", applied)
+	files, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != len(files) || len(files) < 6 {
+		t.Fatalf("applied = %v, %d dosya bekleniyordu", applied, len(files))
 	}
 	applied, err = Migrate(ctx, conn, migrations.FS)
 	if err != nil {
@@ -71,7 +76,7 @@ func TestRollups_Populate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cnt, sent uint64
-	if err := conn.QueryRow(ctx, "SELECT sum(cnt), sum(sentbyte) FROM events_1m WHERE action = 'accept'").Scan(&cnt, &sent); err != nil {
+	if err := conn.QueryRow(ctx, "SELECT sum(cnt), sum(sent_bytes) FROM events_1m WHERE action = 'accept'").Scan(&cnt, &sent); err != nil {
 		t.Fatal(err)
 	}
 	if cnt != 2 || sent != 300 {

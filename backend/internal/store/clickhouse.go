@@ -36,7 +36,8 @@ const insertLogsSQL = `INSERT INTO logs (ts, received_at, devid, devname, vd, lo
 policyid, policyname, poluuid, service, srcintf, dstintf, srcintfrole, dstintfrole, srccountry, dstcountry,
 app, appcat, user, hostname, url, attack, severity, virus, crscore, crlevel, msg,
 srcip, dstip, transip, source_ip, srcport, dstport, trans_port, proto,
-sentbyte, rcvdbyte, sentpkt, rcvdpkt, sessionid, duration, transport, extra, raw)`
+sentbyte, rcvdbyte, sentpkt, rcvdpkt, sessionid, duration, sentdelta, rcvddelta, trandisp, craction,
+transport, extra, raw)`
 
 // InsertLogs kayıtları tek batch ile yazar. Hata durumunda yeniden denemez.
 func (w *Writer) InsertLogs(ctx context.Context, logs []model.Log) error {
@@ -49,11 +50,14 @@ func (w *Writer) InsertLogs(ctx context.Context, logs []model.Log) error {
 	for i := range strs {
 		strs[i] = make([]string, n)
 	}
-	u32 := [3][]uint32{make([]uint32, n), make([]uint32, n), make([]uint32, n)} // policyid, crscore, duration
+	u32 := [4][]uint32{make([]uint32, n), make([]uint32, n), make([]uint32, n), make([]uint32, n)} // policyid, crscore, duration, craction
 	ips := [4][]netip.Addr{make([]netip.Addr, n), make([]netip.Addr, n), make([]netip.Addr, n), make([]netip.Addr, n)}
 	ports := [3][]uint16{make([]uint16, n), make([]uint16, n), make([]uint16, n)}
 	proto := make([]uint8, n)
-	u64 := [5][]uint64{make([]uint64, n), make([]uint64, n), make([]uint64, n), make([]uint64, n), make([]uint64, n)}
+	var u64 [7][]uint64 // sentbyte, rcvdbyte, sentpkt, rcvdpkt, sessionid, sentdelta, rcvddelta
+	for i := range u64 {
+		u64[i] = make([]uint64, n)
+	}
 	extra := make([]map[string]string, n)
 	empty := map[string]string{} // paylaşılan; yalnızca okunur
 	for i := range logs {
@@ -62,11 +66,12 @@ func (w *Writer) InsertLogs(ctx context.Context, logs []model.Log) error {
 		for j, f := range logStrCols {
 			strs[j][i] = f(l)
 		}
-		u32[0][i], u32[1][i], u32[2][i] = l.PolicyID, l.CRScore, l.Duration
+		u32[0][i], u32[1][i], u32[2][i], u32[3][i] = l.PolicyID, l.CRScore, l.Duration, l.CRAction
 		ips[0][i], ips[1][i], ips[2][i], ips[3][i] = toV6(l.SrcIP), toV6(l.DstIP), toV6(l.TransIP), toV6(l.SourceIP)
 		ports[0][i], ports[1][i], ports[2][i] = l.SrcPort, l.DstPort, l.TransPort
 		proto[i] = l.Proto
 		u64[0][i], u64[1][i], u64[2][i], u64[3][i], u64[4][i] = l.SentByte, l.RcvdByte, l.SentPkt, l.RcvdPkt, l.SessionID
+		u64[5][i], u64[6][i] = l.SentDelta, l.RcvdDelta
 		if l.Extra != nil {
 			extra[i] = l.Extra
 		} else {
@@ -85,8 +90,10 @@ func (w *Writer) InsertLogs(ctx context.Context, logs []model.Log) error {
 		ips[0], ips[1], ips[2], ips[3],
 		ports[0], ports[1], ports[2], proto,
 		u64[0], u64[1], u64[2], u64[3], u64[4],
-		u32[2], // duration
-		strs[27], extra, strs[28],
+		u32[2],         // duration
+		u64[5], u64[6], // sentdelta, rcvddelta
+		strs[27], u32[3], // trandisp, craction
+		strs[28], extra, strs[29], // transport, extra, raw
 	}
 	batch, err := w.conn.PrepareBatch(ctx, insertLogsSQL)
 	if err != nil {
@@ -133,6 +140,7 @@ var logStrCols = []func(*model.Log) string{
 	func(l *model.Log) string { return l.Virus },
 	func(l *model.Log) string { return l.CRLevel },
 	func(l *model.Log) string { return l.Msg },
+	func(l *model.Log) string { return l.TranDisp },
 	func(l *model.Log) string { return l.Transport },
 	func(l *model.Log) string { return l.Raw },
 }

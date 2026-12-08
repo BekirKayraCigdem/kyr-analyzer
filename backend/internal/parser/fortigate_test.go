@@ -162,3 +162,52 @@ func TestParse_AllSamples(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_DeltaAndPromotedFields(t *testing.T) {
+	// interim (long-live) log: sentdelta/rcvddelta mevcut
+	l := Parse(msgOf(`<189>devid="FGT1" type="traffic" logid="0000000020" sentbyte=43506 rcvdbyte=900 sentdelta=5793 rcvddelta=120 trandisp="snat" craction=131072`), time.UTC)
+	if l.SentByte != 43506 || l.SentDelta != 5793 || l.RcvdDelta != 120 || l.TranDisp != "snat" || l.CRAction != 131072 {
+		t.Errorf("interim: %+v", l)
+	}
+	for _, k := range []string{"sentdelta", "rcvddelta", "trandisp", "craction"} {
+		if _, ok := l.Extra[k]; ok {
+			t.Errorf("%s Extra'da kaldı", k)
+		}
+	}
+	// delta yoksa toplam bu satıra aittir
+	l = Parse(msgOf(`<189>devid="FGT1" type="traffic" logid="0000000013" sentbyte=100 rcvdbyte=200`), time.UTC)
+	if l.SentDelta != 100 || l.RcvdDelta != 200 {
+		t.Errorf("no delta: sent=%d rcvd=%d", l.SentDelta, l.RcvdDelta)
+	}
+	// geçersiz delta Extra'ya gider ve toplam kullanılır
+	l = Parse(msgOf(`<189>devid="FGT1" type="traffic" sentbyte=100 sentdelta=abc`), time.UTC)
+	if l.SentDelta != 100 || l.Extra["sentdelta"] != "abc" {
+		t.Errorf("bad delta: sent=%d extra=%v", l.SentDelta, l.Extra)
+	}
+}
+
+func TestParse_TooOldTs(t *testing.T) {
+	et := strconv.FormatInt(testRecv.Add(-31*24*time.Hour).UnixNano(), 10)
+	l := Parse(msgOf(`<189>type="x" eventtime=`+et), time.UTC)
+	if !l.Ts.Equal(testRecv) || l.Extra["ts_invalid"] != et {
+		t.Errorf("31 gün önce: Ts=%v Extra=%v", l.Ts, l.Extra)
+	}
+	et = strconv.FormatInt(testRecv.Add(-29*24*time.Hour).UnixNano(), 10)
+	l = Parse(msgOf(`<189>type="x" eventtime=`+et), time.UTC)
+	if !l.Ts.Equal(testRecv.Add(-29*24*time.Hour)) || l.Extra != nil {
+		t.Errorf("29 gün önce: Ts=%v Extra=%v", l.Ts, l.Extra)
+	}
+}
+
+func TestParse_NonFortiGateKVIsUnparsed(t *testing.T) {
+	// Palo Alto benzeri: KV ayrışıyor ama type/devid yok
+	l := Parse(msgOf(`<14>Dec  8 13:00:00 pa-fw foo=bar baz=qux`), time.UTC)
+	if l.Type != "unparsed" {
+		t.Errorf("Type=%q, unparsed bekleniyordu", l.Type)
+	}
+	// yalnızca devid olan satır parsed sayılır
+	l = Parse(msgOf(`<189>devid="FGT1" foo=bar`), time.UTC)
+	if l.Type == "unparsed" {
+		t.Errorf("devid'li satır unparsed oldu")
+	}
+}

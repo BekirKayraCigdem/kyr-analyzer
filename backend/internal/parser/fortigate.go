@@ -12,6 +12,9 @@ import (
 
 var minValidTs = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// maxTsAge Received'dan bu kadar eski zaman damgaları geçersiz sayılır (saat hatası).
+const maxTsAge = 30 * 24 * time.Hour
+
 func str(f func(*model.Log) *string) func(*model.Log, string) bool {
 	return func(l *model.Log, v string) bool { *f(l) = v; return true }
 }
@@ -102,10 +105,12 @@ var fieldSetters = map[string]func(*model.Log, string) bool{
 	"virus":       str(func(l *model.Log) *string { return &l.Virus }),
 	"crlevel":     str(func(l *model.Log) *string { return &l.CRLevel }),
 	"msg":         str(func(l *model.Log) *string { return &l.Msg }),
+	"trandisp":    str(func(l *model.Log) *string { return &l.TranDisp }),
 
 	"policyid": u32(func(l *model.Log) *uint32 { return &l.PolicyID }),
 	"duration": u32(func(l *model.Log) *uint32 { return &l.Duration }),
 	"crscore":  u32(func(l *model.Log) *uint32 { return &l.CRScore }),
+	"craction": u32(func(l *model.Log) *uint32 { return &l.CRAction }),
 
 	"srcip":   addr(func(l *model.Log) *netip.Addr { return &l.SrcIP }),
 	"dstip":   addr(func(l *model.Log) *netip.Addr { return &l.DstIP }),
@@ -122,13 +127,17 @@ var fieldSetters = map[string]func(*model.Log, string) bool{
 	"sentpkt":   u64(func(l *model.Log) *uint64 { return &l.SentPkt }),
 	"rcvdpkt":   u64(func(l *model.Log) *uint64 { return &l.RcvdPkt }),
 	"sessionid": u64(func(l *model.Log) *uint64 { return &l.SessionID }),
+	"sentdelta": u64(func(l *model.Log) *uint64 { return &l.SentDelta }),
+	"rcvddelta": u64(func(l *model.Log) *uint64 { return &l.RcvdDelta }),
 }
 
 // timeKeys zaman hesabında tüketilen, Extra'ya gitmeyen anahtarlardır.
 var timeKeys = map[string]bool{"date": true, "time": true, "tz": true, "eventtime": true}
 
 // Parse bir syslog mesajını model.Log'a çevirir; hata döndürmez. Ayrıştırılamazsa
-// Type="unparsed", Ts=Received olur. Extra boşsa nil'dir.
+// ya da satırda type ve devid yoksa (FortiGate dışı kaynak) Type="unparsed" olur.
+// Zaman yoksa veya geçersizse (gelecekte >1 sa, 2000 öncesi, Received'dan >30 gün
+// eski) Ts=Received olur. Extra boşsa nil'dir.
 func Parse(msg model.Message, defaultLoc *time.Location) model.Log {
 	recv := msg.Received.UTC().Truncate(time.Millisecond)
 	l := model.Log{
@@ -143,11 +152,18 @@ func Parse(msg model.Message, defaultLoc *time.Location) model.Log {
 		l.Type = "unparsed"
 		return l
 	}
+	haveSentDelta, haveRcvdDelta := false, false
 	for k, v := range kv {
 		if timeKeys[k] {
 			continue
 		}
 		if set, ok := fieldSetters[k]; ok && set(&l, v) {
+			switch k {
+			case "sentdelta":
+				haveSentDelta = true
+			case "rcvddelta":
+				haveRcvdDelta = true
+			}
 			continue
 		}
 		if l.Extra == nil {
@@ -155,12 +171,23 @@ func Parse(msg model.Message, defaultLoc *time.Location) model.Log {
 		}
 		l.Extra[k] = v
 	}
+	if !haveSentDelta {
+		l.SentDelta = l.SentByte
+	}
+	if !haveRcvdDelta {
+		l.RcvdDelta = l.RcvdByte
+	}
+	// FortiGate satırı her zaman type ve/veya devid taşır; ikisi de yoksa
+	// (ör. Palo Alto) kayıt FortiGate değildir ve rollup'lara girmemelidir.
+	if l.Type == "" && l.DevID == "" {
+		l.Type = "unparsed"
+	}
 
 	ts, orig, ok := computeTs(kv, defaultLoc)
 	switch {
 	case !ok && orig == "":
 		// zaman bilgisi hiç yok: Ts = Received
-	case !ok || ts.After(recv.Add(time.Hour)) || ts.Before(minValidTs):
+	case !ok || ts.After(recv.Add(time.Hour)) || ts.Before(minValidTs) || ts.Before(recv.Add(-maxTsAge)):
 		if l.Extra == nil {
 			l.Extra = make(map[string]string)
 		}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -178,5 +180,76 @@ func TestWriter_InsertStats(t *testing.T) {
 	g.Ts = ts
 	if g != s {
 		t.Fatalf("got %+v want %+v", g, s)
+	}
+}
+
+// TestWriter_InsertLogs_AllColumnsDistinct her kolona farklı bir değer yazar ve
+// kolon adına göre geri okur; insertLogsSQL ile cols sırası kayarsa yakalar.
+func TestWriter_InsertLogs_AllColumnsDistinct(t *testing.T) {
+	conn := newTestDB(t)
+	ctx := context.Background()
+	if _, err := Migrate(ctx, conn, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Date(2026, 12, 8, 10, 0, 0, 123e6, time.UTC)
+	in := model.Log{
+		Ts: ts, ReceivedAt: ts.Add(time.Second),
+		DevID: "s_devid", DevName: "s_devname", VD: "s_vd", LogID: "s_logid", Type: "s_type", Subtype: "s_subtype",
+		Level: "s_level", Action: "s_action", PolicyName: "s_policyname", PolUUID: "s_poluuid", Service: "s_service",
+		SrcIntf: "s_srcintf", DstIntf: "s_dstintf", SrcIntfRole: "s_srcintfrole", DstIntfRole: "s_dstintfrole",
+		SrcCountry: "s_srccountry", DstCountry: "s_dstcountry", App: "s_app", AppCat: "s_appcat", User: "s_user",
+		Hostname: "s_hostname", URL: "s_url", Attack: "s_attack", Severity: "s_severity", Virus: "s_virus",
+		CRLevel: "s_crlevel", Msg: "s_msg", Transport: "s_transport", TranDisp: "s_trandisp",
+		PolicyID: 1, Duration: 2, CRScore: 3, CRAction: 4,
+		SrcIP: netip.MustParseAddr("10.0.0.1"), DstIP: netip.MustParseAddr("10.0.0.2"),
+		TransIP: netip.MustParseAddr("10.0.0.3"), SourceIP: netip.MustParseAddr("10.0.0.4"),
+		SrcPort: 5, DstPort: 6, TransPort: 7, Proto: 8,
+		SentByte: 9, RcvdByte: 10, SentPkt: 11, RcvdPkt: 12, SessionID: 13, SentDelta: 14, RcvdDelta: 15,
+		Extra: map[string]string{"k": "s_extra"}, Raw: "s_raw",
+	}
+	if err := NewWriter(conn).InsertLogs(ctx, []model.Log{in}); err != nil {
+		t.Fatal(err)
+	}
+	var g model.Log
+	cols := []struct {
+		name string
+		dst  any
+	}{
+		{"ts", &g.Ts}, {"received_at", &g.ReceivedAt},
+		{"devid", &g.DevID}, {"devname", &g.DevName}, {"vd", &g.VD}, {"logid", &g.LogID}, {"type", &g.Type},
+		{"subtype", &g.Subtype}, {"level", &g.Level}, {"action", &g.Action}, {"policyname", &g.PolicyName},
+		{"poluuid", &g.PolUUID}, {"service", &g.Service}, {"srcintf", &g.SrcIntf}, {"dstintf", &g.DstIntf},
+		{"srcintfrole", &g.SrcIntfRole}, {"dstintfrole", &g.DstIntfRole}, {"srccountry", &g.SrcCountry},
+		{"dstcountry", &g.DstCountry}, {"app", &g.App}, {"appcat", &g.AppCat}, {"user", &g.User},
+		{"hostname", &g.Hostname}, {"url", &g.URL}, {"attack", &g.Attack}, {"severity", &g.Severity},
+		{"virus", &g.Virus}, {"crlevel", &g.CRLevel}, {"msg", &g.Msg}, {"transport", &g.Transport},
+		{"trandisp", &g.TranDisp},
+		{"policyid", &g.PolicyID}, {"duration", &g.Duration}, {"crscore", &g.CRScore}, {"craction", &g.CRAction},
+		{"srcip", &g.SrcIP}, {"dstip", &g.DstIP}, {"transip", &g.TransIP}, {"source_ip", &g.SourceIP},
+		{"srcport", &g.SrcPort}, {"dstport", &g.DstPort}, {"trans_port", &g.TransPort}, {"proto", &g.Proto},
+		{"sentbyte", &g.SentByte}, {"rcvdbyte", &g.RcvdByte}, {"sentpkt", &g.SentPkt}, {"rcvdpkt", &g.RcvdPkt},
+		{"sessionid", &g.SessionID}, {"sentdelta", &g.SentDelta}, {"rcvddelta", &g.RcvdDelta},
+		{"extra", &g.Extra}, {"raw", &g.Raw},
+	}
+	names := make([]string, len(cols))
+	dsts := make([]any, len(cols))
+	for i, c := range cols {
+		names[i], dsts[i] = c.name, c.dst
+	}
+	if err := conn.QueryRow(ctx, "SELECT "+strings.Join(names, ", ")+" FROM logs").Scan(dsts...); err != nil {
+		t.Fatal(err)
+	}
+	// logs tablosundaki tüm kolonlar listede olmalı
+	var ncol uint64
+	if err := conn.QueryRow(ctx, "SELECT count() FROM system.columns WHERE database = currentDatabase() AND table = 'logs'").Scan(&ncol); err != nil {
+		t.Fatal(err)
+	}
+	if int(ncol) != len(cols) {
+		t.Errorf("logs %d kolon, test %d kolon okuyor", ncol, len(cols))
+	}
+	g.SrcIP, g.DstIP, g.TransIP, g.SourceIP = g.SrcIP.Unmap(), g.DstIP.Unmap(), g.TransIP.Unmap(), g.SourceIP.Unmap()
+	g.Ts, g.ReceivedAt = g.Ts.UTC(), g.ReceivedAt.UTC()
+	if !reflect.DeepEqual(g, in) {
+		t.Errorf("round-trip farkı:\n got %+v\nwant %+v", g, in)
 	}
 }

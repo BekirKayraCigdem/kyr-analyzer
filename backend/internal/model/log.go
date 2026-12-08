@@ -23,9 +23,9 @@ type Log struct {
 	PolicyName, PolUUID, Service, SrcIntf, DstIntf          string
 	SrcIntfRole, DstIntfRole, SrcCountry, DstCountry        string
 	App, AppCat, User, Hostname, URL, Attack, Severity      string
-	Virus, CRLevel, Msg, Transport                          string
+	Virus, CRLevel, Msg, Transport, TranDisp                string
 
-	PolicyID, Duration, CRScore uint32
+	PolicyID, Duration, CRScore, CRAction uint32
 
 	SrcIP, DstIP, TransIP, SourceIP netip.Addr
 
@@ -33,6 +33,11 @@ type Log struct {
 	Proto                       uint8
 
 	SentByte, RcvdByte, SentPkt, RcvdPkt, SessionID uint64
+
+	// SentDelta/RcvdDelta bu log satırına ait baytlardır: FortiGate
+	// sentdelta/rcvddelta varsa o, yoksa sentbyte/rcvdbyte (ara log olmadan
+	// kapanan oturum toplamın tamamını taşır). Rollup'lar bunları toplar.
+	SentDelta, RcvdDelta uint64
 
 	// Extra bilinen alanlar dışındaki anahtarları taşır. Boşsa nil'dir.
 	Extra map[string]string
