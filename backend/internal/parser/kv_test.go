@@ -114,3 +114,18 @@ func BenchmarkParseKV(b *testing.B) {
 		}
 	}
 }
+
+func TestParseKV_DoesNotAliasInput(t *testing.T) {
+	in := []byte(`<189>a=plain b="quoted val" c="esc \"x\""`)
+	got, err := ParseKV(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"a": "plain", "b": "quoted val", "c": `esc "x"`}
+	for i := range in {
+		in[i] = 'Z'
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("map changed after input mutation: %#v, want %#v", got, want)
+	}
+}
