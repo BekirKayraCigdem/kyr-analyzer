@@ -60,3 +60,14 @@ sudo ufw allow 514/udp
 sudo ufw allow 514/tcp
 sudo ufw allow 601/tcp
 ```
+
+## 5. Docker userland proxy kapatma (gerçek kaynak IP için)
+
+Docker varsayılan olarak UDP yayınlanan portlar için `docker-proxy` kullanır; bu durumda collector tüm paketleri bridge ağ geçidinden (`172.18.0.1`) gelmiş görür ve `devices.source_ip` gerçek FortiGate adresini taşımaz. Kapatmak için:
+
+```bash
+echo '{"userland-proxy": false}' | sudo tee /etc/docker/daemon.json
+sudo systemctl restart docker
+```
+
+(Dosya zaten varsa anahtarı mevcut JSON'a ekleyin.) Ardından `make up` ile yığını yeniden başlatın.

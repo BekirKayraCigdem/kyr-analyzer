@@ -1,0 +1,243 @@
+// Komut collector FortiGate syslog'unu alır, parse eder ve ClickHouse'a yazar.
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+
+	"kyr-analyzer/backend/internal/config"
+	"kyr-analyzer/backend/internal/ingest"
+	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/store"
+	"kyr-analyzer/backend/internal/syslog"
+	"kyr-analyzer/backend/migrations"
+
+	_ "time/tzdata"
+)
+
+const (
+	connectTimeout  = 60 * time.Second
+	connectInterval = 2 * time.Second
+	retryLogEvery   = 30 * time.Second
+)
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(log)
+	if err := run(log); err != nil {
+		log.Error("collector başlatılamadı", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stopSig()
+
+	opts := store.Options{Addr: cfg.ClickHouseAddr, Database: cfg.ClickHouseDB, User: cfg.ClickHouseUser, Password: cfg.ClickHousePassword}
+	conn, ready := connect(sigCtx, log, opts)
+	defer conn.Close()
+	writer := store.NewWriter(conn)
+
+	// Şema ve cihaz tablosu: hazırsa şimdi, değilse arka planda tekrar denenir.
+	devices := map[string]model.Device{}
+	if ready {
+		if devs, err := prepare(sigCtx, conn, writer); err != nil {
+			log.Warn("migrate/cihaz yükleme başarısız, arka planda tekrarlanacak", "err", err)
+			ready = false
+		} else {
+			devices = devs
+		}
+	}
+	if !ready {
+		go retryPrepare(sigCtx, log, conn, writer)
+	}
+
+	spool, err := ingest.OpenSpool(cfg.SpoolDir, cfg.SpoolMaxBytes)
+	if err != nil {
+		return err
+	}
+	counters := &ingest.Counters{}
+	pipe := ingest.NewPipeline(ingest.PipelineConfig{
+		BatchMaxRows: cfg.BatchMaxRows,
+		BatchMaxWait: cfg.BatchMaxWait,
+		DefaultLoc:   cfg.DefaultTZ,
+		Devices:      devices,
+	}, writer, spool, counters)
+
+	queue := make(chan model.Message, cfg.QueueSize)
+	srv := syslog.New(syslog.Config{
+		UDPAddr: cfg.UDPAddr, TCPAddr: cfg.TCPAddr, TCPReliableAddr: cfg.TCPReliableAddr,
+		UDPReadBuffer: cfg.UDPReadBuffer,
+	}, queue)
+	// Dinleyici ömrü sinyalden bağımsızdır: kapanışı Close ile biz yönetiriz.
+	if err := srv.Start(context.Background()); err != nil {
+		return err
+	}
+	udp, tcp, rel := srv.Addrs()
+	log.Info("collector dinliyor", "udp", str(udp), "tcp", str(tcp), "tcp_reliable", str(rel))
+
+	pipeCtx, pipeCancel := context.WithCancel(context.Background())
+	pipeDone := make(chan error, 1)
+	go func() { pipeDone <- pipe.Run(pipeCtx, queue) }()
+
+	statsCtx, statsCancel := context.WithCancel(context.Background())
+	statsDone := make(chan struct{})
+	go func() {
+		defer close(statsDone)
+		statsLoop(statsCtx, log, cfg, writer, counters, srv)
+	}()
+
+	<-sigCtx.Done()
+	log.Info("kapanış başladı")
+	// Sıra: dinleyicileri kapat -> pipeline'ı iptal et (kanalı boşaltır, son flush) -> bekle.
+	_ = srv.Close()
+	pipeCancel()
+	if err := <-pipeDone; err != nil {
+		log.Error("pipeline hata ile çıktı", "err", err)
+	}
+	statsCancel()
+	<-statsDone
+	log.Info("collector durdu")
+	return nil
+}
+
+func str(a net.Addr) string {
+	if a == nil {
+		return ""
+	}
+	return a.String()
+}
+
+// connect ClickHouse hazır olana dek 60 sn'ye kadar dener. Başarısız olursa
+// tembel (ping'siz) bir bağlantı döner; sürücü sonradan kendi yeniden bağlanır.
+func connect(ctx context.Context, log *slog.Logger, o store.Options) (driver.Conn, bool) {
+	deadline := time.Now().Add(connectTimeout)
+	for {
+		conn, err := store.Open(ctx, o)
+		if err == nil {
+			return conn, true
+		}
+		log.Warn("clickhouse'a bağlanılamadı", "err", err)
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(connectInterval):
+		}
+	}
+	log.Error("clickhouse hazır değil; dinleme başlıyor, veriler spool'a yazılacak")
+	conn, err := clickhouse.Open(&clickhouse.Options{
+		Addr:        []string{o.Addr},
+		Auth:        clickhouse.Auth{Database: o.Database, Username: o.User, Password: o.Password},
+		DialTimeout: 5 * time.Second,
+	})
+	if err != nil {
+		// Open yalnızca geçersiz ayarda hata verir; ağ erişimi denemez.
+		log.Error("clickhouse istemcisi oluşturulamadı", "err", err)
+		os.Exit(1)
+	}
+	return conn, false
+}
+
+func prepare(ctx context.Context, conn driver.Conn, w *store.Writer) (map[string]model.Device, error) {
+	if _, err := store.Migrate(ctx, conn, migrations.FS); err != nil {
+		return nil, err
+	}
+	return w.LoadDevices(ctx)
+}
+
+// retryPrepare Migrate/LoadDevices başarılı olana dek tekrar dener; hatayı en
+// fazla 30 sn'de bir loglar. Yüklenen cihazlar pipeline'a verilemez (başlamış
+// olabilir); pipeline cihazları ilk görüşte kendisi ekler.
+func retryPrepare(ctx context.Context, log *slog.Logger, conn driver.Conn, w *store.Writer) {
+	var lastLog time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(connectInterval):
+		}
+		if err := conn.Ping(ctx); err == nil {
+			if _, err := prepare(ctx, conn, w); err == nil {
+				log.Info("clickhouse hazır, migrate tamamlandı")
+				return
+			} else if time.Since(lastLog) >= retryLogEvery {
+				log.Warn("migrate/cihaz yükleme tekrar başarısız", "err", err)
+				lastLog = time.Now()
+			}
+		} else if time.Since(lastLog) >= retryLogEvery {
+			log.Warn("clickhouse hâlâ erişilemiyor", "err", err)
+			lastLog = time.Now()
+		}
+	}
+}
+
+func udpPort(addr string) (int, bool) {
+	_, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(p)
+	return n, err == nil && n > 0
+}
+
+func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *store.Writer, c *ingest.Counters, srv *syslog.Server) {
+	host, _ := os.Hostname()
+	port, havePort := udpPort(cfg.UDPAddr)
+	if cfg.UDPAddr == "" {
+		havePort = false
+	}
+	prev := c.Snapshot()
+	var prevTrunc, prevDrops uint64
+	t := time.NewTicker(cfg.StatsInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		d := c.Delta(prev)
+		// prev, Delta'nın gördüğü değerlerle ilerletilir (araya giren artışlar kaybolmaz).
+		prev.Received += d.Received
+		prev.Parsed += d.Parsed
+		prev.ParseErrors += d.ParseErrors
+		prev.Written += d.Written
+		prev.Spooled += d.Spooled
+		prev.SpoolReplayed += d.SpoolReplayed
+		prev.Dropped += d.Dropped
+		tr := srv.Truncated()
+		d.Truncated, prevTrunc = tr-prevTrunc, tr
+		if havePort {
+			if dr, err := syslog.UDPDrops("/proc/net", port); err != nil {
+				log.Warn("udp drop sayacı okunamadı", "err", err)
+			} else {
+				if dr >= prevDrops {
+					d.UDPKernelDrops = dr - prevDrops
+				}
+				prevDrops = dr
+			}
+		}
+		d.Host, d.Ts = host, time.Now().UTC()
+		ictx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		if err := w.InsertStats(ictx, d); err != nil {
+			log.Warn("stats yazılamadı", "err", err)
+		}
+		cancel()
+	}
+}

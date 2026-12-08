@@ -5,7 +5,8 @@ Q ?=
 .PHONY: up down logs ps test test-integration ch
 
 up:
-	docker compose up -d
+	mkdir -p data/spool
+	docker compose up -d --build
 
 down:
 	docker compose down
