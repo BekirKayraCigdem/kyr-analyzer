@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -65,7 +66,9 @@ func TestSpool_SurvivesReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := filepath.Join(dir, "123.jsonl.tmp")
-	os.WriteFile(stale, []byte("junk"), 0o644)
+	if err := os.WriteFile(stale, []byte("junk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	sp2, err := OpenSpool(dir, 1<<20)
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +86,9 @@ func TestSpool_CorruptSkipped(t *testing.T) {
 	dir := t.TempDir()
 	sp, _ := OpenSpool(dir, 1<<20)
 	bad := filepath.Join(dir, "00000000000000000001.jsonl")
-	os.WriteFile(bad, []byte("{not json\n"), 0o644)
+	if err := os.WriteFile(bad, []byte("{not json\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	sp2, _ := OpenSpool(dir, 1<<20)
 	_ = sp
 	if err := sp2.Write([]model.Message{mkMsg("ok")}); err != nil {
@@ -95,5 +100,29 @@ func TestSpool_CorruptSkipped(t *testing.T) {
 	}
 	if _, err := os.Stat(bad + ".corrupt"); err != nil {
 		t.Fatal("corrupt yeniden adlandırılmadı")
+	}
+}
+
+func TestSpool_ReadErrorIsNotCorrupt(t *testing.T) {
+	_, err := readFile(filepath.Join(t.TempDir(), "yok.jsonl"))
+	var ce *corruptError
+	if err == nil || errors.As(err, &ce) {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestSpool_SeedsLastFromExisting(t *testing.T) {
+	dir := t.TempDir()
+	future := time.Now().UnixNano() + int64(time.Hour)
+	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%020d.jsonl", future)), []byte("{\"Data\":\"eA==\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sp, _ := OpenSpool(dir, 1<<20)
+	if err := sp.Write([]model.Message{mkMsg("y")}); err != nil {
+		t.Fatal(err)
+	}
+	_, got, _, _ := sp.Oldest()
+	if string(got[0].Data) != "x" {
+		t.Fatalf("sıra bozuldu: %q", got[0].Data)
 	}
 }

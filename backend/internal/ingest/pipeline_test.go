@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,11 +23,17 @@ type fakeSink struct {
 	logs     []model.Log
 	upserts  [][]model.Device
 	upsertFn int
+	failIf   func([]model.Log) bool
+	attempts int
 }
 
 func (f *fakeSink) InsertLogs(_ context.Context, l []model.Log) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.attempts++
+	if f.failIf != nil && f.failIf(l) {
+		return errors.New("poison")
+	}
 	if f.failN > 0 {
 		f.failN--
 		return errors.New("down")
@@ -133,7 +141,7 @@ func TestPipeline_SinkDownThenUp(t *testing.T) {
 		t.Fatalf("rows=%d spool=%d", s.rows(), sp.Size())
 	}
 	st := c.Snapshot()
-	if st.Spooled == 0 || st.Dropped != 0 || st.SpoolReplayed != st.Spooled || st.Received != n {
+	if st.Written != n || st.Spooled == 0 || st.Dropped != 0 || st.SpoolReplayed != st.Spooled || st.Received != n {
 		t.Fatalf("%+v", st)
 	}
 }
@@ -163,7 +171,11 @@ func TestPipeline_ChannelClosedFlushes(t *testing.T) {
 }
 
 func TestPipeline_StartupReplaysExistingSpool(t *testing.T) {
-	sp := newSpool(t)
+	dir := t.TempDir()
+	sp, err := OpenSpool(dir, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for f := 0; f < 3; f++ {
 		var ms []model.Message
 		for i := 0; i < 4; i++ {
@@ -172,6 +184,10 @@ func TestPipeline_StartupReplaysExistingSpool(t *testing.T) {
 		if err := sp.Write(ms); err != nil {
 			t.Fatal(err)
 		}
+	}
+	sp, err = OpenSpool(dir, 1<<30) // yeniden başlatmayı simüle et
+	if err != nil {
+		t.Fatal(err)
 	}
 	s := &fakeSink{}
 	c := &Counters{}
@@ -226,4 +242,106 @@ func TestPipeline_SpoolFullDrops(t *testing.T) {
 	waitFor(t, func() bool { return c.Snapshot().Dropped == 1 })
 	cancel()
 	<-done
+}
+
+func TestPipeline_ShutdownSinkFails_Spooled(t *testing.T) {
+	s := &fakeSink{failN: 1000}
+	sp := newSpool(t)
+	c := &Counters{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, sp, c)
+	in <- fgMsg("A", 1)
+	in <- fgMsg("A", 2)
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	<-done
+	if sp.Size() == 0 || c.Snapshot().Spooled != 2 || c.Snapshot().Dropped != 0 {
+		t.Fatalf("%+v size=%d", c.Snapshot(), sp.Size())
+	}
+}
+
+func TestPipeline_ShutdownDrainsChannel(t *testing.T) {
+	s := &fakeSink{}
+	c := &Counters{}
+	in := make(chan model.Message, 100)
+	for i := 0; i < 20; i++ {
+		in <- fgMsg("A", i)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Run başlamadan iptal: her şey drain ile yazılmalı
+	p := NewPipeline(PipelineConfig{BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, newSpool(t), c)
+	if err := p.Run(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if s.rows() != 20 || c.Snapshot().Received != 20 {
+		t.Fatalf("rows=%d %+v", s.rows(), c.Snapshot())
+	}
+}
+
+func TestPipeline_PoisonSpoolFileQuarantined(t *testing.T) {
+	dir := t.TempDir()
+	sp, _ := OpenSpool(dir, 1<<30)
+	if err := sp.Write([]model.Message{mkMsg("<189>POISON1"), mkMsg("<189>POISON2")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sp.Write([]model.Message{fgMsg("A", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	s := &fakeSink{failIf: func(l []model.Log) bool {
+		for i := range l {
+			if strings.Contains(l[i].Raw, "POISON") {
+				return true
+			}
+		}
+		return false
+	}}
+	c := &Counters{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: 10 * time.Millisecond, ReplayInterval: 5 * time.Millisecond}, s, sp, c)
+	in <- fgMsg("B", 0) // canlı yazım başarılı -> zehir tespiti açılır
+	waitFor(t, func() bool { return c.Snapshot().Dropped == 2 && c.Snapshot().SpoolReplayed == 1 })
+	cancel()
+	<-done
+	m, _ := filepath.Glob(filepath.Join(dir, "*.failed"))
+	if len(m) != 1 || sp.Size() != 0 {
+		t.Fatalf("failed=%v size=%d", m, sp.Size())
+	}
+}
+
+func TestPipeline_CircuitOpen_SkipsInserts(t *testing.T) {
+	s := &fakeSink{failN: 1 << 30}
+	sp := newSpool(t)
+	c := &Counters{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxRows: 1, BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, sp, c)
+	for i := 0; i < 6; i++ {
+		in <- fgMsg("A", i)
+	}
+	waitFor(t, func() bool { return c.Snapshot().Spooled == 6 })
+	cancel()
+	<-done
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// ilk hata devreyi açar; sonraki batch'ler ve kapanış insert denemez
+	if s.attempts != 1 {
+		t.Fatalf("attempts=%d", s.attempts)
+	}
+	if len(s.upserts) != 0 {
+		t.Fatalf("upsert denendi: %v", s.upserts)
+	}
+}
+
+func TestPipeline_RecoveryDrainsWithoutTicks(t *testing.T) {
+	sp := newSpool(t)
+	for f := 0; f < 5; f++ {
+		if err := sp.Write([]model.Message{fgMsg("A", f), fgMsg("A", f+100)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &fakeSink{}
+	c := &Counters{}
+	_, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, sp, c)
+	waitFor(t, func() bool { return s.rows() == 10 })
+	cancel()
+	<-done
+	if sp.Size() != 0 || c.Snapshot().SpoolReplayed != 10 {
+		t.Fatalf("%+v size=%d", c.Snapshot(), sp.Size())
+	}
 }

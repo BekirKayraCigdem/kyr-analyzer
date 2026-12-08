@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +54,9 @@ func OpenSpool(dir string, maxBytes int64) (*Spool, error) {
 			if fi, err := e.Info(); err == nil {
 				s.size += fi.Size()
 			}
+			if n, err := strconv.ParseInt(strings.TrimSuffix(e.Name(), ".jsonl"), 10, 64); err == nil && n > s.last {
+				s.last = n
+			}
 		}
 	}
 	return s, nil
@@ -81,7 +86,7 @@ func (s *Spool) Write(msgs []model.Message) error {
 	s.last = n
 	final := filepath.Join(s.dir, fmt.Sprintf("%020d.jsonl", n))
 	tmp := final + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+	if err := writeSync(tmp, buf.Bytes()); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -89,9 +94,43 @@ func (s *Spool) Write(msgs []model.Message) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	if err := syncDir(s.dir); err != nil {
+		return err
+	}
 	s.size += int64(buf.Len())
 	return nil
 }
+
+func writeSync(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+// corruptError dosya içeriğinin çözülemediğini (yeniden denemenin işe yaramayacağını) belirtir.
+type corruptError struct{ err error }
+
+func (e *corruptError) Error() string { return e.err.Error() }
+func (e *corruptError) Unwrap() error { return e.err }
 
 // Oldest en eski çözülebilir spool dosyasını döndürür. Çözülemeyen dosyalar
 // <ad>.corrupt olarak yeniden adlandırılıp atlanır.
@@ -113,18 +152,40 @@ func (s *Spool) Oldest() (path string, msgs []model.Message, ok bool, err error)
 		p := filepath.Join(s.dir, name)
 		m, derr := readFile(p)
 		if derr != nil {
-			slog.Error("spool dosyası çözülemedi, .corrupt olarak ayrıldı", "file", p, "err", derr)
-			if fi, e := os.Stat(p); e == nil {
-				s.size -= fi.Size()
+			var ce *corruptError
+			if !errors.As(derr, &ce) {
+				// geçici G/Ç hatası: dosyayı bozma, sonraki turda yeniden dene
+				return "", nil, false, derr
 			}
-			if rerr := os.Rename(p, p+".corrupt"); rerr != nil {
-				slog.Error("spool dosyası yeniden adlandırılamadı", "file", p, "err", rerr)
+			slog.Error("spool dosyası çözülemedi, .corrupt olarak ayrıldı", "file", p, "err", derr)
+			if err := s.rename(p, ".corrupt"); err != nil {
+				slog.Error("spool dosyası yeniden adlandırılamadı", "file", p, "err", err)
+				return "", nil, false, err
 			}
 			continue
 		}
 		return p, m, true, nil
 	}
 	return "", nil, false, nil
+}
+
+// rename dosyayı yan ek ile ayırır; boyut yalnız başarıdan sonra düşer. s.mu tutulmalı.
+func (s *Spool) rename(p, suffix string) error {
+	fi, serr := os.Stat(p)
+	if err := os.Rename(p, p+suffix); err != nil {
+		return err
+	}
+	if serr == nil {
+		s.size -= fi.Size()
+	}
+	return syncDir(s.dir)
+}
+
+// Quarantine dosyayı <ad>.failed olarak ayırır (tekrar oynatılmaz, diskte kalır).
+func (s *Spool) Quarantine(path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rename(path, ".failed")
 }
 
 func readFile(p string) ([]model.Message, error) {
@@ -140,16 +201,19 @@ func readFile(p string) ([]model.Message, error) {
 		if len(bytes.TrimSpace(line)) > 0 {
 			var m model.Message
 			if err := json.Unmarshal(line, &m); err != nil {
-				return nil, err
+				return nil, &corruptError{err}
 			}
 			out = append(out, m)
 		}
 		if rerr != nil {
+			if rerr != io.EOF {
+				return nil, rerr
+			}
 			break
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("boş spool dosyası")
+		return nil, &corruptError{errors.New("boş spool dosyası")}
 	}
 	return out, nil
 }
@@ -166,7 +230,7 @@ func (s *Spool) Remove(path string) error {
 		return err
 	}
 	s.size -= fi.Size()
-	return nil
+	return syncDir(s.dir)
 }
 
 // Size spool'daki toplam bayt sayısıdır.

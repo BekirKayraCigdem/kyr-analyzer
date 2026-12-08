@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"kyr-analyzer/backend/internal/model"
@@ -27,9 +28,10 @@ type PipelineConfig struct {
 }
 
 const (
-	deviceRefresh = 60 * time.Second
-	insertTimeout = 30 * time.Second
-	finalTimeout  = 10 * time.Second
+	deviceRefresh  = 60 * time.Second
+	insertTimeout  = 10 * time.Second
+	maxReplayFails = 5
+	finalTimeout   = 10 * time.Second
 )
 
 // Pipeline mesajları toplu parse edip sink'e yazar, hatada spool'a alır.
@@ -41,6 +43,15 @@ type Pipeline struct {
 
 	devices map[string]model.Device
 	dirty   map[string]struct{}
+
+	// open devre kesicidir: canlı insert hatasında açılır, bir spool aktarımı
+	// başarılı olunca kapanır. Açıkken canlı batch'ler doğrudan spool'a gider.
+	open atomic.Bool
+	// liveOK son canlı insert'in başarılı olduğunu belirtir.
+	liveOK atomic.Bool
+
+	failPath string // yalnız replay goroutine'i
+	failN    int
 }
 
 // NewPipeline pipeline oluşturur.
@@ -97,6 +108,23 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan model.Message) error {
 	final := func() {
 		fc, cancel := context.WithTimeout(context.Background(), finalTimeout)
 		defer cancel()
+		// kanalda kalanları boşalt
+	drain:
+		for {
+			select {
+			case m, ok := <-in:
+				if !ok {
+					break drain
+				}
+				p.c.Received.Add(1)
+				batch = append(batch, m)
+				if len(batch) >= p.cfg.BatchMaxRows {
+					flush(fc)
+				}
+			default:
+				break drain
+			}
+		}
 		flush(fc)
 		p.upsertDevices(fc)
 	}
@@ -135,29 +163,48 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan model.Message) error {
 	}
 }
 
-// flush batch'i parse edip yazar; hata olursa ham mesajları spool'a alır.
+// flush batch'i parse edip yazar; hata olursa (veya devre açıksa) ham mesajları spool'a alır.
 func (p *Pipeline) flush(ctx context.Context, msgs []model.Message) {
 	logs := p.parse(msgs)
 	p.count(logs)
 	p.trackDevices(logs)
-	ictx, cancel := context.WithTimeout(ctx, insertTimeout)
-	err := p.sink.InsertLogs(ictx, logs)
-	cancel()
-	if err == nil {
-		p.c.Written.Add(uint64(len(logs)))
-		return
-	}
-	slog.Error("InsertLogs başarısız, spool'a yazılıyor", "rows", len(msgs), "err", err)
-	if werr := p.spool.Write(msgs); werr != nil {
-		if errors.Is(werr, ErrSpoolFull) {
-			slog.Error("spool dolu, mesajlar düşürüldü", "count", len(msgs))
-		} else {
-			slog.Error("spool yazılamadı, mesajlar düşürüldü", "count", len(msgs), "err", werr)
+	if !p.open.Load() {
+		err := p.insert(ctx, logs)
+		if err == nil {
+			p.liveOK.Store(true)
+			return
 		}
-		p.c.Dropped.Add(uint64(len(msgs)))
+		slog.Error("InsertLogs başarısız, devre açıldı; mesajlar spool'a yazılıyor", "rows", len(msgs), "err", err)
+		p.liveOK.Store(false)
+		p.open.Store(true)
+	}
+	werr := p.spool.Write(msgs)
+	if werr == nil {
+		p.c.Spooled.Add(uint64(len(msgs)))
 		return
 	}
-	p.c.Spooled.Add(uint64(len(msgs)))
+	// spool yazılamadı: son çare doğrudan insert dene
+	if err := p.insert(ctx, logs); err == nil {
+		p.open.Store(false)
+		p.liveOK.Store(true)
+		return
+	}
+	if errors.Is(werr, ErrSpoolFull) {
+		slog.Error("spool dolu, mesajlar düşürüldü", "count", len(msgs))
+	} else {
+		slog.Error("spool yazılamadı, mesajlar düşürüldü", "count", len(msgs), "err", werr)
+	}
+	p.c.Dropped.Add(uint64(len(msgs)))
+}
+
+func (p *Pipeline) insert(ctx context.Context, logs []model.Log) error {
+	ictx, cancel := context.WithTimeout(ctx, insertTimeout)
+	defer cancel()
+	if err := p.sink.InsertLogs(ictx, logs); err != nil {
+		return err
+	}
+	p.c.Written.Add(uint64(len(logs)))
+	return nil
 }
 
 func (p *Pipeline) parse(msgs []model.Message) []model.Log {
@@ -210,7 +257,7 @@ func (p *Pipeline) trackDevices(logs []model.Log) {
 }
 
 func (p *Pipeline) upsertDevices(ctx context.Context) {
-	if len(p.dirty) == 0 {
+	if len(p.dirty) == 0 || p.open.Load() {
 		return
 	}
 	devs := make([]model.Device, 0, len(p.dirty))
@@ -226,12 +273,14 @@ func (p *Pipeline) upsertDevices(ctx context.Context) {
 	clear(p.dirty)
 }
 
-// replayLoop her ReplayInterval'de (ve başlangıçta) en eski spool dosyasını oynatır.
+// replayLoop başlangıçta ve her ReplayInterval'de spool'u boşaltmaya çalışır;
+// başarı sürdükçe tick beklemeden sıradaki dosyaya geçer.
 func (p *Pipeline) replayLoop(ctx context.Context) {
 	t := time.NewTicker(p.cfg.ReplayInterval)
 	defer t.Stop()
 	for {
-		p.replayOne(ctx)
+		for p.replayOne(ctx) {
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -240,29 +289,50 @@ func (p *Pipeline) replayLoop(ctx context.Context) {
 	}
 }
 
-func (p *Pipeline) replayOne(ctx context.Context) {
+// replayOne en eski dosyayı oynatır; sıradakine geçmek için true döner.
+func (p *Pipeline) replayOne(ctx context.Context) bool {
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	path, msgs, ok, err := p.spool.Oldest()
 	if err != nil {
 		slog.Error("spool okunamadı", "err", err)
-		return
+		return false
 	}
 	if !ok {
-		return
+		return false
 	}
-	logs := p.parse(msgs)
-	ictx, cancel := context.WithTimeout(ctx, insertTimeout)
-	err = p.sink.InsertLogs(ictx, logs)
-	cancel()
-	if err != nil {
+	if err := p.insert(ctx, p.parse(msgs)); err != nil {
 		slog.Warn("spool aktarımı başarısız, sonraki turda denenecek", "file", path, "err", err)
-		return
+		// devre kapalı ve canlı yazımlar başarılıyken aynı dosya tekrar tekrar
+		// başarısızsa dosya zehirlidir: ayır, Dropped'a ekle.
+		if !p.open.Load() && p.liveOK.Load() {
+			if path == p.failPath {
+				p.failN++
+			} else {
+				p.failPath, p.failN = path, 1
+			}
+			if p.failN >= maxReplayFails {
+				if qerr := p.spool.Quarantine(path); qerr != nil {
+					slog.Error("zehirli spool dosyası ayrılamadı", "file", path, "err", qerr)
+				} else {
+					slog.Error("zehirli spool dosyası .failed olarak ayrıldı", "file", path, "messages", len(msgs))
+					p.c.Dropped.Add(uint64(len(msgs)))
+					p.failPath, p.failN = "", 0
+					return true
+				}
+			}
+		} else {
+			p.failPath, p.failN = "", 0
+		}
+		return false
 	}
-	p.c.Written.Add(uint64(len(logs)))
+	p.failPath, p.failN = "", 0
+	p.open.Store(false)
 	p.c.SpoolReplayed.Add(uint64(len(msgs)))
 	if err := p.spool.Remove(path); err != nil {
 		slog.Error("spool dosyası silinemedi", "file", path, "err", err)
+		return false
 	}
+	return true
 }
