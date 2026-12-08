@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -207,9 +208,16 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 		havePort = false
 	}
 	prev := c.Snapshot()
-	var prevTrunc, prevDrops uint64
-	var pend pendingStats
-	emit := func() {
+	var prevTrunc, prevDrops, prevSrvDropped uint64
+	pend := pendingStats{path: filepath.Join(cfg.SpoolDir, pendingStatsFile)}
+	// Önceki süreç kapanışta yazamadığı sayaçları diske bıraktıysa birikime kat.
+	if ok, err := pend.restore(); err != nil {
+		log.Warn("bekleyen stats dosyası okunamadı, siliniyor", "err", err)
+		_ = os.Remove(pend.path)
+	} else if ok {
+		log.Info("önceki süreçten bekleyen stats yüklendi", "file", pend.path)
+	}
+	emit := func(final bool) {
 		d := c.Delta(prev)
 		// prev, Delta'nın gördüğü değerlerle ilerletilir (araya giren artışlar kaybolmaz).
 		prev.Received += d.Received
@@ -221,6 +229,10 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 		prev.Dropped += d.Dropped
 		tr := srv.Truncated()
 		d.Truncated, prevTrunc = tr-prevTrunc, tr
+		// Dinleyicinin kapanışta iletemediği mesajlar da dropped'a sayılır.
+		sd := srv.Dropped()
+		d.Dropped += sd - prevSrvDropped
+		prevSrvDropped = sd
 		if havePort {
 			if dr, err := syslog.UDPDrops("/proc/net", port); err != nil {
 				log.Warn("udp drop sayacı okunamadı", "err", err)
@@ -238,20 +250,31 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 		// Yazım başarısızsa delta birikir; sonraki başarılı satır tüm pencereyi taşır.
 		total := pend.add(d)
 		if err := w.InsertStats(ictx, total); err != nil {
+			if final {
+				// Süreç bitiyor: birikim diske, sonraki açılışta yüklenir.
+				if perr := pend.persist(); perr != nil {
+					log.Error("stats yazılamadı ve diske kaydedilemedi, sayaçlar kayboldu", "err", err, "persist_err", perr)
+				} else {
+					log.Warn("stats yazılamadı, birikim diske kaydedildi", "err", err, "file", pend.path)
+				}
+				return
+			}
 			log.Warn("stats yazılamadı, delta biriktiriliyor", "err", err)
 			return
 		}
-		pend.flushed()
+		if err := pend.flushed(); err != nil {
+			log.Warn("bekleyen stats dosyası silinemedi", "err", err)
+		}
 	}
 	t := time.NewTicker(cfg.StatsInterval)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			emit() // kapanışta pipeline boşaldıktan sonra son delta
+			emit(true) // kapanışta pipeline boşaldıktan sonra son delta
 			return
 		case <-t.C:
-			emit()
+			emit(false)
 		}
 	}
 }
