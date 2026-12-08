@@ -43,31 +43,98 @@ func (w *Writer) InsertLogs(ctx context.Context, logs []model.Log) error {
 	if len(logs) == 0 {
 		return nil
 	}
+	n := len(logs)
+	ts, rcv := make([]time.Time, n), make([]time.Time, n)
+	strs := make([][]string, len(logStrCols))
+	for i := range strs {
+		strs[i] = make([]string, n)
+	}
+	u32 := [3][]uint32{make([]uint32, n), make([]uint32, n), make([]uint32, n)} // policyid, crscore, duration
+	ips := [4][]netip.Addr{make([]netip.Addr, n), make([]netip.Addr, n), make([]netip.Addr, n), make([]netip.Addr, n)}
+	ports := [3][]uint16{make([]uint16, n), make([]uint16, n), make([]uint16, n)}
+	proto := make([]uint8, n)
+	u64 := [5][]uint64{make([]uint64, n), make([]uint64, n), make([]uint64, n), make([]uint64, n), make([]uint64, n)}
+	extra := make([]map[string]string, n)
+	empty := map[string]string{} // paylaşılan; yalnızca okunur
+	for i := range logs {
+		l := &logs[i]
+		ts[i], rcv[i] = l.Ts, l.ReceivedAt
+		for j, f := range logStrCols {
+			strs[j][i] = f(l)
+		}
+		u32[0][i], u32[1][i], u32[2][i] = l.PolicyID, l.CRScore, l.Duration
+		ips[0][i], ips[1][i], ips[2][i], ips[3][i] = toV6(l.SrcIP), toV6(l.DstIP), toV6(l.TransIP), toV6(l.SourceIP)
+		ports[0][i], ports[1][i], ports[2][i] = l.SrcPort, l.DstPort, l.TransPort
+		proto[i] = l.Proto
+		u64[0][i], u64[1][i], u64[2][i], u64[3][i], u64[4][i] = l.SentByte, l.RcvdByte, l.SentPkt, l.RcvdPkt, l.SessionID
+		if l.Extra != nil {
+			extra[i] = l.Extra
+		} else {
+			extra[i] = empty
+		}
+	}
+	// Sıra insertLogsSQL ile birebir aynı olmalı.
+	cols := []any{
+		ts, rcv,
+		strs[0], strs[1], strs[2], strs[3], strs[4], strs[5], strs[6], strs[7], // devid..action
+		u32[0],                                                                                 // policyid
+		strs[8], strs[9], strs[10], strs[11], strs[12], strs[13], strs[14], strs[15], strs[16], // policyname..dstcountry
+		strs[17], strs[18], strs[19], strs[20], strs[21], strs[22], strs[23], strs[24], // app..virus
+		u32[1],             // crscore
+		strs[25], strs[26], // crlevel, msg
+		ips[0], ips[1], ips[2], ips[3],
+		ports[0], ports[1], ports[2], proto,
+		u64[0], u64[1], u64[2], u64[3], u64[4],
+		u32[2], // duration
+		strs[27], extra, strs[28],
+	}
 	batch, err := w.conn.PrepareBatch(ctx, insertLogsSQL)
 	if err != nil {
 		return fmt.Errorf("logs batch hazırlama: %w", err)
 	}
-	for i := range logs {
-		l := &logs[i]
-		extra := l.Extra
-		if extra == nil {
-			extra = map[string]string{}
-		}
-		if err := batch.Append(
-			l.Ts, l.ReceivedAt, l.DevID, l.DevName, l.VD, l.LogID, l.Type, l.Subtype, l.Level, l.Action,
-			l.PolicyID, l.PolicyName, l.PolUUID, l.Service, l.SrcIntf, l.DstIntf, l.SrcIntfRole, l.DstIntfRole, l.SrcCountry, l.DstCountry,
-			l.App, l.AppCat, l.User, l.Hostname, l.URL, l.Attack, l.Severity, l.Virus, l.CRScore, l.CRLevel, l.Msg,
-			toV6(l.SrcIP), toV6(l.DstIP), toV6(l.TransIP), toV6(l.SourceIP), l.SrcPort, l.DstPort, l.TransPort, l.Proto,
-			l.SentByte, l.RcvdByte, l.SentPkt, l.RcvdPkt, l.SessionID, l.Duration, l.Transport, extra, l.Raw,
-		); err != nil {
+	for i, c := range cols {
+		if err := batch.Column(i).Append(c); err != nil {
 			_ = batch.Abort()
-			return fmt.Errorf("logs satır %d: %w", i, err)
+			return fmt.Errorf("logs kolon %d: %w", i, err)
 		}
 	}
 	if err := batch.Send(); err != nil {
 		return fmt.Errorf("logs gönderme: %w", err)
 	}
 	return nil
+}
+
+// logStrCols string kolonlarının insertLogsSQL sırasındaki erişicileri.
+var logStrCols = []func(*model.Log) string{
+	func(l *model.Log) string { return l.DevID },
+	func(l *model.Log) string { return l.DevName },
+	func(l *model.Log) string { return l.VD },
+	func(l *model.Log) string { return l.LogID },
+	func(l *model.Log) string { return l.Type },
+	func(l *model.Log) string { return l.Subtype },
+	func(l *model.Log) string { return l.Level },
+	func(l *model.Log) string { return l.Action },
+	func(l *model.Log) string { return l.PolicyName },
+	func(l *model.Log) string { return l.PolUUID },
+	func(l *model.Log) string { return l.Service },
+	func(l *model.Log) string { return l.SrcIntf },
+	func(l *model.Log) string { return l.DstIntf },
+	func(l *model.Log) string { return l.SrcIntfRole },
+	func(l *model.Log) string { return l.DstIntfRole },
+	func(l *model.Log) string { return l.SrcCountry },
+	func(l *model.Log) string { return l.DstCountry },
+	func(l *model.Log) string { return l.App },
+	func(l *model.Log) string { return l.AppCat },
+	func(l *model.Log) string { return l.User },
+	func(l *model.Log) string { return l.Hostname },
+	func(l *model.Log) string { return l.URL },
+	func(l *model.Log) string { return l.Attack },
+	func(l *model.Log) string { return l.Severity },
+	func(l *model.Log) string { return l.Virus },
+	func(l *model.Log) string { return l.CRLevel },
+	func(l *model.Log) string { return l.Msg },
+	func(l *model.Log) string { return l.Transport },
+	func(l *model.Log) string { return l.Raw },
 }
 
 // UpsertDevices cihaz kayıtlarını yazar (ReplacingMergeTree last_seen ile tekilleşir).

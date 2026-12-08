@@ -105,7 +105,9 @@ func TestWriter_Insert10k(t *testing.T) {
 	if err := w.InsertLogs(ctx, logs); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	d := time.Since(start)
+	t.Logf("10k insert: %v", d)
+	if d > 2*time.Second && !raceEnabled {
 		t.Fatalf("10k insert %v > 2s", d)
 	}
 	var n uint64
