@@ -43,6 +43,7 @@ type Pipeline struct {
 
 	devices map[string]model.Device
 	dirty   map[string]struct{}
+	seed    chan map[string]model.Device // kayıt defteri yalnız Run goroutine'ine aittir
 
 	// open devre kesicidir: canlı insert hatasında açılır, bir spool aktarımı
 	// başarılı olunca kapanır. Açıkken canlı batch'ler doğrudan spool'a gider.
@@ -75,7 +76,8 @@ func NewPipeline(cfg PipelineConfig, sink Sink, spool *Spool, c *Counters) *Pipe
 	}
 	p := &Pipeline{cfg: cfg, sink: sink, spool: spool, c: c,
 		devices: make(map[string]model.Device, len(cfg.Devices)),
-		dirty:   map[string]struct{}{}}
+		dirty:   map[string]struct{}{},
+		seed:    make(chan map[string]model.Device, 4)}
 	for k, v := range cfg.Devices {
 		p.devices[k] = v
 	}
@@ -145,6 +147,8 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan model.Message) error {
 		case <-ctx.Done():
 			final()
 			return nil
+		case d := <-p.seed:
+			p.mergeDevices(d)
 		case m, ok := <-in:
 			if !ok {
 				final()
@@ -234,6 +238,40 @@ func (p *Pipeline) count(logs []model.Log) {
 		} else {
 			p.c.Parsed.Add(1)
 		}
+	}
+}
+
+// SeedDevices çalışan pipeline'ın cihaz kayıt defterine (ör. geç yüklenen
+// ClickHouse kayıtları) güvenle ekleme yapar: kayıt Run döngüsüne iletilir.
+// Aynı devid için daha eski FirstSeen ve daha yeni LastSeen korunur.
+func (p *Pipeline) SeedDevices(ctx context.Context, d map[string]model.Device) {
+	if len(d) == 0 {
+		return
+	}
+	select {
+	case p.seed <- d:
+	case <-ctx.Done():
+	}
+}
+
+func (p *Pipeline) mergeDevices(in map[string]model.Device) {
+	for id, d := range in {
+		cur, ok := p.devices[id]
+		if !ok {
+			p.devices[id] = d
+			continue
+		}
+		if !d.FirstSeen.IsZero() && (cur.FirstSeen.IsZero() || d.FirstSeen.Before(cur.FirstSeen)) {
+			cur.FirstSeen = d.FirstSeen
+		}
+		if d.LastSeen.After(cur.LastSeen) {
+			cur.LastSeen = d.LastSeen
+		}
+		if cur.DevName == "" {
+			cur.DevName = d.DevName
+		}
+		p.devices[id] = cur
+		p.dirty[id] = struct{}{} // düzeltilmiş first_seen yeniden yazılsın
 	}
 }
 

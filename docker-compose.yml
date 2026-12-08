@@ -46,6 +46,12 @@ services:
       clickhouse:
         condition: service_healthy
     stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "/collector", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks: [kyr]
 
 networks:

@@ -410,3 +410,59 @@ func TestPipeline_SinkDownNoLiveTraffic_NoQuarantine(t *testing.T) {
 		t.Fatalf("failed=%v %+v", m, c.Snapshot())
 	}
 }
+
+func TestPipeline_MergeDevices(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Hour)
+	t2 := t0.Add(2 * time.Hour)
+	p := NewPipeline(PipelineConfig{Devices: map[string]model.Device{
+		"A": {DevID: "A", DevName: "new", FirstSeen: t1, LastSeen: t1},
+		"B": {DevID: "B", FirstSeen: t0, LastSeen: t2},
+	}}, &fakeSink{}, newSpool(t), &Counters{})
+	p.mergeDevices(map[string]model.Device{
+		"A": {DevID: "A", DevName: "old", FirstSeen: t0, LastSeen: t0},
+		"B": {DevID: "B", DevName: "bn", FirstSeen: t1, LastSeen: t1},
+		"C": {DevID: "C", FirstSeen: t0, LastSeen: t0},
+	})
+	a := p.devices["A"]
+	if !a.FirstSeen.Equal(t0) || !a.LastSeen.Equal(t1) || a.DevName != "new" {
+		t.Errorf("A=%+v", a)
+	}
+	b := p.devices["B"]
+	if !b.FirstSeen.Equal(t0) || !b.LastSeen.Equal(t2) || b.DevName != "bn" {
+		t.Errorf("B=%+v", b)
+	}
+	if _, ok := p.devices["C"]; !ok {
+		t.Error("C eklenmedi")
+	}
+	if _, ok := p.dirty["A"]; !ok {
+		t.Error("A dirty degil")
+	}
+}
+
+func TestPipeline_SeedDevicesWhileRunning(t *testing.T) {
+	s := &fakeSink{upsertFn: 1}
+	t0 := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	in := make(chan model.Message, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	p := NewPipeline(PipelineConfig{BatchMaxWait: 20 * time.Millisecond, ReplayInterval: time.Hour}, s, newSpool(t), &Counters{})
+	go func() { done <- p.Run(ctx, in) }()
+	in <- fgMsg("A", 1)
+	waitFor(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.upserts) > 0 })
+	p.SeedDevices(ctx, map[string]model.Device{"A": {DevID: "A", FirstSeen: t0, LastSeen: t0}})
+	waitFor(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, u := range s.upserts {
+			for _, d := range u {
+				if d.DevID == "A" && d.FirstSeen.Equal(t0) {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	cancel()
+	<-done
+}

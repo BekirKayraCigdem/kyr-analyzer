@@ -31,6 +31,9 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck())
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(log)
 	if err := run(log); err != nil {
@@ -62,10 +65,6 @@ func run(log *slog.Logger) error {
 			devices = devs
 		}
 	}
-	if !ready {
-		go retryPrepare(sigCtx, log, conn, writer)
-	}
-
 	spool, err := ingest.OpenSpool(cfg.SpoolDir, cfg.SpoolMaxBytes)
 	if err != nil {
 		return err
@@ -77,6 +76,10 @@ func run(log *slog.Logger) error {
 		DefaultLoc:   cfg.DefaultTZ,
 		Devices:      devices,
 	}, writer, spool, counters)
+
+	if !ready {
+		go retryPrepare(sigCtx, log, conn, writer, func(d map[string]model.Device) { pipe.SeedDevices(sigCtx, d) })
+	}
 
 	queue := make(chan model.Message, cfg.QueueSize)
 	srv := syslog.New(syslog.Config{
@@ -162,9 +165,9 @@ func prepare(ctx context.Context, conn driver.Conn, w *store.Writer) (map[string
 }
 
 // retryPrepare Migrate/LoadDevices başarılı olana dek tekrar dener; hatayı en
-// fazla 30 sn'de bir loglar. Yüklenen cihazlar pipeline'a verilemez (başlamış
-// olabilir); pipeline cihazları ilk görüşte kendisi ekler.
-func retryPrepare(ctx context.Context, log *slog.Logger, conn driver.Conn, w *store.Writer) {
+// fazla 30 sn'de bir loglar. Yüklenen cihazlar seed ile çalışan pipeline'a
+// birleştirilir (first_seen korunur).
+func retryPrepare(ctx context.Context, log *slog.Logger, conn driver.Conn, w *store.Writer, seed func(map[string]model.Device)) {
 	var lastLog time.Time
 	for {
 		select {
@@ -173,8 +176,9 @@ func retryPrepare(ctx context.Context, log *slog.Logger, conn driver.Conn, w *st
 		case <-time.After(connectInterval):
 		}
 		if err := conn.Ping(ctx); err == nil {
-			if _, err := prepare(ctx, conn, w); err == nil {
-				log.Info("clickhouse hazır, migrate tamamlandı")
+			if devs, err := prepare(ctx, conn, w); err == nil {
+				seed(devs)
+				log.Info("clickhouse hazır, migrate tamamlandı", "devices", len(devs))
 				return
 			} else if time.Since(lastLog) >= retryLogEvery {
 				log.Warn("migrate/cihaz yükleme tekrar başarısız", "err", err)
@@ -204,14 +208,7 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 	}
 	prev := c.Snapshot()
 	var prevTrunc, prevDrops uint64
-	t := time.NewTicker(cfg.StatsInterval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
+	emit := func() {
 		d := c.Delta(prev)
 		// prev, Delta'nın gördüğü değerlerle ilerletilir (araya giren artışlar kaybolmaz).
 		prev.Received += d.Received
@@ -234,10 +231,60 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 			}
 		}
 		d.Host, d.Ts = host, time.Now().UTC()
-		ictx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		// ctx iptal olmuş olabilir (son yazım): taze bağlam kullan.
+		ictx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 		if err := w.InsertStats(ictx, d); err != nil {
 			log.Warn("stats yazılamadı", "err", err)
 		}
-		cancel()
 	}
+	t := time.NewTicker(cfg.StatsInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			emit() // kapanışta pipeline boşaldıktan sonra son delta
+			return
+		case <-t.C:
+			emit()
+		}
+	}
+}
+
+// healthTarget TCP dinleyicisinin yerel dial adresini türetir; TCP kapalıysa
+// güvenilir TCP adresine düşer. İkisi de yoksa ok=false.
+func healthTarget(tcpAddr, relAddr string) (string, bool) {
+	for _, a := range []string{tcpAddr, relAddr} {
+		if a == "" {
+			continue
+		}
+		_, p, err := net.SplitHostPort(a)
+		if err != nil || p == "" {
+			continue
+		}
+		return net.JoinHostPort("127.0.0.1", p), true
+	}
+	return "", false
+}
+
+func envOr(k, def string) string {
+	if v, ok := os.LookupEnv(k); ok {
+		return v
+	}
+	return def
+}
+
+// healthcheck dinleyiciye TCP bağlanır; 0 = sağlıklı. (distroless'ta shell yok.)
+func healthcheck() int {
+	addr, ok := healthTarget(envOr("KYR_TCP_ADDR", ":5514"), envOr("KYR_TCP_RELIABLE_ADDR", ":5601"))
+	if !ok {
+		return 0
+	}
+	c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		os.Stderr.WriteString("healthcheck: " + err.Error() + "\n")
+		return 1
+	}
+	_ = c.Close()
+	return 0
 }
