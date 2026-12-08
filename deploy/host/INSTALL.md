@@ -1,0 +1,62 @@
+# Sunucu Kurulumu (Ubuntu 24.04)
+
+kyr-analyzer'ı yeni bir sunucuya kurmak için host hazırlığı. Komutlar `sudo` yetkili kullanıcıyla çalıştırılır.
+
+## 1. Docker CE + Compose plugin
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl acl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo usermod -aG docker "$USER"
+sudo systemctl enable --now docker
+```
+
+Grup üyeliğinin geçerli olması için oturumu kapatıp yeniden açın. Doğrulama:
+
+```bash
+docker run --rm hello-world
+docker compose version
+```
+
+## 2. Go (yalnızca geliştirme/test için)
+
+İmajlar Go'yu kendi içinde derler; host'ta Go yalnızca testleri çalıştırmak için gerekir.
+
+```bash
+curl -fsSL https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -o /tmp/go.tgz
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go.tgz
+echo 'export PATH=$PATH:/usr/local/go/bin:$HOME/go/bin' | sudo tee /etc/profile.d/go.sh
+```
+
+```bash
+/usr/local/go/bin/go version
+```
+
+## 3. UDP tampon ayarları (sysctl)
+
+```bash
+sudo ln -sf /opt/kyr-analyzer/deploy/host/99-kyr-analyzer.conf /etc/sysctl.d/99-kyr-analyzer.conf
+sudo sysctl --system
+```
+
+```bash
+sysctl net.core.rmem_max
+```
+
+Beklenen: `net.core.rmem_max = 33554432`
+
+## 4. Güvenlik duvarı (UFW açıksa)
+
+```bash
+sudo ufw allow 22/tcp
+sudo ufw allow 80/tcp
+sudo ufw allow 514/udp
+sudo ufw allow 514/tcp
+sudo ufw allow 601/tcp
+```
