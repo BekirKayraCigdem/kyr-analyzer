@@ -24,7 +24,8 @@ services:
         soft: 262144
         hard: 262144
     healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client -u kyr --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1' || exit 1"]
+      # clickhouse-client parolayı CLICKHOUSE_PASSWORD ortam değişkeninden okur (ps'de görünmez)
+      test: ["CMD-SHELL", "clickhouse-client -u kyr --query 'SELECT 1' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -34,6 +35,7 @@ services:
   collector:
     <<: *defaults
     build: ./backend
+    hostname: kyr-collector
     user: "1000:1000"
     env_file: .env
     ports:

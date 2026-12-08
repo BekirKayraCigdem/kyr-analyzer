@@ -28,9 +28,9 @@ test-integration:
 
 ch:
 ifeq ($(strip $(Q)),)
-	docker compose exec clickhouse bash -c 'clickhouse-client -u kyr -d kyr --password "$$CLICKHOUSE_PASSWORD"'
+	docker compose exec clickhouse bash -c 'clickhouse-client -u kyr -d kyr'
 else
-	docker compose exec -T clickhouse bash -c 'clickhouse-client -u kyr -d kyr --password "$$CLICKHOUSE_PASSWORD" -q "$$0"' "$(Q)"
+	docker compose exec -T clickhouse bash -c 'clickhouse-client -u kyr -d kyr -q "$$0"' "$(Q)"
 endif
 
 replay:

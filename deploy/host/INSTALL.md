@@ -26,7 +26,11 @@ docker compose version
 
 ## 2. Go (yalnızca geliştirme/test için)
 
-İmajlar Go'yu kendi içinde derler; host'ta Go yalnızca testleri çalıştırmak için gerekir.
+İmajlar Go'yu kendi içinde derler; host'ta Go yalnızca testleri çalıştırmak için gerekir. `make test` yarış dedektörüyle (`-race`) çalışır ve bunun için cgo/gcc gerekir:
+
+```bash
+sudo apt-get install -y gcc
+```
 
 ```bash
 curl -fsSL https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -o /tmp/go.tgz
@@ -53,6 +57,8 @@ Beklenen: `net.core.rmem_max = 33554432`
 
 ## 4. Güvenlik duvarı (UFW açıksa)
 
+Not: Docker'ın yayınladığı portlar (514/udp, 514/tcp, 601/tcp) iptables'ta UFW kurallarından önce işlenir, yani UFW bu portları **engellemez**. Kaynak kısıtlaması gerekiyorsa `DOCKER-USER` zincirine kural ekleyin (ör. `sudo iptables -I DOCKER-USER -p udp --dport 514 ! -s <FortiGate-IP> -j DROP`) veya ağ seviyesinde filtreleyin. Aşağıdaki UFW kuralları host üzerindeki diğer servisler içindir.
+
 ```bash
 sudo ufw allow 22/tcp
 sudo ufw allow 80/tcp
@@ -71,3 +77,21 @@ sudo systemctl restart docker
 ```
 
 (Dosya zaten varsa anahtarı mevcut JSON'a ekleyin.) Ardından `make up` ile yığını yeniden başlatın.
+
+Önemli: FortiGate sürekli aynı kaynak/hedef portla UDP gönderdiği için çekirdekteki eski conntrack kaydı (docker-proxy'ye giden) yaşamaya devam eder ve kaynak IP düzelmez. Ayardan sonra UDP 514 kayıtlarını silin:
+
+```bash
+sudo apt-get install -y conntrack
+sudo conntrack -D -p udp --dport 514
+```
+
+Doğrulama: `make ch Q="SELECT devid, source_ip FROM devices FINAL"` gerçek FortiGate adresini göstermeli.
+
+## 6. ClickHouse sistem log tabloları
+
+`deploy/clickhouse/config.d/kyr.xml` sistem log tablolarına 7 günlük TTL verir, `trace_log`/`query_thread_log`'u kapatır ve sunucu log dosyalarını 3 x 100M ile sınırlar. TTL yalnızca yeni oluşturulan tabloya uygulanır: ayar değiştikten sonra ClickHouse eski tabloyu `<ad>_0` (`_1`, ...) adıyla kenara alır ve yenisini açar. Kenara alınan tablolar ve kapatılan `trace_log` artık yazılmaz; silinebilir:
+
+```bash
+make ch Q="SELECT name FROM system.tables WHERE database='system' AND match(name, '_log(_[0-9]+)?$') ORDER BY name"
+make ch Q="DROP TABLE IF EXISTS system.query_log_0"   # her artık tablo için
+```
