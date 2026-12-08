@@ -2,7 +2,7 @@ SHELL := /bin/bash
 PATH := $(PATH):/usr/local/go/bin
 Q ?=
 
-.PHONY: up down logs ps test test-integration ch
+.PHONY: up down logs ps test test-integration ch replay
 
 up:
 	mkdir -p data/spool
@@ -32,3 +32,6 @@ ifeq ($(strip $(Q)),)
 else
 	docker compose exec -T clickhouse bash -c 'clickhouse-client -u kyr -d kyr --password "$$CLICKHOUSE_PASSWORD" -q "$$0"' "$(Q)"
 endif
+
+replay:
+	cd tools/replay && go run . -file ../../backend/testdata/fortigate/traffic_forward.log $(ARGS)
