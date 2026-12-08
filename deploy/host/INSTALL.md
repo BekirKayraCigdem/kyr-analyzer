@@ -87,6 +87,18 @@ sudo conntrack -D -p udp --dport 514
 
 Doğrulama: `make ch Q="SELECT devid, source_ip FROM devices FINAL"` gerçek FortiGate adresini göstermeli.
 
+**Kalıcı koruma (önerilir):** Aynı sorun collector konteyneri her yeniden oluşturulduğunda (`make up` sonrası imaj değişikliği) ve sunucu açılışında da yaşanır: Docker'ın DNAT kuralı birkaç saniye yokken gelen UDP paketleri NAT'sız bir conntrack kaydı açar, trafik kesilmediği için kayıt hiç düşmez ve FortiGate logları konteynere ulaşmaz. `kyr-conntrack-fix` zamanlayıcısı bu bayat kayıtları dakikada bir temizler:
+
+```bash
+sudo cp /opt/kyr-analyzer/deploy/host/kyr-conntrack-fix.service /opt/kyr-analyzer/deploy/host/kyr-conntrack-fix.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kyr-conntrack-fix.timer
+```
+
+```bash
+systemctl list-timers kyr-conntrack-fix.timer
+```
+
 ## 6. ClickHouse sistem log tabloları
 
 `deploy/clickhouse/config.d/kyr.xml` sistem log tablolarına 7 günlük TTL verir, `trace_log`/`query_thread_log`'u kapatır ve sunucu log dosyalarını 3 x 100M ile sınırlar. TTL yalnızca yeni oluşturulan tabloya uygulanır: ayar değiştikten sonra ClickHouse eski tabloyu `<ad>_0` (`_1`, ...) adıyla kenara alır ve yenisini açar. Kenara alınan tablolar ve kapatılan `trace_log` artık yazılmaz; silinebilir:

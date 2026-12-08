@@ -1,0 +1,10 @@
+[Unit]
+Description=kyr-analyzer: conntrack temizligini dakikada bir calistir
+
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

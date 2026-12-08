@@ -1,0 +1,8 @@
+[Unit]
+Description=kyr-analyzer: bayat syslog conntrack kayitlarini temizle
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kyr-analyzer/deploy/host/kyr-conntrack-fix.sh
