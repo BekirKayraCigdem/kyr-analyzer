@@ -39,10 +39,11 @@ make ch Q="SELECT count() FROM logs WHERE devid='FGTREPLAY0000001'"
 | Uçtan uca TCP octet, 500 EPS, 20 sn | 9.995 | 9.995 | eşit |
 | ClickHouse kesintisi (15.-45. sn stop/start), 2000 EPS, 90 sn | 179.980 | 179.980 | eşit; spooled=6.989, dropped=0, spool boşaldı |
 | Collector yeniden başlatma (TCP, 1000 EPS, 40 sn) | 37.921 | 37.920 | fark 1 satır (%0,003) |
+| Collector yeniden başlatma, kapanış boşaltma sonrası (TCP octet, 2000 EPS, 60 sn) | 115.981 | 115.980 | fark 1 satır (%0,0009); kopya yok, collector_stats: received = written = 115.985, dropped = 0 |
 | Yük TCP octet, 5000 EPS, 120 sn | 599.950 | 599.950 | eşit; collector RSS en çok 168 MiB, ClickHouse en çok 862 MiB |
 | Yük UDP, 5000 EPS, 60 sn | 299.950 | 299.950 | eşit; udp_kernel_drops=0 |
 
-Bilinen sınır: planlı yeniden başlatmada en fazla 1 satır (ölçüm; kabul eşiği %0,1). Syslog TCP'de uygulama seviyesinde onay yoktur; replay yazamadığı satırı `sent`'e saymaz, 1 sn aralıkla yeniden bağlanıp sonraki satırla devam eder.
+Bilinen sınır: planlı yeniden başlatmada en fazla 1 satır (ölçüm; kabul eşiği %0,1); collector'ın okuduğu her mesaj yazıldı, fark göndericinin bağlantı koparken yazdığı satırdır. Kapanışta dinleyiciler yeni bağlantı kabul etmez, canlı TCP bağlantılarına 1 sn okuma süresi verilir (çekirdek tamponu boşalır) ve okunmuş mesajlar pipeline'a 5 sn'ye kadar beklenerek iletilir; iletilemeyen mesaj `collector_stats.dropped`'a sayılır. Syslog TCP'de uygulama seviyesinde onay yoktur: göndericinin soket tamponunda kalıp sunucuya ulaşmayan baytlar ölçülemez. Replay yazamadığı satırı `sent`'e saymaz, 1 sn aralıkla yeniden bağlanıp sonraki satırla devam eder.
 
 Test verisi temizliği (yalnızca `FGTREPLAY%`):
 
@@ -52,4 +53,22 @@ ALTER TABLE <logs|events_1m|events_1h|talkers_1h|apps_1h|countries_1h|threats_1h
 
 Sunucu yeniden başlatma testi kullanıcı onayı ile ayrıca yapılacaktır.
 
-Not (istatistik): ClickHouse kesintisinde `collector_stats` yazımı başarısız olurdu ve o penceredeki delta kalıcı olarak kayboluyordu. Düzeltme: yazılamayan deltalar bellekte birikir, ilk başarılı yazımda tüm kesinti penceresi tek satır olarak gider. Canlı doğrulama (35 sn kesinti, gerçek FortiGate trafiği): `collector_stats` toplam `received` = 28, aynı pencerede `logs` satırı = 28 (`received_at` aralığı). Bilinen sınır: collector kesinti sırasında yeniden başlarsa bellekteki birikmiş delta kaybolur (loglar spool'da güvende kalır, yalnızca sayaç satırı eksik olur).
+Not (istatistik): Canlı doğrulama (35 sn ClickHouse kesintisi, gerçek FortiGate trafiği): `collector_stats` toplam `received` = 28, aynı pencerede `logs` satırı = 28 (`received_at` aralığı).
+
+## Özet tablolar (rollup)
+
+`events_1m` (90 gün), `events_1h`, `talkers_1h`, `apps_1h`, `countries_1h`, `threats_1h` (730 gün) `logs`'tan materialized view ile beslenir (`type='unparsed'` hariç). `sent_bytes`/`rcvd_bytes` = kovadaki `sum(sentdelta)`/`sum(rcvddelta)`: FortiGate `sentbyte`/`rcvdbyte` oturumun o ana kadarki toplamıdır; uzun oturumlarda ara loglar (logid `0000000020`) ve kapanış aynı baytları tekrar taşıdığından satıra ait delta toplanır (delta yoksa toplamın tamamı o satıra aittir). `cnt` log satırı, `sessions` ara log olmayan satır sayısıdır. Ham `logs` üzerinde bayt toplamı da `sum(sentdelta)` ile alınmalıdır.
+
+## collector_stats sayaçları
+
+Her satır `KYR_STATS_INTERVAL` penceresinin deltasıdır (`host` = konteyner hostname'i, `kyr-collector`).
+
+- `received`: dinleyiciden okunan mesajlar (canlı akış). `parsed` + `parse_errors` = `received`.
+- `written`: ClickHouse'a yazılan `logs` satırları; spool'dan geri yazılanları da içerir.
+- `spooled`: ClickHouse yazılamadığı için diske alınan satırlar. `spool_replayed`: spool'dan ClickHouse'a geri yazılan satırlar (`written` içinde de sayılır).
+- `dropped`: kaybolan satırlar: spool dolu/yazılamaz, `.failed` olarak ayrılan zehirli spool dosyaları (bunlar önce `spooled`'a sayılmıştır) ve kapanışta dinleyicinin pipeline'a iletemediği mesajlar (bunlar `received`'a sayılmaz).
+- `truncated`: 64 KiB'ı aşıp kesilen çerçeveler. `udp_kernel_drops`: çekirdeğin UDP soketinde düşürdüğü paketler (`/proc/net/udp`).
+- Canlı akış her satırda: `received = (written - spool_replayed) + spooled + dropped_canlı`.
+- Kararlı durum denklemi (pencerenin başında ve sonunda spool boşken): `written + dropped = received` (+ varsa dinleyici kapanış kayıpları, onlar yalnızca `dropped`'dadır). Kesinti sırasında `written` düşer, `spooled` artar; spool boşalırken `written` > `received` olabilir.
+- ClickHouse kesintisinde sayaç satırı yazılamazsa deltalar bellekte birikir ve ilk başarılı yazımda tek satır gider; collector kesinti sırasında kapanırsa birikim `data/spool/stats-pending.json`'a yazılır ve sonraki açılışta katılır.
+

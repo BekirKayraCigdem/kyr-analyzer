@@ -466,3 +466,41 @@ func TestPipeline_SeedDevicesWhileRunning(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// ctxSink InsertLogs'ta release kapanana ya da ctx bitene dek bekler.
+type ctxSink struct {
+	fakeSink
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (s *ctxSink) InsertLogs(ctx context.Context, l []model.Log) error {
+	s.once.Do(func() { close(s.started) })
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return s.fakeSink.InsertLogs(ctx, l)
+}
+
+// Kapanış, sürmekte olan canlı insert'i iptal etmemeli: iptal edilen ama sunucuya
+// ulaşmış bir batch spool'a alınıp yeniden yazılır ve kopya üretir.
+func TestPipeline_ShutdownDoesNotCancelInFlightInsert(t *testing.T) {
+	s := &ctxSink{started: make(chan struct{}), release: make(chan struct{})}
+	sp := newSpool(t)
+	c := &Counters{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxRows: 2, BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, sp, c)
+	in <- fgMsg("A", 1)
+	in <- fgMsg("A", 2)
+	<-s.started
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+	close(s.release)
+	<-done
+	st := c.Snapshot()
+	if s.rows() != 2 || st.Spooled != 0 || sp.Size() != 0 {
+		t.Fatalf("rows=%d spooled=%d spool=%d", s.rows(), st.Spooled, sp.Size())
+	}
+}

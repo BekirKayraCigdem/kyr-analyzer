@@ -142,6 +142,10 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan model.Message) error {
 		timer.Reset(p.cfg.BatchMaxWait)
 	}
 
+	// Canlı flush'lar kapanış iptalinden bağımsızdır (yalnızca insertTimeout ile
+	// sınırlı): sürmekte olan bir insert'i iptal etmek, sunucuya ulaşmış batch'in
+	// spool'a alınıp yeniden yazılmasına (kopya) yol açar.
+	lctx := context.WithoutCancel(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -157,13 +161,13 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan model.Message) error {
 			p.c.Received.Add(1)
 			batch = append(batch, m)
 			if len(batch) >= p.cfg.BatchMaxRows {
-				flush(ctx)
-				p.upsertDevices(ctx)
+				flush(lctx)
+				p.upsertDevices(lctx)
 				resetTimer()
 			}
 		case <-timer.C:
-			flush(ctx)
-			p.upsertDevices(ctx)
+			flush(lctx)
+			p.upsertDevices(lctx)
 			timer.Reset(p.cfg.BatchMaxWait)
 		}
 	}
@@ -352,7 +356,8 @@ func (p *Pipeline) replayOne(ctx context.Context) bool {
 	if !ok {
 		return false
 	}
-	if err := p.insert(ctx, p.parse(msgs)); err != nil {
+	// Başlamış aktarım kapanışta iptal edilmez (kopya önleme), insertTimeout ile sınırlı.
+	if err := p.insert(context.WithoutCancel(ctx), p.parse(msgs)); err != nil {
 		slog.Warn("spool aktarımı başarısız, sonraki turda denenecek", "file", path, "err", err)
 		// aynı dosya art arda başarısız ve bu seri boyunca canlı bir insert
 		// başarılı olduysa sink sağlam, dosya zehirlidir: ayır, Dropped'a ekle.
