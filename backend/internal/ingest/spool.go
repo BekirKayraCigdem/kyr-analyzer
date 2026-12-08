@@ -95,7 +95,8 @@ func (s *Spool) Write(msgs []model.Message) error {
 		return err
 	}
 	if err := syncDir(s.dir); err != nil {
-		return err
+		// dosya yerinde; yinelenmeyi önlemek için hata dönmüyoruz
+		slog.Error("spool dizini fsync başarısız", "dir", s.dir, "err", err)
 	}
 	s.size += int64(buf.Len())
 	return nil

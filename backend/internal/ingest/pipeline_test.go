@@ -345,3 +345,68 @@ func TestPipeline_RecoveryDrainsWithoutTicks(t *testing.T) {
 		t.Fatalf("%+v size=%d", c.Snapshot(), sp.Size())
 	}
 }
+
+func isPoison(l []model.Log) bool {
+	for i := range l {
+		if strings.Contains(l[i].Raw, "POISON") {
+			return true
+		}
+	}
+	return false
+}
+
+// (a) sink sağlam, tek canlı batch reddedilir -> devre probe ile kapanır.
+func TestPipeline_PoisonLiveBatch_ProbeClosesCircuit(t *testing.T) {
+	dir := t.TempDir()
+	sp, _ := OpenSpool(dir, 1<<30)
+	s := &fakeSink{failIf: isPoison}
+	c := &Counters{}
+	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxRows: 1, BatchMaxWait: time.Hour, ReplayInterval: 30 * time.Millisecond}, s, sp, c)
+	in <- mkMsg("<189>POISON")
+	waitFor(t, func() bool { return c.Snapshot().Spooled == 1 })
+	// devre açık; probe için canlı trafik sürdür
+	deadline := time.Now().Add(3 * time.Second)
+	for i := 0; c.Snapshot().Written == 0 && time.Now().Before(deadline); i++ {
+		in <- fgMsg("A", i)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if c.Snapshot().Written == 0 {
+		t.Fatal("probe devreyi kapatmadı")
+	}
+	// devre kapalı: sonraki canlı batch'ler doğrudan insert edilir
+	spooledBefore := c.Snapshot().Spooled
+	for i := 0; i < 5; i++ {
+		in <- fgMsg("A", 1000+i)
+	}
+	waitFor(t, func() bool { return s.rows() >= 5 })
+	if c.Snapshot().Spooled != spooledBefore {
+		t.Fatalf("devre kapandıktan sonra spool'a yazıldı: %+v", c.Snapshot())
+	}
+	waitFor(t, func() bool { return c.Snapshot().Dropped == 1 })
+	cancel()
+	<-done
+	if m, _ := filepath.Glob(filepath.Join(dir, "*.failed")); len(m) != 1 {
+		t.Fatalf("failed=%v", m)
+	}
+}
+
+// (b) sink kapalı, canlı trafik yok -> yedek dosyalar ayrılmaz.
+func TestPipeline_SinkDownNoLiveTraffic_NoQuarantine(t *testing.T) {
+	dir := t.TempDir()
+	sp, _ := OpenSpool(dir, 1<<30)
+	for f := 0; f < 2; f++ {
+		if err := sp.Write([]model.Message{fgMsg("A", f)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &fakeSink{failN: 1 << 30}
+	c := &Counters{}
+	_, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: time.Hour, ReplayInterval: 5 * time.Millisecond}, s, sp, c)
+	waitFor(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.attempts > 12 })
+	cancel()
+	<-done
+	m, _ := filepath.Glob(filepath.Join(dir, "*.failed"))
+	if len(m) != 0 || c.Snapshot().Dropped != 0 || sp.Size() == 0 {
+		t.Fatalf("failed=%v %+v", m, c.Snapshot())
+	}
+}

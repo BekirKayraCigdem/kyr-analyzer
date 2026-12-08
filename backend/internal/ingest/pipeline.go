@@ -47,11 +47,13 @@ type Pipeline struct {
 	// open devre kesicidir: canlı insert hatasında açılır, bir spool aktarımı
 	// başarılı olunca kapanır. Açıkken canlı batch'ler doğrudan spool'a gider.
 	open atomic.Bool
-	// liveOK son canlı insert'in başarılı olduğunu belirtir.
-	liveOK atomic.Bool
+	// liveSuccess başarılı canlı insert (veya probe) sayısıdır, monoton artar.
+	liveSuccess atomic.Uint64
+	lastProbe   time.Time // yalnız Run goroutine'i
 
-	failPath string // yalnız replay goroutine'i
-	failN    int
+	failPath  string // yalnız replay goroutine'i
+	failN     int
+	failStart uint64 // seri başladığında liveSuccess değeri
 }
 
 // NewPipeline pipeline oluşturur.
@@ -168,14 +170,24 @@ func (p *Pipeline) flush(ctx context.Context, msgs []model.Message) {
 	logs := p.parse(msgs)
 	p.count(logs)
 	p.trackDevices(logs)
-	if !p.open.Load() {
+	if p.open.Load() {
+		// yarı açık: ReplayInterval'de en çok bir canlı batch probe olarak denenir
+		if time.Since(p.lastProbe) >= p.cfg.ReplayInterval {
+			p.lastProbe = time.Now()
+			if p.insert(ctx, logs) == nil {
+				p.open.Store(false)
+				p.liveSuccess.Add(1)
+				return
+			}
+		}
+	} else {
 		err := p.insert(ctx, logs)
 		if err == nil {
-			p.liveOK.Store(true)
+			p.liveSuccess.Add(1)
 			return
 		}
 		slog.Error("InsertLogs başarısız, devre açıldı; mesajlar spool'a yazılıyor", "rows", len(msgs), "err", err)
-		p.liveOK.Store(false)
+		p.lastProbe = time.Now()
 		p.open.Store(true)
 	}
 	werr := p.spool.Write(msgs)
@@ -186,7 +198,7 @@ func (p *Pipeline) flush(ctx context.Context, msgs []model.Message) {
 	// spool yazılamadı: son çare doğrudan insert dene
 	if err := p.insert(ctx, logs); err == nil {
 		p.open.Store(false)
-		p.liveOK.Store(true)
+		p.liveSuccess.Add(1)
 		return
 	}
 	if errors.Is(werr, ErrSpoolFull) {
@@ -304,26 +316,22 @@ func (p *Pipeline) replayOne(ctx context.Context) bool {
 	}
 	if err := p.insert(ctx, p.parse(msgs)); err != nil {
 		slog.Warn("spool aktarımı başarısız, sonraki turda denenecek", "file", path, "err", err)
-		// devre kapalı ve canlı yazımlar başarılıyken aynı dosya tekrar tekrar
-		// başarısızsa dosya zehirlidir: ayır, Dropped'a ekle.
-		if !p.open.Load() && p.liveOK.Load() {
-			if path == p.failPath {
-				p.failN++
+		// aynı dosya art arda başarısız ve bu seri boyunca canlı bir insert
+		// başarılı olduysa sink sağlam, dosya zehirlidir: ayır, Dropped'a ekle.
+		// Canlı trafik yoksa hiçbir şey ayrılmaz (yalnızca yeniden denenir).
+		if path != p.failPath {
+			p.failPath, p.failN, p.failStart = path, 0, p.liveSuccess.Load()
+		}
+		p.failN++
+		if p.failN >= maxReplayFails && p.liveSuccess.Load() > p.failStart {
+			if qerr := p.spool.Quarantine(path); qerr != nil {
+				slog.Error("zehirli spool dosyası ayrılamadı", "file", path, "err", qerr)
 			} else {
-				p.failPath, p.failN = path, 1
+				slog.Error("zehirli spool dosyası .failed olarak ayrıldı", "file", path, "messages", len(msgs))
+				p.c.Dropped.Add(uint64(len(msgs)))
+				p.failPath, p.failN = "", 0
+				return true
 			}
-			if p.failN >= maxReplayFails {
-				if qerr := p.spool.Quarantine(path); qerr != nil {
-					slog.Error("zehirli spool dosyası ayrılamadı", "file", path, "err", qerr)
-				} else {
-					slog.Error("zehirli spool dosyası .failed olarak ayrıldı", "file", path, "messages", len(msgs))
-					p.c.Dropped.Add(uint64(len(msgs)))
-					p.failPath, p.failN = "", 0
-					return true
-				}
-			}
-		} else {
-			p.failPath, p.failN = "", 0
 		}
 		return false
 	}
