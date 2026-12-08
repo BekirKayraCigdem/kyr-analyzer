@@ -126,3 +126,35 @@ func TestSpool_SeedsLastFromExisting(t *testing.T) {
 		t.Fatalf("sıra bozuldu: %q", got[0].Data)
 	}
 }
+
+func TestSpool_Permissions(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "spool")
+	if err := os.MkdirAll(dir, 0o755); err != nil { // mevcut, geniş izinli dizin daraltılmalı
+		t.Fatal(err)
+	}
+	sp, err := OpenSpool(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sp.Write([]model.Message{mkMsg("x")}); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		t.Errorf("dizin izni %v, 0700 bekleniyordu", fi.Mode().Perm())
+	}
+	path, _, ok, err := sp.Oldest()
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	fi, err = os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("dosya izni %v, 0600 bekleniyordu", fi.Mode().Perm())
+	}
+}

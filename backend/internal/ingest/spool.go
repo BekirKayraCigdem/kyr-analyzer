@@ -32,10 +32,14 @@ type Spool struct {
 	last int64 // son kullanılan dosya adı (unixnano), benzersizlik için
 }
 
-// OpenSpool dizini oluşturur, .tmp artıklarını siler ve mevcut boyutu hesaplar.
+// OpenSpool dizini oluşturur (0700), .tmp artıklarını siler ve mevcut boyutu hesaplar.
 func OpenSpool(dir string, maxBytes int64) (*Spool, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	// Spool ham log içerir: dizin 0700, dosyalar 0600.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		slog.Warn("spool dizin izni daraltılamadı", "dir", dir, "err", err)
 	}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -103,7 +107,7 @@ func (s *Spool) Write(msgs []model.Message) error {
 }
 
 func writeSync(path string, b []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
