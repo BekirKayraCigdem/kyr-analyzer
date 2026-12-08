@@ -14,6 +14,13 @@ import (
 	"kyr-analyzer/backend/internal/model"
 )
 
+const (
+	shutdownSendTimeout = 5 * time.Second
+	// shutdownReadGrace kapanışta canlı TCP bağlantılarının çekirdek tamponunu
+	// boşaltmak için tanınan okuma süresidir.
+	shutdownReadGrace = time.Second
+)
+
 // DefaultUDPReadBuffer UDPReadBuffer sıfırken kullanılan çekirdek alma tamponudur.
 const DefaultUDPReadBuffer = 16 << 20
 
@@ -40,12 +47,18 @@ type Server struct {
 	mu        sync.Mutex
 	conns     map[net.Conn]struct{}
 	truncated atomic.Uint64
+	dropped   atomic.Uint64
 	closeOnce sync.Once
+
+	// sendTimeout kapanışta okunmuş bir mesajın kanala bloklayıcı gönderimi
+	// için üst sınırdır (pipeline o sırada kanalı boşaltıyor).
+	sendTimeout time.Duration
 }
 
 // New bir Server oluşturur.
 func New(cfg Config, out chan<- model.Message) *Server {
-	return &Server{cfg: cfg, out: out, tcp: make([]net.Listener, 2), conns: map[net.Conn]struct{}{}}
+	return &Server{cfg: cfg, out: out, tcp: make([]net.Listener, 2), conns: map[net.Conn]struct{}{},
+		sendTimeout: shutdownSendTimeout}
 }
 
 // Start dinleyicileri bağlar ve döner; okuma goroutine'leri ctx iptal
@@ -118,9 +131,15 @@ func (s *Server) Addrs() (udp, tcp, tcpReliable net.Addr) {
 	return
 }
 
+// Dropped kapanışta okunmuş ama kanala iletilemeyen mesaj sayısını döner.
+func (s *Server) Dropped() uint64 { return s.dropped.Load() }
+
 // Truncated tüm bağlantılarda kesilen çerçevelerin toplamını döner.
 func (s *Server) Truncated() uint64 { return s.truncated.Load() }
 
+// closeSockets dinleyicileri kapatır (yeni bağlantı/datagram kabul edilmez).
+// Canlı TCP bağlantıları hemen kapatılmaz: okuma son tarihi verilir, böylece
+// tarayıcı çekirdek tamponundaki veriyi boşaltır; bağlantıyı handler kapatır.
 func (s *Server) closeSockets() {
 	if s.udp != nil {
 		_ = s.udp.Close()
@@ -130,14 +149,17 @@ func (s *Server) closeSockets() {
 			_ = l.Close()
 		}
 	}
+	deadline := time.Now().Add(shutdownReadGrace)
 	s.mu.Lock()
 	for c := range s.conns {
-		_ = c.Close()
+		_ = c.SetReadDeadline(deadline)
 	}
 	s.mu.Unlock()
 }
 
-// Close dinleyicileri ve bağlantıları kapatır, goroutine'lerin bitmesini bekler.
+// Close dinleyicileri kapatır, canlı TCP bağlantılarının tamponlarını en fazla
+// shutdownReadGrace boyunca boşaltır ve goroutine'lerin bitmesini bekler.
+// Pipeline Close bitene dek out kanalını okumaya devam etmelidir.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
 		if s.cancel != nil {
@@ -149,12 +171,22 @@ func (s *Server) Close() error {
 	return nil
 }
 
-// send out kanalına bloklayıcı gönderir; sunucu kapanırsa false döner.
+// send out kanalına bloklayıcı gönderir. Sunucu kapanıyorsa, okunmuş mesaj
+// pipeline kanalı boşaltırken en fazla sendTimeout kadar beklenerek gönderilir;
+// yine gidemezse Dropped sayacına eklenir ve false döner.
 func (s *Server) send(m model.Message) bool {
 	select {
 	case s.out <- m:
 		return true
 	case <-s.ctx.Done():
+	}
+	t := time.NewTimer(s.sendTimeout)
+	defer t.Stop()
+	select {
+	case s.out <- m:
+		return true
+	case <-t.C:
+		s.dropped.Add(1)
 		return false
 	}
 }

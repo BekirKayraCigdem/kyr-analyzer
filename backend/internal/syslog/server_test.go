@@ -136,6 +136,7 @@ func TestServer_TCPBackpressure(t *testing.T) {
 func TestServer_CloseUnblocksSender(t *testing.T) {
 	out := make(chan model.Message) // never read
 	s := New(Config{TCPAddr: "127.0.0.1:0"}, out)
+	s.sendTimeout = 200 * time.Millisecond
 	if err := s.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +151,47 @@ func TestServer_CloseUnblocksSender(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close blocked")
+	}
+	if s.Dropped() != 1 {
+		t.Fatalf("Dropped = %d, okunmuş ama iletilemeyen 1 mesaj bekleniyordu", s.Dropped())
+	}
+}
+
+// Kapanışta çekirdek tamponunda bekleyen TCP mesajları, tüketici okumaya devam
+// ettiği sürece iletilmeli (bağlantı hemen kapatılmamalı).
+func TestServer_ShutdownDrainsTCP(t *testing.T) {
+	out := make(chan model.Message) // tüketici Close başlayana kadar okumaz
+	s := New(Config{TCPAddr: "127.0.0.1:0"}, out)
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_, a, _ := s.Addrs()
+	c, err := net.Dial("tcp", a.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	const n = 200
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(c, "<1>msg %d\n", i)
+	}
+	time.Sleep(200 * time.Millisecond) // veri sunucu soketine ulaşsın
+	done := make(chan struct{})
+	go func() { _ = s.Close(); close(done) }()
+	got := 0
+loop:
+	for {
+		select {
+		case <-out:
+			got++
+		case <-done:
+			break loop
+		case <-time.After(10 * time.Second):
+			t.Fatal("Close bitmedi")
+		}
+	}
+	if got != n || s.Dropped() != 0 {
+		t.Fatalf("got=%d dropped=%d, %d/0 bekleniyordu", got, s.Dropped(), n)
 	}
 }
 
