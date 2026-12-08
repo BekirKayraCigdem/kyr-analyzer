@@ -51,3 +51,5 @@ ALTER TABLE <logs|events_1m|events_1h|talkers_1h|apps_1h|countries_1h|threats_1h
 ```
 
 Sunucu yeniden başlatma testi kullanıcı onayı ile ayrıca yapılacaktır.
+
+Not (istatistik): ClickHouse kesintisinde `collector_stats` yazımı başarısız olurdu ve o penceredeki delta kalıcı olarak kayboluyordu. Düzeltme: yazılamayan deltalar bellekte birikir, ilk başarılı yazımda tüm kesinti penceresi tek satır olarak gider. Canlı doğrulama (35 sn kesinti, gerçek FortiGate trafiği): `collector_stats` toplam `received` = 28, aynı pencerede `logs` satırı = 28 (`received_at` aralığı). Bilinen sınır: collector kesinti sırasında yeniden başlarsa bellekteki birikmiş delta kaybolur (loglar spool'da güvende kalır, yalnızca sayaç satırı eksik olur).

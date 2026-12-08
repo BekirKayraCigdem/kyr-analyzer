@@ -208,6 +208,7 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 	}
 	prev := c.Snapshot()
 	var prevTrunc, prevDrops uint64
+	var pend pendingStats
 	emit := func() {
 		d := c.Delta(prev)
 		// prev, Delta'nın gördüğü değerlerle ilerletilir (araya giren artışlar kaybolmaz).
@@ -234,9 +235,13 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 		// ctx iptal olmuş olabilir (son yazım): taze bağlam kullan.
 		ictx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := w.InsertStats(ictx, d); err != nil {
-			log.Warn("stats yazılamadı", "err", err)
+		// Yazım başarısızsa delta birikir; sonraki başarılı satır tüm pencereyi taşır.
+		total := pend.add(d)
+		if err := w.InsertStats(ictx, total); err != nil {
+			log.Warn("stats yazılamadı, delta biriktiriliyor", "err", err)
+			return
 		}
+		pend.flushed()
 	}
 	t := time.NewTicker(cfg.StatsInterval)
 	defer t.Stop()
