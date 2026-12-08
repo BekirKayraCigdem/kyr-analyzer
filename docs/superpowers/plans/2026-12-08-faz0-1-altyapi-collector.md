@@ -6,7 +6,7 @@
 
 **Architecture:** Tek Go modülü (`backend/`), bu planda yalnızca `cmd/collector` binary'si. API henüz olmadığından migration'ları şimdilik collector açılışta uygular (spec'te `api` uygular; Faz 2'de `api`'ye de eklenir, `Migrate` idempotent). Collector: dinleyici (`internal/syslog`) → kanal → pipeline (`internal/ingest`: parse + batch + disk spool) → ClickHouse yazıcı (`internal/store`). Şema, sıralı SQL migration'larıyla (`backend/migrations/`) kurulur; özet tablolar ClickHouse materialized view'larıdır. Her şey Docker Compose ile, veriler `/opt/kyr-analyzer/data` altında.
 
-**Tech Stack:** Go 1.27, `github.com/ClickHouse/clickhouse-go/v2` (native protokol), ClickHouse `clickhouse/clickhouse-server:26.8` (LTS), Docker CE + Compose plugin, Ubuntu 24.04.
+**Tech Stack:** Go 1.27, `github.com/ClickHouse/clickhouse-go/v2` (native protokol), ClickHouse `clickhouse/clickhouse-server:26.3` (LTS), Docker CE + Compose plugin, Ubuntu 24.04.
 
 **Spec:** `docs/superpowers/specs/2026-12-08-kyr-analyzer-design.md`
 
@@ -107,10 +107,10 @@
 - Produces: compose servisi `clickhouse` (iç ağ `kyr`, host adı `clickhouse`, native port 9000); env değişkenleri `CLICKHOUSE_DB=kyr`, `CLICKHOUSE_USER=kyr`, `CLICKHOUSE_PASSWORD`; test örneği `127.0.0.1:19000` (aynı kullanıcı/parola, volume'suz). Make hedefleri: `up`, `down`, `logs`, `ps`, `test`, `test-integration`, `ch` (clickhouse-client kabuğu).
 
 - [ ] **Step 1: `.env.example`** — `CLICKHOUSE_PASSWORD=change-me`, `DEVICE_DEFAULT_TZ=Europe/Istanbul`, `SYSLOG_UDP_PORT=514`, `SYSLOG_TCP_PORT=514`, `SYSLOG_TCP_RELIABLE_PORT=601`. `.env` bu dosyadan rastgele parola ile oluşturulur (`openssl rand -hex 16`), git'e girmez.
-- [ ] **Step 2: `docker-compose.yml` — clickhouse servisi** — imaj `clickhouse/clickhouse-server:26.8`; volume'lar `./data/clickhouse:/var/lib/clickhouse`, `./data/logs/clickhouse:/var/log/clickhouse-server`, `./deploy/clickhouse/config.d:/etc/clickhouse-server/config.d:ro`; `ulimits.nofile: 262144`; healthcheck `clickhouse-client --query "SELECT 1"` (interval 10s, retries 10); Global Constraints'teki restart/log ayarları (YAML anchor ile ortak `x-defaults`).
+- [ ] **Step 2: `docker-compose.yml` — clickhouse servisi** — imaj `clickhouse/clickhouse-server:26.3`; volume'lar `./data/clickhouse:/var/lib/clickhouse`, `./data/logs/clickhouse:/var/log/clickhouse-server`, `./deploy/clickhouse/config.d:/etc/clickhouse-server/config.d:ro`; `ulimits.nofile: 262144`; healthcheck `clickhouse-client --query "SELECT 1"` (interval 10s, retries 10); Global Constraints'teki restart/log ayarları (YAML anchor ile ortak `x-defaults`).
 - [ ] **Step 3: `kyr.xml`** — `max_server_memory_usage_to_ram_ratio` 0.5, logger seviyesi `warning`, `<listen_host>0.0.0.0</listen_host>`.
 - [ ] **Step 4: `docker-compose.test.yml`** — ayrı proje adı `kyr-test`, aynı imaj, `127.0.0.1:19000:9000`, volume yok.
-- [ ] **Step 5: Ayağa kaldır ve doğrula** — Run: `mkdir -p data/{clickhouse,spool,caddy,logs} && docker compose up -d && sleep 20 && docker compose ps && docker compose exec clickhouse clickhouse-client -u kyr --password "$CLICKHOUSE_PASSWORD" -q "SELECT version(), currentDatabase()"` · Expected: servis `healthy`, çıktı `26.8.x	kyr`; `ls data/clickhouse` dolu.
+- [ ] **Step 5: Ayağa kaldır ve doğrula** — Run: `mkdir -p data/{clickhouse,spool,caddy,logs} && docker compose up -d && sleep 20 && docker compose ps && docker compose exec clickhouse clickhouse-client -u kyr --password "$CLICKHOUSE_PASSWORD" -q "SELECT version(), currentDatabase()"` · Expected: servis `healthy`, çıktı `26.3.x	kyr`; `ls data/clickhouse` dolu.
 - [ ] **Step 6: Kalıcılık doğrula** — `docker compose down && docker compose up -d` sonrası Step 5 sorgusu yine çalışır; `sudo systemctl restart docker` sonrası konteyner kendiliğinden `Up`.
 - [ ] **Step 7: `README.md`** — kısa Türkçe: amaç, `make up`, dizinler, `.env` oluşturma.
 - [ ] **Step 8: Commit** — `git add -A && git commit -m "feat: compose iskeleti ve ClickHouse servisi"`
