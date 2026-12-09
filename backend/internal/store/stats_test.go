@@ -24,9 +24,11 @@ import (
 //	FGTA unparsed        base+40m  (istatistiklerde yok)
 //	FGTA traffic accept  base+70m  sent 200 rcvd 20  srcip 192.168.1.9
 //	FGTB utm ips dropped base+90m  attack "Bad.Thing"
+//	FGTB utm virus detected base+95m virus "EICAR" severity high srcip 10.9.9.9
+//	FGTB utm webfilter detected base+100m hostname "evil.example" severity high (srcip yok)
 //
-// İstatistik toplamları (unparsed hariç): logs 6, sessions 5, sent 750, rcvd 75,
-// blocked 2 (deny + dropped), threats 1.
+// İstatistik toplamları (unparsed hariç): logs 8, sessions 7, sent 750, rcvd 75,
+// blocked 2 (deny + dropped), threats 3.
 func seedStats(t *testing.T, conn driver.Conn) time.Time {
 	t.Helper()
 	base := time.Now().UTC().Truncate(time.Hour).Add(-3 * time.Hour)
@@ -51,9 +53,13 @@ func seedStats(t *testing.T, conn driver.Conn) time.Time {
 		mk(40*time.Minute, "FGTA", "unparsed", "", "", "", 0, 0, ""),
 		mk(70*time.Minute, "FGTA", "traffic", "forward", "accept", "0000000013", 200, 20, "192.168.1.9"),
 		mk(90*time.Minute, "FGTB", "utm", "ips", "dropped", "0000000001", 0, 0, ""),
+		mk(95*time.Minute, "FGTB", "utm", "virus", "detected", "0000000002", 0, 0, "10.9.9.9"),
+		mk(100*time.Minute, "FGTB", "utm", "webfilter", "detected", "0000000003", 0, 0, ""),
 	}
 	logs[1].Msg = "policy denied"
 	logs[6].Attack = "Bad.Thing"
+	logs[7].Virus, logs[7].Severity = "EICAR", "high"
+	logs[8].Hostname, logs[8].Severity = "evil.example", "high"
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
@@ -62,7 +68,7 @@ func seedStats(t *testing.T, conn driver.Conn) time.Time {
 	return base
 }
 
-var wantAll = Summary{Logs: 6, Sessions: 5, SentBytes: 750, RcvdBytes: 75, Blocked: 2, Threats: 1}
+var wantAll = Summary{Logs: 8, Sessions: 7, SentBytes: 750, RcvdBytes: 75, Blocked: 2, Threats: 3}
 
 func statsDB(t *testing.T) (*Reader, time.Time, context.Context) {
 	t.Helper()
@@ -75,7 +81,7 @@ func TestSummary_SourcesAgree(t *testing.T) {
 	r, base, ctx := statsDB(t)
 	f := query.Filter{From: base, To: base.Add(2 * time.Hour)}
 	want := wantAll
-	want.EPS = 6.0 / (2 * time.Hour).Seconds()
+	want.EPS = 8.0 / (2 * time.Hour).Seconds()
 	for _, src := range []query.Source{query.Raw, query.Minute, query.Hour} {
 		got, err := r.Summary(ctx, query.Snap(f, src), src)
 		if err != nil {
@@ -96,11 +102,11 @@ func TestSummary_Filters(t *testing.T) {
 		want Summary
 	}{
 		{"devid B", func(f *query.Filter) { f.Devids = []string{"FGTB"} },
-			Summary{Logs: 3, Sessions: 2, SentBytes: 450, RcvdBytes: 45, Blocked: 1, Threats: 1}},
+			Summary{Logs: 5, Sessions: 4, SentBytes: 450, RcvdBytes: 45, Blocked: 1, Threats: 3}},
 		{"devid yok", func(f *query.Filter) { f.Devids = []string{"YOK"} }, Summary{}},
 		{"iki devid", func(f *query.Filter) { f.Devids = []string{"FGTA", "FGTB"} }, wantAll},
 		{"action deny", func(f *query.Filter) { f.Actions = []string{"deny"} }, Summary{Logs: 1, Sessions: 1, Blocked: 1}},
-		{"type utm", func(f *query.Filter) { f.Types = []string{"utm"} }, Summary{Logs: 1, Sessions: 1, Blocked: 1, Threats: 1}},
+		{"type utm", func(f *query.Filter) { f.Types = []string{"utm"} }, Summary{Logs: 3, Sessions: 3, Blocked: 1, Threats: 3}},
 	}
 	for _, c := range cases {
 		for _, src := range []query.Source{query.Raw, query.Minute, query.Hour} {
@@ -138,14 +144,14 @@ func TestSummary_RawFieldAndQ(t *testing.T) {
 	if n := count(fc("srcip", false, "192.168.1.0/24")); n != 3 {
 		t.Errorf("srcip /24: %d, beklenen 3", n)
 	}
-	if n := count(fc("srcip", true, "192.168.1.0/24")); n != 3 {
-		t.Errorf("srcip !/24: %d, beklenen 3", n)
+	if n := count(fc("srcip", true, "192.168.1.0/24")); n != 5 {
+		t.Errorf("srcip !/24: %d, beklenen 5", n)
 	}
 	if n := count(fc("srcip", false, "192.168.1.5", "10.1.1.1")); n != 2 {
 		t.Errorf("srcip tekil OR: %d, beklenen 2", n)
 	}
-	if n := count(fc("dstip", false, "8.8.8.0/24")); n != 5 {
-		t.Errorf("dstip /24: %d, beklenen 5", n)
+	if n := count(fc("dstip", false, "8.8.8.0/24")); n != 6 {
+		t.Errorf("dstip /24: %d, beklenen 6", n)
 	}
 	if n := count(fc("srcip", false, "192.168.0.0/16")); n != 4 {
 		t.Errorf("srcip /16: %d, beklenen 4", n)
@@ -153,8 +159,8 @@ func TestSummary_RawFieldAndQ(t *testing.T) {
 	if n := count(fc("attack", false, "Bad.Thing")); n != 1 {
 		t.Errorf("attack: %d, beklenen 1", n)
 	}
-	if n := count(fc("proto", false, "0")); n != 6 {
-		t.Errorf("proto=0: %d, beklenen 6", n)
+	if n := count(fc("proto", false, "0")); n != 8 {
+		t.Errorf("proto=0: %d, beklenen 8", n)
 	}
 	g := f
 	g.Q = "' OR 1=1 --"
@@ -203,7 +209,7 @@ func TestTimeseries_Group(t *testing.T) {
 	}
 	want := map[k]uint64{
 		{base, "accept"}: 3, {base, "deny"}: 1,
-		{base.Add(time.Hour), "accept"}: 1, {base.Add(time.Hour), "dropped"}: 1,
+		{base.Add(time.Hour), "accept"}: 1, {base.Add(time.Hour), "dropped"}: 1, {base.Add(time.Hour), "detected"}: 2,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%v, beklenen %v", got, want)
@@ -226,7 +232,7 @@ func TestTimeseries_Group(t *testing.T) {
 			t.Fatalf("%s: %v", src, err)
 		}
 		if len(pts) != 2 || pts[0].T != base || pts[0].Logs != 4 || pts[0].Sessions != 3 ||
-			pts[0].SentBytes != 550 || pts[0].RcvdBytes != 55 || pts[1].Logs != 2 || pts[1].Key != "" {
+			pts[0].SentBytes != 550 || pts[0].RcvdBytes != 55 || pts[1].Logs != 4 || pts[1].Key != "" {
 			t.Errorf("%s: %+v", src, pts)
 		}
 	}
@@ -295,20 +301,20 @@ func TestTop_ExcludesEmptyAndLimits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(rows) != 5 { // 5 farklı srcip; '::' (utm) hariç, unparsed hariç
-			t.Errorf("%s: %d satır %+v, beklenen 5", src, len(rows), rows)
+		if len(rows) != 6 { // 6 farklı srcip; '::' (utm/unparsed) hariç, unparsed hariç
+			t.Errorf("%s: %d satır %+v, beklenen 6", src, len(rows), rows)
 		}
 		one, err := r.Top(ctx, f, src, "srcip", "logs", 1)
 		if err != nil || len(one) != 1 {
 			t.Errorf("%s limit=1: %v %v", src, one, err)
 		}
-		// string dim: action '' (unparsed) hariç; accept 4, deny 1, dropped 1.
+		// string dim: action '' (unparsed) hariç; accept 4, deny 1, dropped 1, detected 2.
 		acts, err := r.Top(ctx, f, src, "action", "logs", 10)
-		if err != nil || len(acts) != 3 || acts[0].Key != "accept" || acts[0].Logs != 4 {
+		if err != nil || len(acts) != 4 || acts[0].Key != "accept" || acts[0].Logs != 4 {
 			t.Errorf("%s action: %+v %v", src, acts, err)
 		}
 		sess, err := r.Top(ctx, f, src, "devid", "sessions", 10)
-		if err != nil || len(sess) != 2 || sess[0].Key != "FGTA" || sess[0].Sessions != 3 {
+		if err != nil || len(sess) != 2 || sess[0].Key != "FGTB" || sess[0].Sessions != 4 {
 			t.Errorf("%s devid sessions: %+v %v", src, sess, err)
 		}
 	}
@@ -326,21 +332,23 @@ func TestTop_ExcludesEmptyAndLimits(t *testing.T) {
 func TestThreatTop(t *testing.T) {
 	r, base, ctx := statsDB(t)
 	f := query.Filter{From: base, To: base.Add(2 * time.Hour)}
+	want := map[string][]TopRow{
+		// eşitlikte Key artan; her üç multiIf dalı (attack, virus, hostname)
+		"signature": {{Key: "Bad.Thing", Logs: 1}, {Key: "EICAR", Logs: 1}, {Key: "evil.example", Logs: 1}},
+		"severity":  {{Key: "high", Logs: 2}}, // boş severity hariç
+		"srcip":     {{Key: "10.9.9.9", Logs: 1}},
+		"subtype":   {{Key: "ips", Logs: 1}, {Key: "virus", Logs: 1}, {Key: "webfilter", Logs: 1}},
+	}
 	for _, src := range []query.Source{query.Raw, query.Hour} {
-		rows, err := r.ThreatTop(ctx, f, src, "signature", 10)
-		if err != nil || len(rows) != 1 || rows[0].Key != "Bad.Thing" || rows[0].Logs != 1 {
-			t.Errorf("%s signature: %+v %v", src, rows, err)
-		}
-		rows, err = r.ThreatTop(ctx, f, src, "subtype", 10)
-		if err != nil || len(rows) != 1 || rows[0].Key != "ips" || rows[0].Logs != 1 {
-			t.Errorf("%s subtype: %+v %v", src, rows, err)
-		}
-		// srcip '::' hariç → boş; severity '' hariç → boş.
-		for _, dim := range []string{"srcip", "severity"} {
-			rows, err = r.ThreatTop(ctx, f, src, dim, 10)
-			if err != nil || len(rows) != 0 {
-				t.Errorf("%s %s: %+v %v", src, dim, rows, err)
+		for dim, w := range want {
+			rows, err := r.ThreatTop(ctx, f, src, dim, 10)
+			if err != nil || fmt.Sprint(rows) != fmt.Sprint(w) {
+				t.Errorf("%s %s: %+v %v, beklenen %+v", src, dim, rows, err, w)
 			}
+		}
+		one, err := r.ThreatTop(ctx, f, src, "signature", 1)
+		if err != nil || len(one) != 1 {
+			t.Errorf("%s limit=1: %+v %v", src, one, err)
 		}
 	}
 	var qe *query.Error
