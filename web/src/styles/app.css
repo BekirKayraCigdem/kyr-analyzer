@@ -1,0 +1,55 @@
+* { box-sizing: border-box; }
+h1, h2 { font-weight: 600; margin: 0; }
+.muted { color: var(--text-muted); }
+
+button, select, input {
+  font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px;
+}
+button { cursor: pointer; }
+button:hover, select:hover { border-color: var(--text-muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: 0.6; cursor: default; }
+
+.layout { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 176px; flex: none; padding: 20px 12px; display: flex; flex-direction: column; gap: 4px;
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.sidebar .brand { padding: 0 12px 20px; font-weight: 600; }
+.sidebar a { padding: 8px 12px; border-radius: 6px; color: var(--text-muted); text-decoration: none; }
+.sidebar a:hover { color: var(--text); }
+.sidebar a.active { color: var(--text); background: var(--bg); }
+
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  display: flex; align-items: center; gap: 12px; padding: 12px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.topbar .spacer { flex: 1; }
+.content { padding: 32px 24px; }
+.page { display: flex; flex-direction: column; gap: 12px; }
+
+.device-picker { position: relative; }
+.popover {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 10; min-width: 220px;
+  max-height: 320px; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+}
+.popover label { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+.popover input { padding: 0; }
+
+.collector { font-size: 0.875rem; }
+.collector.ok { color: var(--success); }
+.collector.dead {
+  color: #fff; background: var(--danger); padding: 4px 10px; border-radius: 6px; font-weight: 600;
+}
+
+.login { min-height: 100vh; display: grid; place-items: center; }
+.login-card {
+  width: min(360px, 90vw); padding: 32px; display: flex; flex-direction: column; gap: 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+}
+.login-card label { display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: 0.875rem; }
+.form-error { margin: 0; color: var(--danger); font-size: 0.875rem; }
+.center-note { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--text-muted); }
