@@ -153,7 +153,7 @@ func TestMigration0006_BackfillAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(applied) != 1 || applied[0] != "0006_rollups_v2.sql" {
+	if len(applied) != 2 || applied[0] != "0006_rollups_v2.sql" {
 		t.Fatalf("applied = %v", applied)
 	}
 	var sd, rd uint64
@@ -176,5 +176,44 @@ func TestMigration0006_BackfillAndDefaults(t *testing.T) {
 	q1(t, ctx, conn, "SELECT sum(sent_bytes) FROM events_1h", &sent)
 	if sent != 5793+6436+777+12229 {
 		t.Errorf("canlı sonrası events_1h sent=%d", sent)
+	}
+}
+
+// 0007 mevcut utm verisiyle uygulanır: threats_1h dstip ile yeniden doldurulur, satır sayısı ham utm ile tutar.
+func TestMigration0007_BackfillsThreatsDstip(t *testing.T) {
+	conn := newTestDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	old := fstest.MapFS{}
+	files, _ := fs.Glob(migrations.FS, "000[1-6]_*.sql")
+	for _, f := range files {
+		b, _ := fs.ReadFile(migrations.FS, f)
+		old[f] = &fstest.MapFile{Data: b}
+	}
+	if _, err := Migrate(ctx, conn, old); err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Now().UTC().Add(-2 * time.Hour).Format("2006-01-02 15:04:05.000")
+	ins := fmt.Sprintf(`INSERT INTO logs (ts, received_at, devid, vd, type, subtype, severity, action, srcip, dstip, attack) VALUES
+	('%[1]s','%[1]s','FG1','root','utm','ips','high','dropped','::ffff:10.0.0.9','::ffff:203.0.113.7','A'),
+	('%[1]s','%[1]s','FG1','root','utm','ips','high','dropped','::ffff:10.0.0.9','::ffff:203.0.113.7','A'),
+	('%[1]s','%[1]s','FG1','root','utm','ips','high','dropped','::ffff:10.0.0.9','::ffff:198.51.100.1','A'),
+	('%[1]s','%[1]s','FG1','root','traffic','','','accept','::ffff:10.0.0.9','::ffff:8.8.8.8','')`, ts)
+	if err := conn.Exec(ctx, ins); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := Migrate(ctx, conn, migrations.FS)
+	if err != nil || len(applied) != 1 || applied[0] != "0007_threats_dstip.sql" {
+		t.Fatalf("applied = %v, %v", applied, err)
+	}
+	var total, d1 uint64
+	q1(t, ctx, conn, "SELECT sum(cnt), sumIf(cnt, toString(dstip) = '::ffff:203.0.113.7') FROM threats_1h", &total, &d1)
+	if total != 3 || d1 != 2 {
+		t.Errorf("threats_1h total=%d d1=%d, want 3 ve 2", total, d1)
+	}
+	var tables uint64
+	q1(t, ctx, conn, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'threats_1h_v2'", &tables)
+	if tables != 0 {
+		t.Errorf("threats_1h_v2 kalmış")
 	}
 }

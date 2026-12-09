@@ -23,9 +23,9 @@ import (
 //	FGTB traffic accept  base+31m  sent 50 rcvd 5    srcip 192.168.1.20 logid 0000000020 (ara log)
 //	FGTA unparsed        base+40m  (istatistiklerde yok)
 //	FGTA traffic accept  base+70m  sent 200 rcvd 20  srcip 192.168.1.9
-//	FGTB utm ips dropped base+90m  attack "Bad.Thing"
+//	FGTB utm ips dropped base+90m  attack "Bad.Thing" dstip 203.0.113.7
 //	FGTB utm virus detected base+95m virus "EICAR" severity high srcip 10.9.9.9
-//	FGTB utm webfilter detected base+100m hostname "evil.example" severity high (srcip yok)
+//	FGTB utm webfilter detected base+100m hostname "evil.example" severity high (srcip yok) dstip 203.0.113.7
 //
 // İstatistik toplamları (unparsed hariç): logs 8, sessions 7, sent 750, rcvd 75,
 // blocked 2 (deny + dropped), threats 3.
@@ -60,6 +60,8 @@ func seedStats(t *testing.T, conn driver.Conn) time.Time {
 	logs[6].Attack = "Bad.Thing"
 	logs[7].Virus, logs[7].Severity = "EICAR", "high"
 	logs[8].Hostname, logs[8].Severity = "evil.example", "high"
+	// utm hedef IP'leri: dstip boyutu için ayrık değerler; logs[7] mk'nin 8.8.8.8'i kalır.
+	logs[6].DstIP, logs[8].DstIP = ip("203.0.113.7"), ip("203.0.113.7")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
@@ -352,6 +354,7 @@ func TestThreatTop(t *testing.T) {
 		"signature": {{Key: "Bad.Thing", Logs: 1}, {Key: "EICAR", Logs: 1}, {Key: "evil.example", Logs: 1}},
 		"severity":  {{Key: "high", Logs: 2}}, // boş severity hariç
 		"srcip":     {{Key: "10.9.9.9", Logs: 1}},
+		"dstip":     {{Key: "203.0.113.7", Logs: 2}, {Key: "8.8.8.8", Logs: 1}},
 		"subtype":   {{Key: "ips", Logs: 1}, {Key: "virus", Logs: 1}, {Key: "webfilter", Logs: 1}},
 	}
 	for _, src := range []query.Source{query.Raw, query.Hour} {

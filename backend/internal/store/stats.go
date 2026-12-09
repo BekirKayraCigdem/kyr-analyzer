@@ -184,6 +184,7 @@ var threatDims = map[string]struct {
 }{
 	"signature": {"signature", "multiIf(attack != '', attack, virus != '', virus, app != '', app, hostname)", false},
 	"srcip":     {"srcip", "srcip", true},
+	"dstip":     {"dstip", "dstip", true},
 	"severity":  {"severity", "severity", false},
 	"subtype":   {"subtype", "subtype", false},
 }

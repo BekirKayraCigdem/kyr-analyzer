@@ -23,7 +23,7 @@ func TestMigrate_AppliesAllOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(applied) != len(files) || len(files) < 6 {
+	if len(applied) != len(files) || len(files) < 7 {
 		t.Fatalf("applied = %v, %d dosya bekleniyordu", applied, len(files))
 	}
 	applied, err = Migrate(ctx, conn, migrations.FS)

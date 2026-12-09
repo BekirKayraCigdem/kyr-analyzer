@@ -19,7 +19,7 @@ func TestPendingMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 6 || got[0] != "0001_logs.sql" || got[5] != "0006_rollups_v2.sql" {
+	if len(got) != 7 || got[0] != "0001_logs.sql" || got[6] != "0007_threats_dstip.sql" {
 		t.Fatalf("boş DB: %v", got)
 	}
 	// salt okunur: tabloyu yaratmamalı
@@ -36,12 +36,12 @@ func TestPendingMigrations(t *testing.T) {
 		t.Fatalf("migrate sonrası: %v %v", got, err)
 	}
 
-	fsys := fstest.MapFS{"0007_x.sql": {Data: []byte("SELECT 1")}}
-	for _, f := range []string{"0001_logs.sql", "0002_devices.sql", "0003_rollups.sql", "0004_collector_stats.sql", "0005_settings.sql", "0006_rollups_v2.sql"} {
+	fsys := fstest.MapFS{"0008_x.sql": {Data: []byte("SELECT 1")}}
+	for _, f := range []string{"0001_logs.sql", "0002_devices.sql", "0003_rollups.sql", "0004_collector_stats.sql", "0005_settings.sql", "0006_rollups_v2.sql", "0007_threats_dstip.sql"} {
 		fsys[f] = &fstest.MapFile{}
 	}
 	got, err = PendingMigrations(ctx, conn, fsys)
-	if err != nil || len(got) != 1 || got[0] != "0007_x.sql" {
+	if err != nil || len(got) != 1 || got[0] != "0008_x.sql" {
 		t.Fatalf("yeni dosya: %v %v", got, err)
 	}
 }
