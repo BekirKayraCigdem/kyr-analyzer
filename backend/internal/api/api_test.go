@@ -28,13 +28,14 @@ type fakeStore struct {
 	err     error
 	block   bool
 
-	gotSrc   query.Source
-	gotF     query.Filter
-	gotStep  time.Duration
-	gotLimit int
-	gotDim   string
-	gotQ     store.LogQuery
-	logFound bool
+	gotSrc    query.Source
+	gotF      query.Filter
+	gotStep   time.Duration
+	gotLimit  int
+	gotDim    string
+	gotQ      store.LogQuery
+	logFound  bool
+	diskTotal uint64
 }
 
 func (f *fakeStore) wait(ctx context.Context) error {
@@ -89,9 +90,12 @@ func (f *fakeStore) System(ctx context.Context, now time.Time) (store.SystemInfo
 	return store.SystemInfo{DiskTotal: 10, Tables: []store.TableSize{{Name: "logs", Rows: 4}}}, f.wait(ctx)
 }
 
+func (f *fakeStore) DiskTotal(ctx context.Context) (uint64, error) { return f.diskTotal, f.wait(ctx) }
+
 type env struct {
 	h     http.Handler
 	fs    *fakeStore
+	set   *fakeSettings
 	ready bool
 }
 
@@ -103,10 +107,11 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{fs: &fakeStore{logFound: true}, ready: true}
+	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true}
 	now := func() time.Time { return fixedNow }
 	e.h = NewRouter(Options{
 		Store:        e.fs,
+		Settings:     e.set,
 		Auth:         auth.New(auth.Config{User: "admin", PasswordHash: string(hash), SessionTTL: time.Hour}, now),
 		Now:          now,
 		QueryTimeout: qt,

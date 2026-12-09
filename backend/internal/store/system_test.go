@@ -133,3 +133,22 @@ func TestSystem_GrowthExcludesToday(t *testing.T) {
 		t.Fatalf("bugün sayıldı: %+v", si)
 	}
 }
+
+func TestSystem_DiskCapAndTotal(t *testing.T) {
+	conn, ctx := migrated(t)
+	r := NewReader(conn)
+	si, err := r.System(ctx, time.Now())
+	if err != nil || si.DiskCap != 0 {
+		t.Fatalf("ayar yokken cap: %+v %v", si, err)
+	}
+	if err := conn.Exec(ctx, "INSERT INTO settings (key, value, updated_at) VALUES ('retention.disk_cap_gb', '7', now64(3))"); err != nil {
+		t.Fatal(err)
+	}
+	if si, err = r.System(ctx, time.Now()); err != nil || si.DiskCap != 7_000_000_000 {
+		t.Fatalf("cap: %+v %v", si, err)
+	}
+	total, err := r.DiskTotal(ctx)
+	if err != nil || total != si.DiskTotal || total == 0 {
+		t.Fatalf("DiskTotal %d vs %d %v", total, si.DiskTotal, err)
+	}
+}

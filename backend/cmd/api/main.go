@@ -19,6 +19,7 @@ import (
 	"kyr-analyzer/backend/internal/api"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/config"
+	"kyr-analyzer/backend/internal/settings"
 	"kyr-analyzer/backend/internal/store"
 	"kyr-analyzer/backend/migrations"
 
@@ -73,6 +74,16 @@ func run(log *slog.Logger) error {
 	}
 	defer conn.Close()
 
+	// Yalnız ayar yazımı için ayrı, salt okunur olmayan ve sıkı sınırlı bağlantı.
+	wconn, err := connect(sigCtx, log, store.Options{
+		Addr: cfg.ClickHouseAddr, Database: cfg.ClickHouseDB, User: cfg.ClickHouseUser, Password: cfg.ClickHousePassword,
+		Settings: writerSettings(),
+	})
+	if err != nil {
+		return err
+	}
+	defer wconn.Close()
+
 	// Migration'ları collector uygular; API bitene dek hazır sayılmaz.
 	var ready atomic.Bool
 	go waitMigrations(sigCtx, log, conn, &ready)
@@ -82,7 +93,7 @@ func run(log *slog.Logger) error {
 		SessionTTL: cfg.SessionTTL, Secure: cfg.CookieSecure,
 	}, time.Now)
 	handler := api.NewRouter(api.Options{
-		Store: store.NewReader(conn), Auth: a, Now: time.Now, Log: log,
+		Store: store.NewReader(conn), Settings: settings.NewStore(wconn), Auth: a, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})
 	srv := &http.Server{
@@ -121,6 +132,14 @@ func serverSettings(queryTimeout time.Duration) clickhouse.Settings {
 		"max_memory_usage":                   1 << 30,
 		"max_bytes_before_external_group_by": 512 << 20,
 		"readonly":                           2, // ayar değişikliğine izin verir, DDL/INSERT'ü engeller
+	}
+}
+
+// writerSettings ayar yazıcı bağlantısının sınırlarıdır: readonly yok, kısa ve küçük.
+func writerSettings() clickhouse.Settings {
+	return clickhouse.Settings{
+		"max_execution_time": 5,
+		"max_memory_usage":   64 << 20,
 	}
 }
 

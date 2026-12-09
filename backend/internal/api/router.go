@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -28,6 +29,7 @@ type Store interface {
 	GetLog(ctx context.Context, id string) (map[string]any, bool, error)
 	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
 	System(ctx context.Context, now time.Time) (store.SystemInfo, error)
+	DiskTotal(ctx context.Context) (uint64, error)
 }
 
 var _ Store = (*store.Reader)(nil)
@@ -35,6 +37,7 @@ var _ Store = (*store.Reader)(nil)
 // Options router bağımlılıklarıdır.
 type Options struct {
 	Store        Store
+	Settings     SettingsStore
 	Auth         *auth.Auth
 	Now          func() time.Time
 	Log          *slog.Logger
@@ -66,15 +69,18 @@ func NewRouter(o Options) http.Handler {
 	mux := http.NewServeMux()
 
 	// route yöntemli rotayı ve aynı yol için yanlış yöntemi 405 JSON yapan kaydı ekler.
+	// Aynı yola birden çok yöntem kaydedilirse Allow hepsini listeler.
+	allowed := map[string][]string{}
+	var order []string
 	route := func(method, path string, h http.Handler, protected bool) {
 		if protected {
 			h = o.Auth.Middleware(h)
 		}
 		mux.Handle(method+" "+path, h)
-		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Allow", method)
-			writeJSON(w, http.StatusMethodNotAllowed, errBody{"yöntem desteklenmiyor"})
-		})
+		if _, ok := allowed[path]; !ok {
+			order = append(order, path)
+		}
+		allowed[path] = append(allowed[path], method)
 	}
 	hf := func(f http.HandlerFunc) http.Handler { return f }
 
@@ -90,6 +96,16 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/logs/{id}", hf(s.logByID), true)
 	route("GET", "/api/devices", hf(s.devices), true)
 	route("GET", "/api/system", hf(s.system), true)
+	route("GET", "/api/settings/schema", hf(s.settingsSchema), true)
+	route("GET", "/api/settings", hf(s.settingsGet), true)
+	route("PUT", "/api/settings", hf(s.settingsPut), true)
+	for _, path := range order {
+		allow := strings.Join(allowed[path], ", ")
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Allow", allow)
+			writeJSON(w, http.StatusMethodNotAllowed, errBody{"yöntem desteklenmiyor"})
+		})
+	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errBody{"bulunamadı"})
 	})

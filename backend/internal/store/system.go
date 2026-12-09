@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -20,6 +21,7 @@ type Counters struct {
 // SystemInfo disk, tablo boyutları, büyüme tahmini ve collector sağlığıdır.
 type SystemInfo struct {
 	DiskTotal, DiskFree uint64
+	DiskCap             uint64 // bayt; 0 = ayar yok / hesaplanmadı
 	Tables              []TableSize
 	Ratio               float64
 	OldestLog           time.Time
@@ -33,14 +35,73 @@ type SystemInfo struct {
 // collectorAliveWindow son sayaç satırının "canlı" sayılma süresidir.
 const collectorAliveWindow = 60 * time.Second
 
+// ComputeDaysLeft kalan gün tahminidir: min(cap-used, free)/growth. cap == 0 ise
+// yalnız boş disk kullanılır; growth == 0 ise -1 döner.
+func ComputeDaysLeft(capBytes, used, free, growth uint64) float64 {
+	if growth == 0 {
+		return -1
+	}
+	room := free
+	if capBytes > 0 {
+		var left uint64
+		if capBytes > used {
+			left = capBytes - used
+		}
+		room = min(left, free)
+	}
+	return float64(room) / float64(growth)
+}
+
+// DiskTotal varsayılan diskin toplam baytıdır (System ile aynı kaynak).
+func (r *Reader) DiskTotal(ctx context.Context) (uint64, error) {
+	var total, free uint64
+	if err := r.conn.QueryRow(ctx, "SELECT total_space, free_space FROM system.disks WHERE name = 'default'").
+		Scan(&total, &free); err != nil {
+		return 0, fmt.Errorf("disk bilgisi: %w", err)
+	}
+	return total, nil
+}
+
+// diskCap retention.disk_cap_gb ayarını bayta çevirir; yok ya da geçersizse 0.
+func (r *Reader) diskCap(ctx context.Context) (uint64, error) {
+	var vals []string
+	rows, err := r.conn.Query(ctx, "SELECT value FROM settings FINAL WHERE key = 'retention.disk_cap_gb'")
+	if err != nil {
+		return 0, fmt.Errorf("disk sınırı: %w", err)
+	}
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			_ = rows.Close()
+			return 0, fmt.Errorf("disk sınırı tarama: %w", err)
+		}
+		vals = append(vals, v)
+	}
+	err = rows.Err()
+	_ = rows.Close()
+	if err != nil {
+		return 0, fmt.Errorf("disk sınırı: %w", err)
+	}
+	var gb int64
+	if len(vals) == 0 || json.Unmarshal([]byte(vals[0]), &gb) != nil || gb <= 0 {
+		return 0, nil
+	}
+	return uint64(gb) * 1_000_000_000, nil
+}
+
 // System sistem durumunu okur. Tüm pencereler now'a göredir.
 func (r *Reader) System(ctx context.Context, now time.Time) (SystemInfo, error) {
 	var si SystemInfo
+	var err error
 	now = now.UTC()
 
 	if err := r.conn.QueryRow(ctx, "SELECT total_space, free_space FROM system.disks WHERE name = 'default'").
 		Scan(&si.DiskTotal, &si.DiskFree); err != nil {
 		return si, fmt.Errorf("disk bilgisi: %w", err)
+	}
+
+	if si.DiskCap, err = r.diskCap(ctx); err != nil {
+		return si, err
 	}
 
 	rows, err := r.conn.Query(ctx, `SELECT table, sum(rows), sum(data_compressed_bytes), sum(data_uncompressed_bytes), sum(bytes_on_disk) AS od
@@ -86,7 +147,11 @@ GROUP BY partition)`, from, to).Scan(&si.DailyGrowth); err != nil {
 	}
 	si.DaysLeft = -1
 	if si.DailyGrowth > 0 {
-		si.DaysLeft = float64(si.DiskFree) / float64(si.DailyGrowth)
+		var used uint64
+		for _, t := range si.Tables {
+			used += t.OnDisk
+		}
+		si.DaysLeft = ComputeDaysLeft(si.DiskCap, used, si.DiskFree, si.DailyGrowth)
 	}
 
 	var last *time.Time

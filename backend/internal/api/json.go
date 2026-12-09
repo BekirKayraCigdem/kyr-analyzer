@@ -144,6 +144,7 @@ func toCounters(c store.Counters) countersJSON {
 type systemJSON struct {
 	DiskTotal      uint64       `json:"disk_total"`
 	DiskFree       uint64       `json:"disk_free"`
+	DiskCap        uint64       `json:"disk_cap"`
 	Tables         []tableJSON  `json:"tables"`
 	Ratio          float64      `json:"ratio"`
 	OldestLog      int64        `json:"oldest_log"`
@@ -153,6 +154,8 @@ type systemJSON struct {
 	CollectorAlive bool         `json:"collector_alive"`
 	Last1h         countersJSON `json:"last_1h"`
 	Last24h        countersJSON `json:"last_24h"`
+	Filtered1h     uint64       `json:"filtered_1h"`  // Task 3'e dek 0
+	Filtered24h    uint64       `json:"filtered_24h"` // Task 3'e dek 0
 }
 
 func toSystem(s store.SystemInfo) systemJSON {
@@ -160,6 +163,6 @@ func toSystem(s store.SystemInfo) systemJSON {
 	for _, t := range s.Tables {
 		tb = append(tb, tableJSON{t.Name, t.Rows, t.Compressed, t.Uncompressed, t.OnDisk})
 	}
-	return systemJSON{s.DiskTotal, s.DiskFree, tb, s.Ratio, ms(s.OldestLog), s.DailyGrowth, s.DaysLeft,
-		ms(s.CollectorLast), s.CollectorAlive, toCounters(s.Last1h), toCounters(s.Last24h)}
+	return systemJSON{s.DiskTotal, s.DiskFree, s.DiskCap, tb, s.Ratio, ms(s.OldestLog), s.DailyGrowth, s.DaysLeft,
+		ms(s.CollectorLast), s.CollectorAlive, toCounters(s.Last1h), toCounters(s.Last24h), 0, 0}
 }

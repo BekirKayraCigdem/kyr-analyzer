@@ -22,3 +22,16 @@ func TestServerSettings(t *testing.T) {
 		t.Errorf("kesirli sn: %v, want 3", got)
 	}
 }
+
+func TestWriterSettings(t *testing.T) {
+	s := writerSettings()
+	if _, ok := s["readonly"]; ok {
+		t.Error("yazıcı bağlantısında readonly olmamalı")
+	}
+	if got, ok := s["max_execution_time"].(int); !ok || got != 5 {
+		t.Errorf("max_execution_time = %v", s["max_execution_time"])
+	}
+	if got, ok := s["max_memory_usage"].(int); !ok || got != 64<<20 {
+		t.Errorf("max_memory_usage = %v", s["max_memory_usage"])
+	}
+}
