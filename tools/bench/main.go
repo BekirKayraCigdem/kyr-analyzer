@@ -3,6 +3,11 @@
 //	go run . -addr http://127.0.0.1:18080 -n 50      (parola: KYR_BENCH_PASSWORD)
 //	go run . -migrate                                (kyr_bench veritabanını kurar)
 //
+// Pencereler duvar saatine değil çıpaya (tohumun başladığı an) bağlıdır: -anchor
+// (unix ms), yoksa .bin/anchor (bench-seed yazar), yoksa kyr_bench.logs max(ts).
+// Her senaryo [çıpa-süre, çıpa) açık from/to gönderir; pencere satır sayıları
+// yazdırılır ve 24sa penceresi 3 M satırın altındaysa ölçüm FAIL olur.
+//
 // Her senaryo için ilk istek (soğuk) ayrı yazılır, ardından -n istekten
 // p50/p95/max hesaplanır; p95 hedefi aşan veya hata alan senaryo FAIL'dir ve
 // herhangi bir FAIL varsa çıkış kodu 1'dir.
@@ -39,17 +44,24 @@ const (
 	targetLogs = time.Second
 )
 
-// scenario tek bir ölçüm senaryosudur; query her istekte now'a göre üretilir.
+// scenario tek bir ölçüm senaryosudur; query her zaman çıpa (anchor) ile biten
+// açık from/to üretir (duvar saatine bağlı değildir).
 type scenario struct {
 	name   string
 	path   string
-	query  func(now time.Time) url.Values
+	win    string        // pencere etiketi ("24sa", "30g")
+	dur    time.Duration // pencere uzunluğu
+	query  func(anchor time.Time) url.Values
 	target time.Duration
 }
 
-// since now-d'den başlayan (to verilmeyen, yani "şimdiye kadar") aralık.
-func since(now time.Time, d time.Duration, kv ...string) url.Values {
-	v := url.Values{"from": {strconv.FormatInt(now.Add(-d).UnixMilli(), 10)}}
+// window [anchor-d, anchor) aralığını açık from/to (unix ms) olarak verir.
+// Tohum verisi anchor'a göre üretildiğinden pencere her zaman dolu veriye oturur.
+func window(anchor time.Time, d time.Duration, kv ...string) url.Values {
+	v := url.Values{
+		"from": {strconv.FormatInt(anchor.Add(-d).UnixMilli(), 10)},
+		"to":   {strconv.FormatInt(anchor.UnixMilli(), 10)},
+	}
 	for i := 0; i+1 < len(kv); i += 2 {
 		v.Add(kv[i], kv[i+1])
 	}
@@ -67,8 +79,8 @@ func scenarios() []scenario {
 		w := w
 		add := func(name, path string, kv ...string) {
 			out = append(out, scenario{
-				name: w.label + " " + name, path: path, target: w.target,
-				query: func(now time.Time) url.Values { return since(now, w.d, kv...) },
+				name: w.label + " " + name, path: path, target: w.target, win: w.label, dur: w.d,
+				query: func(anchor time.Time) url.Values { return window(anchor, w.d, kv...) },
 			})
 		}
 		add("summary", "/api/stats/summary")
@@ -81,8 +93,8 @@ func scenarios() []scenario {
 	logs := func(name string, kv ...string) {
 		kv = append([]string{"limit", "100"}, kv...)
 		out = append(out, scenario{
-			name: "logs 24sa " + name, path: "/api/logs", target: targetLogs,
-			query: func(now time.Time) url.Values { return since(now, 24*time.Hour, kv...) },
+			name: "logs 24sa " + name, path: "/api/logs", target: targetLogs, win: "24sa", dur: 24 * time.Hour,
+			query: func(anchor time.Time) url.Values { return window(anchor, 24*time.Hour, kv...) },
 		})
 	}
 	logs("filtresiz")
@@ -90,6 +102,74 @@ func scenarios() []scenario {
 	logs("f=action:deny", "f", "action:deny")
 	logs("q=site1234.example.com", "q", "site1234.example.com")
 	return out
+}
+
+// windowCount bir pencerenin API'den okunan satır sayısıdır.
+type windowCount struct {
+	Label string
+	Rows  uint64
+}
+
+// minRows24h 24 saatlik pencerenin geçerli sayılması için asgari satırdır.
+const minRows24h = 3_000_000
+
+// checkWindows 24sa penceresi min'den azsa hata verir (boş pencere sahte PASS üretmesin).
+func checkWindows(cs []windowCount, min uint64) error {
+	for _, c := range cs {
+		if c.Label == "24sa" && c.Rows < min {
+			return fmt.Errorf("24sa penceresinde %d satır var, en az %d gerekli (çıpa/tohum uyumsuz olabilir)", c.Rows, min)
+		}
+	}
+	return nil
+}
+
+// resolveAnchor çıpayı (unix ms) belirler: -anchor bayrağı, yoksa dosya, yoksa
+// ClickHouse'tan max(ts); hiçbiri yoksa -anchor istenir.
+func resolveAnchor(flagVal int64, file string, fromCH func() (int64, error)) (int64, error) {
+	if flagVal > 0 {
+		return flagVal, nil
+	}
+	if b, err := os.ReadFile(file); err == nil {
+		a, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		if err != nil || a <= 0 {
+			return 0, fmt.Errorf("%s çözülemedi: %q", file, strings.TrimSpace(string(b)))
+		}
+		return a, nil
+	}
+	var chErr error
+	if fromCH != nil {
+		a, err := fromCH()
+		if err == nil && a > 0 {
+			return a, nil
+		}
+		chErr = err
+		if err == nil {
+			chErr = errors.New("kyr_bench.logs boş")
+		}
+	}
+	return 0, fmt.Errorf("çıpa belirlenemedi (%s yok, ClickHouse: %v); -anchor <unix ms> verin", file, chErr)
+}
+
+// maxTS kyr_bench.logs içindeki en büyük ts'yi unix ms olarak okur.
+func maxTS(addr, db, user string) func() (int64, error) {
+	return func() (int64, error) {
+		pw := os.Getenv("CLICKHOUSE_PASSWORD")
+		if pw == "" {
+			return 0, errors.New("CLICKHOUSE_PASSWORD yok")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		conn, err := open(ctx, addr, db, user, pw)
+		if err != nil {
+			return 0, err
+		}
+		defer conn.Close()
+		var ms int64
+		if err := conn.QueryRow(ctx, "SELECT toUnixTimestamp64Milli(max(ts)) FROM logs").Scan(&ms); err != nil {
+			return 0, err
+		}
+		return ms, nil
+	}
 }
 
 // percentile sıralı ds içinde en yakın-sıra (nearest-rank) yüzdeliğidir.
@@ -176,16 +256,38 @@ func (c *client) get(path string, q url.Values) (time.Duration, string, error) {
 	return d, src, nil
 }
 
-func run(c *client, sc scenario, n int) result {
+// rows pencerenin satır sayısını /api/stats/summary'den okur.
+func (c *client) rows(anchor time.Time, d time.Duration) (uint64, error) {
+	resp, err := c.http.Get(c.base + "/api/stats/summary?" + window(anchor, d).Encode())
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	var env struct {
+		Data struct {
+			Logs uint64 `json:"logs"`
+		} `json:"data"`
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil && resp.StatusCode == http.StatusOK {
+		return 0, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("HTTP %d: %s", resp.StatusCode, env.Error)
+	}
+	return env.Data.Logs, nil
+}
+
+func run(c *client, sc scenario, anchor time.Time, n int) result {
 	r := result{sc: sc}
 	var err error
-	if r.first, r.source, err = c.get(sc.path, sc.query(time.Now())); err != nil {
+	if r.first, r.source, err = c.get(sc.path, sc.query(anchor)); err != nil {
 		r.err = err
 		return r
 	}
 	ds := make([]time.Duration, 0, n)
 	for i := 0; i < n; i++ {
-		d, _, err := c.get(sc.path, sc.query(time.Now()))
+		d, _, err := c.get(sc.path, sc.query(anchor))
 		if err != nil {
 			r.err = err
 			return r
@@ -327,6 +429,9 @@ func main() {
 	chAddr := flag.String("ch-addr", "127.0.0.1:19000", "ClickHouse native adresi (-migrate)")
 	chDB := flag.String("ch-db", "kyr_bench", "veritabanı (-migrate)")
 	chUser := flag.String("ch-user", "kyr", "ClickHouse kullanıcısı (-migrate)")
+	anchorFlag := flag.Int64("anchor", 0, "ölçüm penceresinin bitişi, unix ms (varsayılan: .bin/anchor dosyası, yoksa kyr_bench.logs max(ts))")
+	anchorFile := flag.String("anchor-file", ".bin/anchor", "bench-seed'in yazdığı çıpa dosyası")
+	minRows := flag.Uint64("min-rows-24h", minRows24h, "24sa penceresi için asgari satır; altında ölçüm FAIL")
 	flag.Parse()
 
 	if *doMigrate {
@@ -346,12 +451,43 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	var rs []result
+	av, err := resolveAnchor(*anchorFlag, *anchorFile, maxTS(*chAddr, *chDB, *chUser))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	anchor := time.UnixMilli(av)
+	fmt.Printf("çıpa: %s (%d)\n", anchor.UTC().Format(time.RFC3339), av)
+
+	var picked []scenario
 	for _, sc := range scenarios() {
-		if *only != "" && !strings.Contains(sc.name, *only) {
+		if *only == "" || strings.Contains(sc.name, *only) {
+			picked = append(picked, sc)
+		}
+	}
+	// Her pencerenin satır sayısı: boş pencere sahte PASS üretmesin.
+	var counts []windowCount
+	seen := map[string]bool{}
+	for _, sc := range picked {
+		if seen[sc.win] {
 			continue
 		}
-		rs = append(rs, run(c, sc, *n))
+		seen[sc.win] = true
+		rows, err := c.rows(anchor, sc.dur)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "pencere satır sayısı:", err)
+			os.Exit(1)
+		}
+		counts = append(counts, windowCount{sc.win, rows})
+		fmt.Printf("pencere %s: %d satır\n", sc.win, rows)
+	}
+	if err := checkWindows(counts, *minRows); err != nil {
+		fmt.Fprintln(os.Stderr, "FAIL:", err)
+		os.Exit(1)
+	}
+	var rs []result
+	for _, sc := range picked {
+		rs = append(rs, run(c, sc, anchor, *n))
 	}
 	if printTable(os.Stdout, rs) > 0 {
 		os.Exit(1)

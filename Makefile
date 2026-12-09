@@ -67,6 +67,7 @@ bench-seed: bench-up
 	@set -a; . ./.env; set +a; \
 	( cd tools/bench && go run . -migrate ) || exit 1; \
 	anchor=$$(date +%s%3N); start=$$(date +%s); \
+	mkdir -p $(BENCH_BIN) && echo $$anchor > $(BENCH_BIN)/anchor; \
 	for i in $(BENCH_CHUNKS); do \
 		free=$$(df --output=avail -BG / | tail -1 | tr -dc 0-9); \
 		[ "$$free" -ge $(BENCH_MIN_FREE_GB) ] || { echo "boş disk $${free}G < $(BENCH_MIN_FREE_GB)G, durduruldu" >&2; exit 1; }; \
