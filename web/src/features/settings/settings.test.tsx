@@ -123,6 +123,26 @@ describe("Ayarlar", () => {
     expect(within(d).getByText("50,0 GB")).toBeInTheDocument();
   });
 
+  it("disk sınırını ve kullanım/sınır oranını gösterir", async () => {
+    setup({ sys: { disk_cap: 200e9, tables: [{ name: "logs", rows: 1, compressed: 1, uncompressed: 5, on_disk: 50e9 }] } });
+    const d = await screen.findByTestId("disk-status");
+    expect(await within(d).findByText("Disk sınırı: 200,0 GB")).toBeInTheDocument();
+    expect(within(d).getByText("Kullanım / sınır: %25,0")).not.toHaveClass("danger");
+  });
+
+  it("disk sınırı 0 ise disk durumunda hesaplanıyor yazar", async () => {
+    setup({ sys: { disk_cap: 0 } });
+    const d = await screen.findByTestId("disk-status");
+    expect(await within(d).findByText("Disk sınırı: hesaplanıyor…")).toBeInTheDocument();
+    expect(within(d).queryByText(/Kullanım \/ sınır/)).toBeNull();
+  });
+
+  it("kullanım sınırı aşınca oran danger", async () => {
+    setup({ sys: { disk_cap: 40e9, tables: [{ name: "logs", rows: 1, compressed: 1, uncompressed: 5, on_disk: 50e9 }] } });
+    const d = await screen.findByTestId("disk-status");
+    expect(await within(d).findByText("Kullanım / sınır: %125,0")).toHaveClass("danger");
+  });
+
   it("days_left < 7 ise uyarı gösterir", async () => {
     setup({ sys: { days_left: 5 } });
     expect(await screen.findByText(/Bu hızla yaklaşık 5 gün yeter/)).toHaveClass("danger");
