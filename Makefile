@@ -95,6 +95,7 @@ bench:
 	trap 'kill $$pid 2>/dev/null; wait $$pid 2>/dev/null' EXIT; \
 	for i in $$(seq 60); do curl -fs http://$(BENCH_API_ADDR)/api/health > /dev/null && break; sleep 1; done; \
 	curl -fs http://$(BENCH_API_ADDR)/api/health > /dev/null || { echo "bench api hazır değil" >&2; cat $(BENCH_BIN)/api.log >&2; exit 1; }; \
+	sleep 1; kill -0 $$pid 2>/dev/null || { echo "bench api süreci çıktı (port $(BENCH_API_ADDR) başka bir süreçte kullanımda olabilir; eski bench api'yi durdurun)" >&2; cat $(BENCH_BIN)/api.log >&2; exit 1; }; \
 	cd tools/bench && go run . -addr http://$(BENCH_API_ADDR) -user admin -n $(BENCH_N) $(ARGS)
 
 bench-clean:
