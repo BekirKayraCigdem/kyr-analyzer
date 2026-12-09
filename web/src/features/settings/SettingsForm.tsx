@@ -6,6 +6,15 @@ import { FieldControl } from "./FieldControl";
 
 // Uygulama kancası olmayan ayarlar için "uygulanıyor" rozeti çıkmaz.
 const NO_HOOK = new Set(["profile", "retention.disk_cap_gb"]);
+// Go json.Marshal <, > ve & işaretlerini kaçışlar; metin yerine ayrıştırılmış değer karşılaştırılır.
+function appliedMatches(applied: string | undefined, value: unknown): boolean {
+  if (applied === undefined) return false;
+  try {
+    return same(JSON.parse(applied), value);
+  } catch {
+    return false;
+  }
+}
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function SettingsForm({ schema, state }: { schema: SettingsSchema; state: SettingsState }) {
@@ -42,9 +51,9 @@ export function SettingsForm({ schema, state }: { schema: SettingsSchema; state:
     setBusy(true);
     try {
       await apiPut("/api/settings", body);
-      setEdits({});
       setSaved(true);
       await qc.invalidateQueries({ queryKey: ["settings"] });
+      setEdits({});
     } catch (e) {
       setSaved(false);
       setError(e instanceof ApiError ? e.message : "kaydedilemedi");
@@ -53,7 +62,7 @@ export function SettingsForm({ schema, state }: { schema: SettingsSchema; state:
     }
   };
 
-  const applying = (k: string) => !NO_HOOK.has(k) && state.applied[k] !== JSON.stringify(state.values[k]);
+  const applying = (k: string) => !NO_HOOK.has(k) && !appliedMatches(state.applied[k], state.values[k]);
   const field = (d: SettingsSchema["defs"][number]) => (
     <FieldControl key={d.key} def={d} value={cur(d.key)} onChange={(v) => set(d.key, v)} applying={applying(d.key)} />
   );

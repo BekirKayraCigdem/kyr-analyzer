@@ -39,10 +39,15 @@ export function SettingsPage() {
         title="Saklama ve toplama ayarları"
         testId="settings-form"
         isLoading={schema.isLoading || state.isLoading}
-        error={schema.error ?? state.error}
+        error={sch && st ? null : (schema.error ?? state.error)}
         empty={!sch || !st}
       >
-        {sch && st && <SettingsForm schema={sch} state={st} />}
+        {sch && st && (
+          <>
+            {state.error && <p className="muted">Ayarlar yenilenemedi: {state.error.message}</p>}
+            <SettingsForm schema={sch} state={st} />
+          </>
+        )}
       </Box>
       <Box title="Toplayıcı sağlığı" isLoading={sys.isLoading} error={sys.error} empty={!s}>
         {s && <CollectorHealth sys={s} />}

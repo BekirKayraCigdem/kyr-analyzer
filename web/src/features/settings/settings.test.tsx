@@ -25,22 +25,27 @@ const system = (o: object = {}) => ({
 });
 const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
 
-function setup(o: { sys?: object; applied?: Record<string, string>; put?: () => Response } = {}) {
+function setup(o: { sys?: object; applied?: Record<string, string>; put?: () => Response; vals?: object } = {}) {
+  const ctl = { failSettings: false };
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
     if (init?.method === "PUT") return o.put ? o.put() : new Response(null, { status: 204 });
     if (url === "/api/settings/schema") return ok({ defs, presets });
-    if (url === "/api/settings") return ok({ values, applied: o.applied ?? applied });
+    if (url === "/api/settings") {
+      if (ctl.failSettings) return new Response(JSON.stringify({ error: "iç hata" }), { status: 500 });
+      return ok({ values: { ...values, ...o.vals }, applied: o.applied ?? applied });
+    }
     if (url.startsWith("/api/system")) return ok(system(o.sys));
     return ok([]);
   }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={qc}>
       <SettingsPage />
     </QueryClientProvider>,
   );
-  return { puts: () => calls.filter((c) => c.init?.method === "PUT") };
+  return { ctl, qc, puts: () => calls.filter((c) => c.init?.method === "PUT") };
 }
 afterEach(() => vi.unstubAllGlobals());
 
@@ -137,5 +142,28 @@ describe("Ayarlar", () => {
     expect(within(h).getByText("Filtrelenen")).toBeInTheDocument();
     expect(within(h).getByTestId("dropped-1h")).toHaveClass("danger");
     expect(within(h).getByTestId("dropped-24h")).not.toHaveClass("danger");
+  });
+
+  it("sorgu hatasında formdaki düzenlemeler korunur", async () => {
+    const { ctl, qc } = setup();
+    fireEvent.change(await screen.findByLabelText(/Ham log saklama süresi/), { target: { value: "30" } });
+    ctl.failSettings = true;
+    await qc.invalidateQueries({ queryKey: ["settings"] });
+    expect(await screen.findByText(/Ayarlar yenilenemedi/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Ham log saklama süresi/)).toHaveValue(30);
+  });
+
+  it("başarılı yenilemede düzenlemeler korunur", async () => {
+    const { qc } = setup();
+    fireEvent.change(await screen.findByLabelText(/Ham log saklama süresi/), { target: { value: "30" } });
+    await qc.invalidateQueries({ queryKey: ["settings"] });
+    expect(screen.getByLabelText(/Ham log saklama süresi/)).toHaveValue(30);
+  });
+
+  it("Go'nun HTML kaçışlı applied değeri rozet bırakmaz", async () => {
+    const rules = [{ type: "a&b", subtype: "<x>", action: "" }];
+    setup({ vals: { "filters.rules": rules }, applied: { ...applied, "filters.rules": '[{"type":"a\\u0026b","subtype":"\\u003cx\\u003e","action":""}]' } });
+    const f = (await screen.findByLabelText("Kural 1 tip")).closest(".field") as HTMLElement;
+    expect(within(f).queryByText("uygulanıyor")).toBeNull();
   });
 });
