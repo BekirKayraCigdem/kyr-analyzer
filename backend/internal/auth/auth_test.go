@@ -252,3 +252,10 @@ func TestRateLimit_Concurrent(t *testing.T) {
 		t.Errorf("farkli IP etkilenmemeli: %v", err)
 	}
 }
+
+func TestUser(t *testing.T) {
+	a, _ := newTest(t, false)
+	if a.User() != "admin" {
+		t.Fatalf("User() = %q", a.User())
+	}
+}

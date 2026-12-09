@@ -194,3 +194,6 @@ func ClientIP(r *http.Request) string {
 	}
 	return host
 }
+
+// User tek yönetici kullanıcının adını döndürür.
+func (a *Auth) User() string { return a.cfg.User }

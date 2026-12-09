@@ -1,0 +1,431 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/internal/query"
+	"kyr-analyzer/backend/internal/store"
+)
+
+var fixedNow = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+
+type fakeStore struct {
+	pingErr error
+	err     error
+	block   bool
+
+	gotSrc   query.Source
+	gotF     query.Filter
+	gotStep  time.Duration
+	gotLimit int
+	gotDim   string
+	gotQ     store.LogQuery
+	logFound bool
+}
+
+func (f *fakeStore) wait(ctx context.Context) error {
+	if f.block {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return f.err
+}
+func (f *fakeStore) Ping(ctx context.Context) error { return f.pingErr }
+func (f *fakeStore) Summary(ctx context.Context, fl query.Filter, src query.Source) (store.Summary, error) {
+	f.gotF, f.gotSrc = fl, src
+	return store.Summary{Logs: 5, SentBytes: 7, EPS: 1.5}, f.wait(ctx)
+}
+func (f *fakeStore) Timeseries(ctx context.Context, fl query.Filter, src query.Source, step time.Duration, g string) ([]store.SeriesPoint, error) {
+	f.gotF, f.gotSrc, f.gotStep = fl, src, step
+	return []store.SeriesPoint{{T: fixedNow, Key: "a", Logs: 2}}, f.wait(ctx)
+}
+func (f *fakeStore) Top(ctx context.Context, fl query.Filter, src query.Source, dim, metric string, limit int) ([]store.TopRow, error) {
+	f.gotF, f.gotSrc, f.gotLimit, f.gotDim = fl, src, limit, dim
+	if limit > 500 {
+		return nil, &query.Error{Msg: "geçersiz limit aralığı"}
+	}
+	if dim == "raw" {
+		return nil, &query.Error{Msg: "geçersiz dim değeri"}
+	}
+	return []store.TopRow{{Key: "k", Logs: 3}}, f.wait(ctx)
+}
+func (f *fakeStore) ThreatTop(ctx context.Context, fl query.Filter, src query.Source, dim string, limit int) ([]store.TopRow, error) {
+	f.gotSrc, f.gotLimit = src, limit
+	return []store.TopRow{{Key: "v", Logs: 1}}, f.wait(ctx)
+}
+func (f *fakeStore) SearchLogs(ctx context.Context, q store.LogQuery) (store.LogPage, error) {
+	f.gotQ = q
+	for _, c := range q.Columns {
+		if c == "raw" {
+			return store.LogPage{}, &query.Error{Msg: "geçersiz kolon"}
+		}
+	}
+	return store.LogPage{Rows: []map[string]any{{"id": "1-a"}}, Next: "1-a"}, f.wait(ctx)
+}
+func (f *fakeStore) GetLog(ctx context.Context, id string) (map[string]any, bool, error) {
+	if !f.logFound {
+		return nil, false, f.wait(ctx)
+	}
+	return map[string]any{"id": id}, true, nil
+}
+func (f *fakeStore) Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error) {
+	return []store.DeviceRow{{Devid: "FG1", SourceIP: "10.0.0.1", LastSeen: fixedNow}}, f.wait(ctx)
+}
+func (f *fakeStore) System(ctx context.Context, now time.Time) (store.SystemInfo, error) {
+	return store.SystemInfo{DiskTotal: 10, Tables: []store.TableSize{{Name: "logs", Rows: 4}}}, f.wait(ctx)
+}
+
+type env struct {
+	h     http.Handler
+	fs    *fakeStore
+	ready bool
+}
+
+func newEnv(t *testing.T) *env { return newEnvTimeout(t, time.Second) }
+
+func newEnvTimeout(t *testing.T, qt time.Duration) *env {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte("dogru"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{fs: &fakeStore{logFound: true}, ready: true}
+	now := func() time.Time { return fixedNow }
+	e.h = NewRouter(Options{
+		Store:        e.fs,
+		Auth:         auth.New(auth.Config{User: "admin", PasswordHash: string(hash), SessionTTL: time.Hour}, now),
+		Now:          now,
+		QueryTimeout: qt,
+		Ready:        func() bool { return e.ready },
+	})
+	return e
+}
+
+func (e *env) do(method, path, ctype, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	if ctype != "" {
+		r.Header.Set("Content-Type", ctype)
+	}
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	return w
+}
+
+func (e *env) login(t *testing.T) *http.Cookie {
+	t.Helper()
+	w := e.do("POST", "/api/auth/login", "application/json", `{"username":"admin","password":"dogru"}`, nil)
+	if w.Code != 204 {
+		t.Fatalf("login = %d %s", w.Code, w.Body)
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.Name == auth.CookieName {
+			return c
+		}
+	}
+	t.Fatal("çerez yok")
+	return nil
+}
+
+func decode(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatalf("json: %v: %s", err, w.Body)
+	}
+	return m
+}
+
+func TestHealth(t *testing.T) {
+	e := newEnv(t)
+	w := e.do("GET", "/api/health", "", "", nil)
+	if w.Code != 200 || w.Body.String() != `{"data":{"status":"ok"}}` {
+		t.Fatalf("ok: %d %s", w.Code, w.Body)
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("Cache-Control yok")
+	}
+	e.ready = false
+	w = e.do("GET", "/api/health", "", "", nil)
+	if w.Code != 503 || !strings.Contains(w.Body.String(), `"starting"`) {
+		t.Fatalf("starting: %d %s", w.Code, w.Body)
+	}
+	e.ready = true
+	e.fs.pingErr = errors.New("down")
+	w = e.do("GET", "/api/health", "", "", nil)
+	if w.Code != 503 || !strings.Contains(w.Body.String(), `"db_down"`) {
+		t.Fatalf("db_down: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestAuthFlow(t *testing.T) {
+	e := newEnv(t)
+	w := e.do("POST", "/api/auth/login", "application/json", `{"username":"admin","password":"yanlis"}`, nil)
+	if w.Code != 401 || decode(t, w)["error"] != "kullanıcı adı veya parola hatalı" {
+		t.Fatalf("yanlış: %d %s", w.Code, w.Body)
+	}
+	w = e.do("POST", "/api/auth/login", "application/json; charset=utf-8", `{"username":"admin","password":"dogru"}`, nil)
+	if w.Code != 204 {
+		t.Fatalf("doğru: %d", w.Code)
+	}
+	sc := w.Header().Get("Set-Cookie")
+	for _, want := range []string{"kyr_session=", "HttpOnly", "SameSite=Strict"} {
+		if !strings.Contains(sc, want) {
+			t.Fatalf("Set-Cookie %q içinde %q yok", sc, want)
+		}
+	}
+	ck := w.Result().Cookies()[0]
+	w = e.do("GET", "/api/auth/me", "", "", ck)
+	if w.Code != 200 || w.Body.String() != `{"data":{"username":"admin"}}` {
+		t.Fatalf("me: %d %s", w.Code, w.Body)
+	}
+	if w = e.do("POST", "/api/auth/logout", "", "", ck); w.Code != 204 {
+		t.Fatalf("logout: %d", w.Code)
+	}
+	if w = e.do("GET", "/api/auth/me", "", "", ck); w.Code != 401 {
+		t.Fatalf("logout sonrası me: %d", w.Code)
+	}
+	w = e.do("POST", "/api/auth/login", "text/plain", `{"username":"admin","password":"dogru"}`, nil)
+	if w.Code != 415 {
+		t.Fatalf("text/plain: %d", w.Code)
+	}
+}
+
+func TestLoginBodyErrors(t *testing.T) {
+	e := newEnv(t)
+	if w := e.do("POST", "/api/auth/login", "application/json", `{bozuk`, nil); w.Code != 400 {
+		t.Fatalf("bozuk json: %d", w.Code)
+	}
+	big := `{"username":"` + strings.Repeat("a", 5000) + `","password":"x"}`
+	if w := e.do("POST", "/api/auth/login", "application/json", big, nil); w.Code != 400 {
+		t.Fatalf("büyük gövde: %d", w.Code)
+	}
+}
+
+func TestLoginRateLimited(t *testing.T) {
+	e := newEnv(t)
+	var code int
+	for i := 0; i < 7; i++ {
+		code = e.do("POST", "/api/auth/login", "application/json", `{"username":"admin","password":"yanlis"}`, nil).Code
+	}
+	if code != 429 {
+		t.Fatalf("son = %d, want 429", code)
+	}
+}
+
+var protected = []string{
+	"/api/stats/summary", "/api/stats/timeseries", "/api/stats/top?dim=srcip", "/api/threats/top?dim=virus",
+	"/api/logs", "/api/logs/1-a", "/api/devices", "/api/system", "/api/auth/me",
+}
+
+func TestProtectedRoutesRequireSession(t *testing.T) {
+	e := newEnv(t)
+	for _, p := range protected {
+		if w := e.do("GET", p, "", "", nil); w.Code != 401 {
+			t.Errorf("%s = %d, want 401", p, w.Code)
+		}
+	}
+	if w := e.do("POST", "/api/auth/logout", "", "", nil); w.Code != 401 {
+		t.Errorf("logout = %d, want 401", w.Code)
+	}
+}
+
+func TestProtectedRoutesOK(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	for _, p := range protected {
+		if w := e.do("GET", p, "", "", ck); w.Code != 200 {
+			t.Errorf("%s = %d %s", p, w.Code, w.Body)
+		}
+	}
+}
+
+func rangeQ(d time.Duration) string {
+	v := url.Values{}
+	v.Set("from", strconv.FormatInt(fixedNow.Add(-d).UnixMilli(), 10))
+	v.Set("to", strconv.FormatInt(fixedNow.UnixMilli(), 10))
+	return v.Encode()
+}
+
+func TestSummary_MetaAndSource(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	w := e.do("GET", "/api/stats/summary?"+rangeQ(24*time.Hour), "", "", ck)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if e.fs.gotSrc != query.Minute {
+		t.Fatalf("src = %v", e.fs.gotSrc)
+	}
+	m := decode(t, w)
+	meta := m["meta"].(map[string]any)
+	if meta["source"] != "1m" || int64(meta["to"].(float64)) != fixedNow.UnixMilli() ||
+		int64(meta["from"].(float64)) != fixedNow.Add(-24*time.Hour).UnixMilli() || meta["step"].(float64) != 0 {
+		t.Fatalf("meta = %v", meta)
+	}
+	d := m["data"].(map[string]any)
+	if d["logs"].(float64) != 5 || d["sent_bytes"].(float64) != 7 || d["eps"].(float64) != 1.5 {
+		t.Fatalf("data = %v", d)
+	}
+	w = e.do("GET", "/api/stats/summary?"+rangeQ(30*time.Minute), "", "", ck)
+	if decode(t, w)["meta"].(map[string]any)["source"] != "raw" || e.fs.gotSrc != query.Raw {
+		t.Fatalf("30dk: %s", w.Body)
+	}
+}
+
+func TestTimeseries_StepInMeta(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	w := e.do("GET", "/api/stats/timeseries?"+rangeQ(24*time.Hour), "", "", ck)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if e.fs.gotStep <= 0 {
+		t.Fatal("step geçmedi")
+	}
+	m := decode(t, w)
+	if int64(m["meta"].(map[string]any)["step"].(float64)) != e.fs.gotStep.Milliseconds() {
+		t.Fatalf("meta.step = %v, store step = %v", m["meta"], e.fs.gotStep)
+	}
+	pt := m["data"].([]any)[0].(map[string]any)
+	if int64(pt["t"].(float64)) != fixedNow.UnixMilli() || pt["key"] != "a" || pt["logs"].(float64) != 2 {
+		t.Fatalf("point = %v", pt)
+	}
+}
+
+func TestTop_DefaultsAndHasType(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	// 3 saatlik aralık > RawTopMax: srcip -> talkers_1h (Hour).
+	w := e.do("GET", "/api/stats/top?dim=srcip&"+rangeQ(3*time.Hour), "", "", ck)
+	if w.Code != 200 || e.fs.gotLimit != 10 || e.fs.gotSrc != query.Hour {
+		t.Fatalf("%d limit=%d src=%v %s", w.Code, e.fs.gotLimit, e.fs.gotSrc, w.Body)
+	}
+	row := decode(t, w)["data"].([]any)[0].(map[string]any)
+	if row["key"] != "k" || row["logs"].(float64) != 3 {
+		t.Fatalf("row = %v", row)
+	}
+	if w = e.do("GET", "/api/threats/top?dim=virus", "", "", ck); w.Code != 200 || e.fs.gotLimit != 10 {
+		t.Fatalf("threats: %d %d", w.Code, e.fs.gotLimit)
+	}
+	if e.do("GET", "/api/stats/top?dim=srcip&limit=abc", "", "", ck).Code != 400 {
+		t.Fatal("limit=abc 400 değil")
+	}
+}
+
+func TestBadParams400(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	to := strconv.FormatInt(fixedNow.UnixMilli(), 10)
+	for _, p := range []string{
+		"/api/stats/summary?from=abc",
+		"/api/stats/summary?from=" + to + "&to=" + to,
+		"/api/stats/top?dim=raw",
+		"/api/stats/top?dim=srcip&limit=1000",
+		"/api/logs?columns=raw",
+	} {
+		w := e.do("GET", p, "", "", ck)
+		msg, _ := decode(t, w)["error"].(string)
+		if w.Code != 400 || msg == "" {
+			t.Errorf("%s = %d %s", p, w.Code, w.Body)
+		}
+	}
+}
+
+func TestTimeout504(t *testing.T) {
+	e := newEnvTimeout(t, 10*time.Millisecond)
+	ck := e.login(t)
+	e.fs.block = true
+	w := e.do("GET", "/api/stats/summary", "", "", ck)
+	if w.Code != 504 || decode(t, w)["error"] != "sorgu zaman aşımına uğradı" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestInternalError500(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	e.fs.err = errors.New("boom")
+	for _, p := range []string{"/api/stats/summary", "/api/devices", "/api/system", "/api/logs"} {
+		w := e.do("GET", p, "", "", ck)
+		if w.Code != 500 || strings.Contains(w.Body.String(), "boom") || decode(t, w)["error"] != "iç hata" {
+			t.Errorf("%s = %d %s", p, w.Code, w.Body)
+		}
+	}
+}
+
+func TestLogs(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	w := e.do("GET", "/api/logs?limit=5&cursor=c1&columns=ts,msg", "", "", ck)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	q := e.fs.gotQ
+	if q.Limit != 5 || q.Cursor != "c1" || strings.Join(q.Columns, ",") != "ts,msg" {
+		t.Fatalf("query = %+v", q)
+	}
+	d := decode(t, w)["data"].(map[string]any)
+	if d["next"] != "1-a" || len(d["rows"].([]any)) != 1 {
+		t.Fatalf("data = %v", d)
+	}
+	e.do("GET", "/api/logs", "", "", ck)
+	if e.fs.gotQ.Limit != 0 || e.fs.gotQ.Columns != nil {
+		t.Fatalf("varsayılan query = %+v", e.fs.gotQ)
+	}
+}
+
+func TestLogsNotFound(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	e.fs.logFound = false
+	w := e.do("GET", "/api/logs/9-z", "", "", ck)
+	if w.Code != 404 || decode(t, w)["error"] != "log bulunamadı" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestDevicesAndSystemJSON(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	d := decode(t, e.do("GET", "/api/devices", "", "", ck))["data"].([]any)[0].(map[string]any)
+	if d["devid"] != "FG1" || d["source_ip"] != "10.0.0.1" || int64(d["last_seen"].(float64)) != fixedNow.UnixMilli() || d["first_seen"].(float64) != 0 {
+		t.Fatalf("device = %v", d)
+	}
+	s := decode(t, e.do("GET", "/api/system", "", "", ck))["data"].(map[string]any)
+	if s["disk_total"].(float64) != 10 || s["oldest_log"].(float64) != 0 || s["tables"].([]any)[0].(map[string]any)["name"] != "logs" {
+		t.Fatalf("system = %v", s)
+	}
+	if _, ok := s["last_1h"].(map[string]any)["udp_kernel_drops"]; !ok {
+		t.Fatalf("last_1h = %v", s["last_1h"])
+	}
+}
+
+func TestUnknownRouteAndMethod(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	w := e.do("GET", "/api/yok", "", "", ck)
+	if w.Code != 404 || w.Body.String() != `{"error":"bulunamadı"}` {
+		t.Fatalf("404: %d %s", w.Code, w.Body)
+	}
+	for _, c := range [][2]string{{"POST", "/api/health"}, {"GET", "/api/auth/login"}, {"DELETE", "/api/logs/1-a"}, {"POST", "/api/stats/summary"}} {
+		w = e.do(c[0], c[1], "", "", ck)
+		if w.Code != 405 || !strings.Contains(w.Header().Get("Content-Type"), "application/json") || decode(t, w)["error"] == "" {
+			t.Errorf("%v = %d %s", c, w.Code, w.Body)
+		}
+	}
+}
