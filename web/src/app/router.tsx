@@ -6,6 +6,8 @@ import { Layout } from "../components/Layout";
 import { Placeholder } from "../components/Placeholder";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { LogsPage } from "../features/logs/LogsPage";
+import { ThreatsPage } from "../features/threats/ThreatsPage";
+import { DevicesPage } from "../features/devices/DevicesPage";
 import { LoginPage } from "../features/login/LoginPage";
 import { AuthGate } from "./AuthGate";
 
@@ -39,8 +41,8 @@ export function AppRoutes() {
           <Route element={<Layout />}>
             <Route index element={<OverviewPage />} />
             <Route path="logs" element={<LogsPage />} />
-            <Route path="threats" element={<Placeholder title="Tehditler" />} />
-            <Route path="devices" element={<Placeholder title="Cihazlar" />} />
+            <Route path="threats" element={<ThreatsPage />} />
+            <Route path="devices" element={<DevicesPage />} />
             <Route path="settings" element={<Placeholder title="Ayarlar" />} />
           </Route>
         </Route>

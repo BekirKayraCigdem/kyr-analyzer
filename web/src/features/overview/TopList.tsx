@@ -1,7 +1,7 @@
 import type { TopRow } from "../../api/types";
 import { formatBytes, formatCount } from "../../lib/format";
-import { Box } from "./Box";
-import { useOverviewQuery } from "./useOverviewQuery";
+import { Box } from "../../components/Box";
+import { useOverviewQuery } from "../../components/useOverviewQuery";
 
 export function TopList({ title, dim, metric }: { title: string; dim: string; metric: "logs" | "bytes" }) {
   const q = useOverviewQuery<TopRow[]>("/api/stats/top", { dim, metric, limit: "10" });

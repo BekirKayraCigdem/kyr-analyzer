@@ -29,3 +29,5 @@ body {
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
+:root, :root[data-theme="dark"] { --warning: #e8a838; }
+:root[data-theme="light"] { --warning: #b9770e; }

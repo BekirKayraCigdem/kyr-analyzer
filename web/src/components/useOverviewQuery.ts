@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { apiGet } from "../../api/client";
-import type { Envelope } from "../../api/types";
-import { useGlobalFilter } from "../../lib/useGlobalFilter";
+import { apiGet } from "../api/client";
+import type { Envelope } from "../api/types";
+import { useGlobalFilter } from "../lib/useGlobalFilter";
 
 // Göreli aralıklarda ortak çıpa 60 sn'de bir ilerler, anahtar değişir ve yenileme tetiklenir;
 // keepPreviousData önceki veriyi gösterdiği için kutular titremez.

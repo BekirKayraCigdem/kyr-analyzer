@@ -1,6 +1,6 @@
 import type { Summary } from "../../api/types";
 import { formatBytes, formatCount, formatRate } from "../../lib/format";
-import { useOverviewQuery } from "./useOverviewQuery";
+import { useOverviewQuery } from "../../components/useOverviewQuery";
 
 export function KpiCards() {
   const q = useOverviewQuery<Summary>("/api/stats/summary");

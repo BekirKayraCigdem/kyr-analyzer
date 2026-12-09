@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import type { SeriesPoint } from "../../api/types";
 import { Chart, type ChartColors } from "../../components/Chart";
 import { formatTime } from "../../lib/format";
-import { Box } from "./Box";
-import { useOverviewQuery } from "./useOverviewQuery";
+import { Box } from "../../components/Box";
+import { useOverviewQuery } from "../../components/useOverviewQuery";
 
 const MAX_BUCKETS = 2000;
 

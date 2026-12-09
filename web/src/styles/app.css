@@ -98,3 +98,11 @@ button:disabled { opacity: 0.6; cursor: default; }
 .detail-table th { text-align: left; vertical-align: top; padding: 4px 8px 4px 0; font-weight: 500; color: var(--text-muted); }
 .detail-table td { padding: 4px 0; display: flex; gap: 8px; justify-content: space-between; }
 .detail-raw { white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0 0; font-size: 0.75rem; }
+
+.simple-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.simple-table th { text-align: left; padding: 6px 8px; color: var(--text-muted); font-weight: 500; border-bottom: 1px solid var(--border); }
+.simple-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.simple-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.simple-table tr.clickable { cursor: pointer; }
+.simple-table tr.clickable:hover { background: var(--bg); }
+.badge-silent { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; color: #fff; background: var(--danger); }

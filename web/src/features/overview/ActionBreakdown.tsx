@@ -1,7 +1,7 @@
 import type { TopRow } from "../../api/types";
 import { formatCount } from "../../lib/format";
-import { Box } from "./Box";
-import { useOverviewQuery } from "./useOverviewQuery";
+import { Box } from "../../components/Box";
+import { useOverviewQuery } from "../../components/useOverviewQuery";
 
 export function ActionBreakdown() {
   const q = useOverviewQuery<TopRow[]>("/api/stats/top", { dim: "action", metric: "logs" });
