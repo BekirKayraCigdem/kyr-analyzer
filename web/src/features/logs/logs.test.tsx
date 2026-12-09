@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router";
 import { LogsPage } from "./LogsPage";
@@ -116,5 +116,89 @@ describe("Log Gezgini", () => {
     expect(screen.getByText("Kaynak IP = 10.1.1.1")).toBeInTheDocument();
     expect(screen.getByTestId("loc").textContent).toContain("f=srcip%3A10.1.1.1");
     await waitFor(() => expect(logCalls().some((u) => u.includes("srcip%3A10.1.1.1"))).toBe(true));
+  });
+
+  it("göreli aralıkta 60 sn sonra yeni istek atılmaz, satırlar kalır", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const { logCalls } = setup(() => ok({ rows: mk(["1-a"]), next: "" }));
+      expect(await screen.findByText("ip-1-a")).toBeInTheDocument();
+      expect(logCalls()).toHaveLength(1);
+      await act(async () => {
+        vi.advanceTimersByTime(121_000);
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(logCalls()).toHaveLength(1);
+      expect(screen.getByText("ip-1-a")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Yenile imleçsiz ve daha yeni `to` ile baştan yükler", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(1_800_000_000_000);
+      const { logCalls } = setup(() => ok({ rows: mk(["1-a"]), next: "" }));
+      await screen.findByText("ip-1-a");
+      vi.setSystemTime(1_800_000_090_000);
+      fireEvent.click(screen.getByRole("button", { name: "Yenile" }));
+      await waitFor(() => expect(logCalls()).toHaveLength(2));
+      const [a, b] = logCalls().map((u) => new URLSearchParams(u.split("?")[1]));
+      expect(b.get("cursor")).toBeNull();
+      expect(Number(b.get("to"))).toBeGreaterThan(Number(a.get("to")));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("eski filtrenin geç dönen yanıtı yeni sonucun üstüne yazmaz", async () => {
+    const pending: Record<string, (r: Response) => void> = {};
+    setup(
+      (u) =>
+        new Promise<Response>((res) => {
+          pending[u.includes("srcip") ? "new" : "old"] = res;
+        }) as unknown as Response,
+    );
+    await waitFor(() => expect(pending.old).toBeDefined());
+    fireEvent.change(screen.getByLabelText("Alan"), { target: { value: "srcip" } });
+    fireEvent.change(screen.getByLabelText("Değer"), { target: { value: "1.1.1.1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ekle" }));
+    await waitFor(() => expect(pending.new).toBeDefined());
+    pending.new(ok({ rows: mk(["N-new"]), next: "" }));
+    expect(await screen.findByText("ip-N-new")).toBeInTheDocument();
+    pending.old(ok({ rows: mk(["O-old"]), next: "" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText("ip-O-old")).toBeNull();
+    expect(screen.getByText("ip-N-new")).toBeInTheDocument();
+  });
+
+  it("hızlı iki sona-ulaşma sayfayı iki kez eklemez", async () => {
+    let release: (r: Response) => void = () => {};
+    const { logCalls, fetchMock } = setup((u) =>
+      u.includes("cursor=2-b")
+        ? (new Promise<Response>((res) => {
+            release = res;
+          }) as unknown as Response)
+        : ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }),
+    );
+    await screen.findByText("ip-1-a");
+    await waitFor(() => expect(logCalls()).toHaveLength(2));
+    const scroller = document.querySelector(".vtable-scroll") as HTMLElement;
+    fireEvent.scroll(scroller);
+    fireEvent.scroll(scroller);
+    release(ok({ rows: mk(["3-c"]), next: "" }));
+    await screen.findByText("ip-3-c");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes("cursor=2-b"))).toHaveLength(1);
+    expect(screen.getAllByText("ip-3-c")).toHaveLength(1);
+    expect(screen.getAllByText("ip-1-a")).toHaveLength(1);
+  });
+
+  it("detay 404 ise log bulunamadı gösterilir", async () => {
+    setup((u) => (u.startsWith("/api/logs/") ? bad(404, "log bulunamadı") : ok({ rows: mk(["1-a"]), next: "" })));
+    fireEvent.click(await screen.findByText("ip-1-a"));
+    const dlg = await screen.findByRole("dialog");
+    expect(await within(dlg).findByText("log bulunamadı")).toBeInTheDocument();
   });
 });

@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router";
 import { apiGet, ApiError } from "../../api/client";
 import type { LogPage } from "../../api/types";
 import { VirtualTable } from "../../components/VirtualTable";
-import { useGlobalFilter } from "../../lib/useGlobalFilter";
+import { filterToApiParams, parseFilter } from "../../lib/filter";
 import { DEFAULT_COLUMNS, logQueryToApiParams, logQueryToSearch, parseLogQuery, type FieldFilter, type LogQueryState } from "../../lib/logQuery";
 import { ColumnPicker } from "./ColumnPicker";
 import { FilterBar } from "./FilterBar";
@@ -15,7 +15,6 @@ const rowKey = (r: Record<string, unknown>) => String(r.id);
 
 export function LogsPage() {
   const [search, setSearch] = useSearchParams();
-  const { apiParams } = useGlobalFilter();
   const state = useMemo(() => parseLogQuery(search), [search]);
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -34,7 +33,15 @@ export function LogsPage() {
     [update],
   );
 
-  const params = useMemo(() => logQueryToApiParams(state, apiParams), [state, apiParams]);
+  // Zaman penceresi dondurulur: yalnız URL (aralık, cihaz, filtre, arama, sütun) değişince
+  // ya da "Yenile" ile yeniden hesaplanır; küresel 60 sn çıpasını izlemez.
+  const [refreshTick, setRefreshTick] = useState(0);
+  const searchKey = search.toString();
+  const now = useMemo(() => Date.now(), [searchKey, refreshTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const params = useMemo(
+    () => logQueryToApiParams(state, filterToApiParams(parseFilter(new URLSearchParams(searchKey), now))),
+    [state, searchKey, now],
+  );
   const key = params.toString();
   const query = useInfiniteQuery({
     queryKey: ["logs", key],
@@ -71,7 +78,7 @@ export function LogsPage() {
       />
       <div className="logs-tools">
         <ColumnPicker cols={state.cols} onChange={(cols) => update((s) => ({ ...s, cols }))} />
-        <button type="button" onClick={() => void query.refetch()}>
+        <button type="button" onClick={() => setRefreshTick((t) => t + 1)}>
           Yenile
         </button>
       </div>
