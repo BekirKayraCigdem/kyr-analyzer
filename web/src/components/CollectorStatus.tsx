@@ -8,6 +8,7 @@ export function CollectorStatus() {
     queryFn: () => apiGet<Envelope<SystemInfo>>("/api/system"),
     refetchInterval: 30_000,
   });
+  if (sys.isError) return <span className="collector muted">collector durumu alınamadı</span>;
   if (!sys.data) return null;
   if (!sys.data.data.collector_alive) {
     return (

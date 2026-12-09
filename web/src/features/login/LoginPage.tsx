@@ -3,9 +3,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { ApiError, apiPost } from "../../api/client";
 
-// Yalnız site içi yollar: "//evil.example" gibi adreslere yönlendirme yapılmaz.
+// Yalnız site içi yollar: adres ayrıştırılır (tarayıcı "\\" ve sekmeyi "/" sayar), origin aynı olmalı.
 function safeNext(next: string | null): string {
-  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login") ? next : "/";
+  if (!next) return "/";
+  try {
+    const u = new URL(next, window.location.origin);
+    if (u.origin !== window.location.origin || u.pathname.startsWith("/login")) return "/";
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return "/";
+  }
 }
 
 export function LoginPage() {
@@ -23,13 +30,14 @@ export function LoginPage() {
     setError("");
     try {
       await apiPost("/api/auth/login", { username, password });
-      qc.clear(); // eski 401 sonucu "me" önbelleğinde kalmasın
-      navigate(safeNext(search.get("next")), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Sunucuya ulaşılamadı");
-    } finally {
       setBusy(false);
+      return;
     }
+    setBusy(false);
+    qc.clear(); // eski 401 sonucu "me" önbelleğinde kalmasın
+    navigate(safeNext(search.get("next")), { replace: true });
   }
 
   return (

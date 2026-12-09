@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
+import { getAnchor, refreshAnchor, subscribeAnchor } from "./timeAnchor";
 import { filterToApiParams, parseFilter, type GlobalFilter, type Range } from "./filter";
-
-const REFRESH_MS = 60_000;
 
 export function useGlobalFilter(): {
   filter: GlobalFilter;
@@ -11,22 +10,16 @@ export function useGlobalFilter(): {
   setDevids: (ids: string[]) => void;
 } {
   const [search, setSearch] = useSearchParams();
-  const [now, setNow] = useState(() => Date.now());
+  const anchor = useSyncExternalStore(subscribeAnchor, getAnchor);
   const relative = parseFilter(search, 0).range !== undefined;
 
-  // Göreli aralıklar 60 sn'de bir yenilenir; mutlak aralıklar yenilenmez.
-  useEffect(() => {
-    if (!relative) return;
-    const id = setInterval(() => setNow(Date.now()), REFRESH_MS);
-    return () => clearInterval(id);
-  }, [relative]);
-
-  const filter = useMemo(() => parseFilter(search, now), [search, now]);
+  // Göreli aralıklar ortak çıpayla 60 sn'de bir yenilenir; mutlak aralıklar yenilenmez.
+  const filter = useMemo(() => parseFilter(search, anchor), [search, relative ? anchor : 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const apiParams = useMemo(() => filterToApiParams(filter), [filter]);
 
   const setRange = useCallback(
     (r: Range) => {
-      setNow(Date.now());
+      refreshAnchor();
       setSearch((prev) => {
         const p = new URLSearchParams(prev);
         p.delete("from");

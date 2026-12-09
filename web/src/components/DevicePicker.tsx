@@ -22,7 +22,7 @@ export function DevicePicker() {
   const toggle = (id: string) => setDevids(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
 
   return (
-    <div className="device-picker">
+    <div className="device-picker" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         Cihaz: {label}
       </button>

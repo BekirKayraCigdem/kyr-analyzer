@@ -59,10 +59,15 @@ describe("LoginPage", () => {
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/logs?range=7d"));
   });
 
-  it("dış adrese yönlendirmez", async () => {
+  it.each([
+    ["//evil.example"],
+    ["/\\evil.example"],
+    ["/\t/evil.example"],
+    ["https://evil.example"],
+  ])("dış adrese yönlendirmez: %j", async (payload) => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
-    setup("/login?next=%2F%2Fevil.example");
+    setup(`/login?next=${encodeURIComponent(payload)}`);
     fill();
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/"));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/$/));
   });
 });
