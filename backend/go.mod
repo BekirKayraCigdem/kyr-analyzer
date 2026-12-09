@@ -2,7 +2,10 @@ module kyr-analyzer/backend
 
 go 1.27
 
-require github.com/ClickHouse/clickhouse-go/v2 v2.52.0
+require (
+	github.com/ClickHouse/clickhouse-go/v2 v2.52.0
+	golang.org/x/crypto v0.60.0
+)
 
 require (
 	github.com/ClickHouse/ch-go v0.76.0 // indirect

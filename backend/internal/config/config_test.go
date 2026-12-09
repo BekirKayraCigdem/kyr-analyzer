@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,5 +57,62 @@ func TestLoad_BadInt(t *testing.T) {
 	t.Setenv("KYR_QUEUE_SIZE", "0")
 	if _, err := Load(); err == nil {
 		t.Fatal("hata bekleniyordu")
+	}
+}
+
+func TestLoadAPI_Defaults(t *testing.T) {
+	t.Setenv("CLICKHOUSE_PASSWORD", "pw")
+	t.Setenv("KYR_ADMIN_PASSWORD_HASH", "$2a$12$abcdefghijklmnopqrstuv")
+	c, err := LoadAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Addr != ":8080" || c.AdminUser != "admin" || c.SessionTTL != 168*time.Hour || c.QueryTimeout != 15*time.Second {
+		t.Errorf("api varsayilanlari: %+v", c)
+	}
+	if c.CookieSecure {
+		t.Error("CookieSecure varsayilan false olmali")
+	}
+	if c.ClickHouseAddr != "clickhouse:9000" || c.ClickHouseDB != "kyr" || c.ClickHouseUser != "kyr" || c.ClickHousePassword != "pw" {
+		t.Errorf("clickhouse varsayilanlari: %+v", c)
+	}
+	if c.AdminPasswordHash != "$2a$12$abcdefghijklmnopqrstuv" {
+		t.Errorf("hash: %q", c.AdminPasswordHash)
+	}
+}
+
+func TestLoadAPI_MissingHash(t *testing.T) {
+	t.Setenv("CLICKHOUSE_PASSWORD", "pw")
+	t.Setenv("KYR_ADMIN_PASSWORD_HASH", "")
+	_, err := LoadAPI()
+	if err == nil || !strings.Contains(err.Error(), "KYR_ADMIN_PASSWORD_HASH") {
+		t.Fatalf("hata KYR_ADMIN_PASSWORD_HASH icermeli: %v", err)
+	}
+}
+
+func TestLoadAPI_BadHash(t *testing.T) {
+	t.Setenv("CLICKHOUSE_PASSWORD", "pw")
+	t.Setenv("KYR_ADMIN_PASSWORD_HASH", "plain")
+	if _, err := LoadAPI(); err == nil {
+		t.Fatal("hata bekleniyordu")
+	}
+}
+
+func TestLoadAPI_CookieSecureAndBadValues(t *testing.T) {
+	t.Setenv("CLICKHOUSE_PASSWORD", "pw")
+	t.Setenv("KYR_ADMIN_PASSWORD_HASH", "$2a$12$x")
+	t.Setenv("KYR_COOKIE_SECURE", "true")
+	c, err := LoadAPI()
+	if err != nil || !c.CookieSecure {
+		t.Fatalf("secure=true: %v %+v", err, c)
+	}
+	t.Setenv("KYR_COOKIE_SECURE", "evet")
+	if _, err := LoadAPI(); err == nil {
+		t.Fatal("gecersiz KYR_COOKIE_SECURE icin hata bekleniyordu")
+	}
+	t.Setenv("KYR_COOKIE_SECURE", "")
+	t.Setenv("KYR_SESSION_TTL", "abc")
+	if _, err := LoadAPI(); err == nil {
+		t.Fatal("gecersiz KYR_SESSION_TTL icin hata bekleniyordu")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -33,33 +34,52 @@ func str(key, def string) string {
 	return def
 }
 
+// envReader ortam değişkenlerini okur ve geçersiz değerleri biriktirir.
+type envReader struct{ errs []error }
+
+func (e *envReader) num(key string, def int64) int64 {
+	v := os.Getenv(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n <= 0 {
+		e.errs = append(e.errs, fmt.Errorf("%s: geçersiz değer %q", key, v))
+		return def
+	}
+	return n
+}
+
+func (e *envReader) dur(key string, def time.Duration) time.Duration {
+	v := os.Getenv(key)
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		e.errs = append(e.errs, fmt.Errorf("%s: geçersiz süre %q", key, v))
+		return def
+	}
+	return d
+}
+
+func (e *envReader) boolean(key string, def bool) bool {
+	v := os.Getenv(key)
+	if v == "" {
+		return def
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		e.errs = append(e.errs, fmt.Errorf("%s: geçersiz değer %q", key, v))
+		return def
+	}
+	return b
+}
+
 // Load ortam değişkenlerinden Config üretir; geçersiz değer veya eksik parola hatadır.
 func Load() (Config, error) {
-	var errs []error
-	num := func(key string, def int64) int64 {
-		v := os.Getenv(key)
-		if v == "" {
-			return def
-		}
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n <= 0 {
-			errs = append(errs, fmt.Errorf("%s: geçersiz değer %q", key, v))
-			return def
-		}
-		return n
-	}
-	dur := func(key string, def time.Duration) time.Duration {
-		v := os.Getenv(key)
-		if v == "" {
-			return def
-		}
-		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			errs = append(errs, fmt.Errorf("%s: geçersiz süre %q", key, v))
-			return def
-		}
-		return d
-	}
+	env := &envReader{}
+	num, dur := env.num, env.dur
 
 	c := Config{
 		UDPAddr:            str("KYR_UDP_ADDR", ":5514"),
@@ -78,16 +98,59 @@ func Load() (Config, error) {
 		StatsInterval:      dur("KYR_STATS_INTERVAL", 10*time.Second),
 	}
 	if c.ClickHousePassword == "" {
-		errs = append(errs, errors.New("CLICKHOUSE_PASSWORD zorunlu"))
+		env.errs = append(env.errs, errors.New("CLICKHOUSE_PASSWORD zorunlu"))
 	}
 	tz := str("DEVICE_DEFAULT_TZ", "Europe/Istanbul")
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
-		errs = append(errs, fmt.Errorf("DEVICE_DEFAULT_TZ: %w", err))
+		env.errs = append(env.errs, fmt.Errorf("DEVICE_DEFAULT_TZ: %w", err))
 	}
 	c.DefaultTZ = loc
-	if len(errs) > 0 {
-		return Config{}, errors.Join(errs...)
+	if len(env.errs) > 0 {
+		return Config{}, errors.Join(env.errs...)
+	}
+	return c, nil
+}
+
+// APIConfig REST API sunucusunun ayarlarıdır.
+type APIConfig struct {
+	Addr string
+
+	ClickHouseAddr, ClickHouseDB, ClickHouseUser, ClickHousePassword string
+
+	AdminUser         string
+	AdminPasswordHash string
+	SessionTTL        time.Duration
+	CookieSecure      bool
+	QueryTimeout      time.Duration
+}
+
+// LoadAPI ortam değişkenlerinden APIConfig üretir; geçersiz değer, eksik
+// ClickHouse parolası veya eksik/bcrypt olmayan yönetici hash'i hatadır.
+func LoadAPI() (APIConfig, error) {
+	env := &envReader{}
+	c := APIConfig{
+		Addr:               str("KYR_API_ADDR", ":8080"),
+		ClickHouseAddr:     str("CLICKHOUSE_ADDR", "clickhouse:9000"),
+		ClickHouseDB:       str("CLICKHOUSE_DB", "kyr"),
+		ClickHouseUser:     str("CLICKHOUSE_USER", "kyr"),
+		ClickHousePassword: os.Getenv("CLICKHOUSE_PASSWORD"),
+		AdminUser:          str("KYR_ADMIN_USER", "admin"),
+		AdminPasswordHash:  os.Getenv("KYR_ADMIN_PASSWORD_HASH"),
+		SessionTTL:         env.dur("KYR_SESSION_TTL", 168*time.Hour),
+		CookieSecure:       env.boolean("KYR_COOKIE_SECURE", false),
+		QueryTimeout:       env.dur("KYR_QUERY_TIMEOUT", 15*time.Second),
+	}
+	if c.ClickHousePassword == "" {
+		env.errs = append(env.errs, errors.New("CLICKHOUSE_PASSWORD zorunlu"))
+	}
+	if c.AdminPasswordHash == "" {
+		env.errs = append(env.errs, errors.New("KYR_ADMIN_PASSWORD_HASH zorunlu"))
+	} else if !strings.HasPrefix(c.AdminPasswordHash, "$2") {
+		env.errs = append(env.errs, errors.New("KYR_ADMIN_PASSWORD_HASH: bcrypt hash'i ($2 ile başlamalı) olmalı"))
+	}
+	if len(env.errs) > 0 {
+		return APIConfig{}, errors.Join(env.errs...)
 	}
 	return c, nil
 }
