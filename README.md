@@ -17,7 +17,7 @@ make ch Q="SELECT version(), currentDatabase()"
 
 ## API
 
-Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${WEB_PORT:-80}` → `80`). Caddy `/api/*` isteklerini `api`'ye iletir, diğer yolları `deploy/caddy/site` altından sunar (Faz 3'e dek yer tutucu sayfa). Zaman damgaları unix milisaniyedir; hata gövdesi `{"error":"..."}`.
+Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${WEB_PORT:-80}` → `80`). Caddy `/api/*` isteklerini `api`'ye iletir, diğer yolları imaja gömülü React SPA'dan (`web/`, `kyr-web:local`) sunar. Zaman damgaları unix milisaniyedir; hata gövdesi `{"error":"..."}`.
 
 | Yol | Açıklama |
 |---|---|
@@ -108,3 +108,10 @@ Her satır `KYR_STATS_INTERVAL` penceresinin deltasıdır (`host` = konteyner ho
 - Kararlı durum denklemi (pencerenin başında ve sonunda spool boşken): `written + dropped = received` (+ varsa dinleyici kapanış kayıpları, onlar yalnızca `dropped`'dadır). Kesinti sırasında `written` düşer, `spooled` artar; spool boşalırken `written` > `received` olabilir.
 - ClickHouse kesintisinde sayaç satırı yazılamazsa deltalar bellekte birikir ve ilk başarılı yazımda tek satır gider; collector kesinti sırasında kapanırsa birikim `data/spool/stats-pending.json`'a yazılır ve sonraki açılışta katılır.
 
+
+## Web arayüzü
+
+`web/` altında Vite + React + TypeScript SPA'sı bulunur; `web/Dockerfile` onu derleyip Caddy imajına gömer (`make web-build` veya `docker compose build web`). Host'ta node gerekmez:
+
+- `make web-test`: vitest + `tsc --noEmit` (node:22-alpine konteynerinde)
+- `make web-npm ARGS="install paket"`: konteynerde npm komutu çalıştırır

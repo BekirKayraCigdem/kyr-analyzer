@@ -4,3 +4,6 @@ node_modules/
 dist/
 .superpowers/
 tools/bench/.bin/
+web/node_modules/
+web/dist/
+web/.npm-cache/

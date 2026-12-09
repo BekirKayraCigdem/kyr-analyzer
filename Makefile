@@ -2,7 +2,7 @@ SHELL := /bin/bash
 PATH := $(PATH):/usr/local/go/bin
 Q ?=
 
-.PHONY: admin-password up down logs ps test test-integration ch replay bench-up bench-seed bench bench-clean bench-down
+.PHONY: admin-password up down logs ps test test-integration ch replay bench-up bench-seed bench bench-clean bench-down web-prep web-npm web-test web-build
 
 up:
 	mkdir -p data/spool data/caddy
@@ -105,3 +105,22 @@ bench-clean:
 
 bench-down:
 	set -a; . ./.env; set +a; $(BENCH_COMPOSE) down -v
+
+# --- Web (React SPA) ------------------------------------------------------
+# node yalnızca konteynerde; web/node_modules adlandırılmış volume'da tutulur.
+# -u ile çalıştığından npm önbelleği /app/.npm-cache altındadır.
+WEB_RUN = docker run --rm -u $$(id -u):$$(id -g) -e HOME=/app/.npm-cache -e npm_config_cache=/app/.npm-cache \
+	-v $(CURDIR)/web:/app -v kyr-web-node-modules:/app/node_modules -w /app node:22-alpine
+
+web-prep:
+	@mkdir -p web/node_modules
+	@docker run --rm -v kyr-web-node-modules:/app/node_modules node:22-alpine chown $$(id -u):$$(id -g) /app/node_modules
+
+web-npm: web-prep
+	$(WEB_RUN) npm $(ARGS)
+
+web-test: web-prep
+	$(WEB_RUN) sh -c 'npm ci && npx vitest run && npx tsc --noEmit'
+
+web-build:
+	docker compose build web
