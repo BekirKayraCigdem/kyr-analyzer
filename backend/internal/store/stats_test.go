@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"testing"
 	"time"
@@ -255,5 +256,98 @@ func TestIPRange(t *testing.T) {
 	}
 	if s := ipString(netip.IPv6Unspecified()); s != "" {
 		t.Error(s)
+	}
+}
+
+func TestTop_SourcesAgree(t *testing.T) {
+	r, base, ctx := statsDB(t)
+	f := query.Filter{From: base, To: base.Add(2 * time.Hour)}
+	want := []string{"192.168.2.7", "192.168.1.9", "192.168.1.5", "192.168.1.20"}
+	for _, src := range []query.Source{query.Raw, query.Minute, query.Hour} {
+		rows, err := r.Top(ctx, query.Snap(f, query.Hour), src, "srcip", "bytes", 10)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		var keys []string
+		for _, x := range rows {
+			keys = append(keys, x.Key)
+		}
+		// 10.1.1.1 (deny, 0 bayt) ve utm satırı (srcip yok) da vardır; baytsızlar sonda.
+		if len(keys) < 4 || fmt.Sprint(keys[:4]) != fmt.Sprint(want) {
+			t.Errorf("%s: %v, beklenen önek %v", src, keys, want)
+		}
+		if rows[0].SentBytes != 400 || rows[0].RcvdBytes != 40 || rows[0].Logs != 1 || rows[0].Sessions != 1 {
+			t.Errorf("%s: %+v", src, rows[0])
+		}
+		for _, x := range rows {
+			if x.Key == "" || x.Key == "::" {
+				t.Errorf("%s: boş anahtar %+v", src, x)
+			}
+		}
+	}
+}
+
+func TestTop_ExcludesEmptyAndLimits(t *testing.T) {
+	r, base, ctx := statsDB(t)
+	f := query.Filter{From: base, To: base.Add(2 * time.Hour)}
+	for _, src := range []query.Source{query.Raw, query.Hour} {
+		rows, err := r.Top(ctx, f, src, "srcip", "logs", 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 5 { // 5 farklı srcip; '::' (utm) hariç, unparsed hariç
+			t.Errorf("%s: %d satır %+v, beklenen 5", src, len(rows), rows)
+		}
+		one, err := r.Top(ctx, f, src, "srcip", "logs", 1)
+		if err != nil || len(one) != 1 {
+			t.Errorf("%s limit=1: %v %v", src, one, err)
+		}
+		// string dim: action '' (unparsed) hariç; accept 4, deny 1, dropped 1.
+		acts, err := r.Top(ctx, f, src, "action", "logs", 10)
+		if err != nil || len(acts) != 3 || acts[0].Key != "accept" || acts[0].Logs != 4 {
+			t.Errorf("%s action: %+v %v", src, acts, err)
+		}
+		sess, err := r.Top(ctx, f, src, "devid", "sessions", 10)
+		if err != nil || len(sess) != 2 || sess[0].Key != "FGTA" || sess[0].Sessions != 3 {
+			t.Errorf("%s devid sessions: %+v %v", src, sess, err)
+		}
+	}
+	var qe *query.Error
+	for _, c := range []struct {
+		dim, metric string
+		limit       int
+	}{{"srcip", "logs", 0}, {"srcip", "logs", 101}, {"raw", "logs", 5}, {"srcip", "x", 5}} {
+		if _, err := r.Top(ctx, f, query.Hour, c.dim, c.metric, c.limit); !errors.As(err, &qe) {
+			t.Errorf("%+v: *query.Error bekleniyordu, %v", c, err)
+		}
+	}
+}
+
+func TestThreatTop(t *testing.T) {
+	r, base, ctx := statsDB(t)
+	f := query.Filter{From: base, To: base.Add(2 * time.Hour)}
+	for _, src := range []query.Source{query.Raw, query.Hour} {
+		rows, err := r.ThreatTop(ctx, f, src, "signature", 10)
+		if err != nil || len(rows) != 1 || rows[0].Key != "Bad.Thing" || rows[0].Logs != 1 {
+			t.Errorf("%s signature: %+v %v", src, rows, err)
+		}
+		rows, err = r.ThreatTop(ctx, f, src, "subtype", 10)
+		if err != nil || len(rows) != 1 || rows[0].Key != "ips" || rows[0].Logs != 1 {
+			t.Errorf("%s subtype: %+v %v", src, rows, err)
+		}
+		// srcip '::' hariç → boş; severity '' hariç → boş.
+		for _, dim := range []string{"srcip", "severity"} {
+			rows, err = r.ThreatTop(ctx, f, src, dim, 10)
+			if err != nil || len(rows) != 0 {
+				t.Errorf("%s %s: %+v %v", src, dim, rows, err)
+			}
+		}
+	}
+	var qe *query.Error
+	if _, err := r.ThreatTop(ctx, f, query.Hour, "bogus", 5); !errors.As(err, &qe) {
+		t.Errorf("bogus dim: %v", err)
+	}
+	if _, err := r.ThreatTop(ctx, f, query.Hour, "signature", 0); !errors.As(err, &qe) {
+		t.Errorf("limit 0: %v", err)
 	}
 }

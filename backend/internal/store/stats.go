@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -15,19 +16,39 @@ type Summary struct {
 	EPS                                                    float64
 }
 
-// aggregates kaynağa göre (logs, sessions, sent, rcvd, blocked, threats) ifadeleri.
-func aggregates(src query.Source) (table, sel string) {
+// countExprs ham tablo (logs) veya rollup için (logs, sessions, sent, rcvd)
+// toplama ifadeleridir; Summary, Timeseries ve Top ortak kullanır.
+func countExprs(raw bool) string {
+	if raw {
+		return "count() AS c_logs, countIf(logid != '0000000020') AS c_sessions, sum(sentdelta) AS c_sent, sum(rcvddelta) AS c_rcvd"
+	}
+	return "sum(cnt) AS c_logs, sum(sessions) AS c_sessions, sum(sent_bytes) AS c_sent, sum(rcvd_bytes) AS c_rcvd"
+}
+
+// condCount cond'u sağlayan satır sayısı ifadesidir (ham: countIf, rollup: sumIf).
+func condCount(raw bool, cond string) string {
+	if raw {
+		return "countIf(" + cond + ")"
+	}
+	return "sumIf(cnt, " + cond + ")"
+}
+
+// eventsTable kaynağa göre olay tablosunun adıdır.
+func eventsTable(src query.Source) string {
 	switch src {
 	case query.Minute:
-		table = "events_1m"
+		return "events_1m"
 	case query.Hour:
-		table = "events_1h"
-	default:
-		return "logs", `count(), countIf(logid != '0000000020'), sum(sentdelta), sum(rcvddelta),
-countIf(action IN ` + blockedActions + `), countIf(type = 'utm')`
+		return "events_1h"
 	}
-	return table, `sum(cnt), sum(sessions), sum(sent_bytes), sum(rcvd_bytes),
-sumIf(cnt, action IN ` + blockedActions + `), sumIf(cnt, type = 'utm')`
+	return "logs"
+}
+
+// aggregates kaynağa göre (logs, sessions, sent, rcvd, blocked, threats) ifadeleri.
+func aggregates(src query.Source) (table, sel string) {
+	raw := src == query.Raw
+	return eventsTable(src), countExprs(raw) + ",\n" +
+		condCount(raw, "action IN "+blockedActions) + ", " + condCount(raw, "type = 'utm'")
 }
 
 // Summary özet sayaçları verilen kaynaktan okur. Rollup kaynakları için
@@ -78,13 +99,7 @@ func (r *Reader) Timeseries(ctx context.Context, f query.Filter, src query.Sourc
 	if gcol != "" {
 		key = "toString(" + gcol + ")"
 	}
-	table, sel := "logs", "count(), countIf(logid != '0000000020'), sum(sentdelta), sum(rcvddelta)"
-	switch src {
-	case query.Minute:
-		table, sel = "events_1m", "sum(cnt), sum(sessions), sum(sent_bytes), sum(rcvd_bytes)"
-	case query.Hour:
-		table, sel = "events_1h", "sum(cnt), sum(sessions), sum(sent_bytes), sum(rcvd_bytes)"
-	}
+	table, sel := eventsTable(src), countExprs(src == query.Raw)
 	sql := "SELECT toStartOfInterval(" + timeCol(src) + ", INTERVAL " + strconv.FormatInt(secs, 10) +
 		" SECOND) AS t, " + key + " AS k, " + sel + " FROM " + table + " WHERE " + where + " GROUP BY t, k ORDER BY t, k"
 	rows, err := r.conn.Query(ctx, sql, args...)
@@ -100,6 +115,131 @@ func (r *Reader) Timeseries(ctx context.Context, f query.Filter, src query.Sourc
 		}
 		p.T = p.T.UTC()
 		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// TopRow top-N sonucunun bir satırıdır (tehdit sorgularında yalnız Logs dolu).
+type TopRow struct {
+	Key                                  string
+	Logs, Sessions, SentBytes, RcvdBytes uint64
+}
+
+// topDims dim → (rollup tablosu, IP mi). Ham kaynakta hepsi logs'tur.
+var topDims = map[string]struct {
+	table string
+	ip    bool
+}{
+	"srcip": {"talkers_1h", true}, "dstip": {"talkers_1h", true},
+	"app": {"apps_1h", false}, "appcat": {"apps_1h", false},
+	"srccountry": {"countries_1h", false}, "dstcountry": {"countries_1h", false},
+	"action": {"events_1h", false}, "type": {"events_1h", false}, "subtype": {"events_1h", false},
+	"devid": {"events_1h", false}, "vd": {"events_1h", false},
+}
+
+// topMetrics metrik → ORDER BY ifadesi (kolon takma adları).
+var topMetrics = map[string]string{"logs": "c_logs", "sessions": "c_sessions", "bytes": "c_sent + c_rcvd"}
+
+const emptyIP = "toIPv6('::')"
+
+// Top dim'e göre en yüksek N anahtarı döndürür. Minute, Hour gibi işlenir.
+func (r *Reader) Top(ctx context.Context, f query.Filter, src query.Source, dim, metric string, limit int) ([]TopRow, error) {
+	d, ok := topDims[dim]
+	if !ok {
+		return nil, &query.Error{Msg: "geçersiz dim değeri"}
+	}
+	order, ok := topMetrics[metric]
+	if !ok {
+		return nil, &query.Error{Msg: "geçersiz metric değeri"}
+	}
+	if limit < 1 || limit > 100 {
+		return nil, &query.Error{Msg: "limit 1 ile 100 arasında olmalı"}
+	}
+	if src == query.Minute {
+		src = query.Hour
+	}
+	table := "logs"
+	if src != query.Raw {
+		table = d.table
+	}
+	where, args, err := buildWhere(f, src, true)
+	if err != nil {
+		return nil, err
+	}
+	empty := dim + " != ''"
+	if d.ip {
+		empty = dim + " != " + emptyIP
+	}
+	args = append(args, limit)
+	sql := "SELECT toString(" + dim + ") AS k, " + countExprs(src == query.Raw) +
+		" FROM " + table + " WHERE " + where + " AND " + empty +
+		" GROUP BY " + dim + " ORDER BY " + order + " DESC, k ASC LIMIT ?"
+	return r.topQuery(ctx, sql, args, d.ip, "top sorgusu")
+}
+
+// threatDims dim → (rollup kolonu, ham ifade, IP mi).
+var threatDims = map[string]struct {
+	hourCol, rawExpr string
+	ip               bool
+}{
+	"signature": {"signature", "multiIf(attack != '', attack, virus != '', virus, app != '', app, hostname)", false},
+	"srcip":     {"srcip", "srcip", true},
+	"severity":  {"severity", "severity", false},
+	"subtype":   {"subtype", "subtype", false},
+}
+
+// ThreatTop tehdit (type='utm') kayıtlarını dim'e göre sayar; yalnız Logs dolu.
+func (r *Reader) ThreatTop(ctx context.Context, f query.Filter, src query.Source, dim string, limit int) ([]TopRow, error) {
+	d, ok := threatDims[dim]
+	if !ok {
+		return nil, &query.Error{Msg: "geçersiz dim değeri"}
+	}
+	if limit < 1 || limit > 100 {
+		return nil, &query.Error{Msg: "limit 1 ile 100 arasında olmalı"}
+	}
+	if src == query.Minute {
+		src = query.Hour
+	}
+	where, args, err := buildWhere(f, src, true)
+	if err != nil {
+		return nil, err
+	}
+	table, expr, cnt := "threats_1h", d.hourCol, "sum(cnt)"
+	if src == query.Raw {
+		table, expr, cnt = "logs", d.rawExpr, "count()"
+		where += " AND type = 'utm'"
+	}
+	empty := expr + " != ''"
+	if d.ip {
+		empty = expr + " != " + emptyIP
+	}
+	args = append(args, limit)
+	sql := "SELECT toString(" + expr + ") AS k, " + cnt + " AS c, toUInt64(0), toUInt64(0), toUInt64(0)" +
+		" FROM " + table + " WHERE " + where + " AND " + empty +
+		" GROUP BY k ORDER BY c DESC, k ASC LIMIT ?"
+	return r.topQuery(ctx, sql, args, d.ip, "tehdit sorgusu")
+}
+
+// topQuery (anahtar, logs, sessions, sent, rcvd) döndüren sorguyu çalıştırır;
+// ip ise anahtar API biçimine (düz IPv4) çevrilir.
+func (r *Reader) topQuery(ctx context.Context, sql string, args []any, ip bool, what string) ([]TopRow, error) {
+	rows, err := r.conn.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	defer rows.Close()
+	var out []TopRow
+	for rows.Next() {
+		var t TopRow
+		if err := rows.Scan(&t.Key, &t.Logs, &t.Sessions, &t.SentBytes, &t.RcvdBytes); err != nil {
+			return nil, fmt.Errorf("%s tarama: %w", what, err)
+		}
+		if ip {
+			if a, err := netip.ParseAddr(t.Key); err == nil {
+				t.Key = ipString(a)
+			}
+		}
+		out = append(out, t)
 	}
 	return out, rows.Err()
 }
