@@ -218,3 +218,37 @@ func TestHashPassword(t *testing.T) {
 		t.Errorf("cost %d", c)
 	}
 }
+
+func TestRateLimit_Concurrent(t *testing.T) {
+	a, _ := newTest(t, false)
+	const n = 20
+	errs := make(chan error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := a.Login("admin", "yanlis", "1.1.1.1")
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	invalid, limited := 0, 0
+	for err := range errs {
+		switch {
+		case errors.Is(err, ErrInvalid):
+			invalid++
+		case errors.Is(err, ErrRateLimited):
+			limited++
+		default:
+			t.Fatalf("beklenmeyen hata: %v", err)
+		}
+	}
+	if invalid > maxFails || invalid+limited != n {
+		t.Errorf("invalid=%d limited=%d, en fazla %d invalid bekleniyordu", invalid, limited, maxFails)
+	}
+	if _, err := a.Login("admin", "dogru", "2.2.2.2"); err != nil {
+		t.Errorf("farkli IP etkilenmemeli: %v", err)
+	}
+}

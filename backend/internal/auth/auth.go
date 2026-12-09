@@ -93,11 +93,13 @@ func (a *Auth) prune(now time.Time) {
 func (a *Auth) Login(user, pass, clientIP string) (string, error) {
 	a.mu.Lock()
 	a.prune(a.now())
-	limited := len(a.fails[clientIP]) >= maxFails
-	a.mu.Unlock()
-	if limited {
+	if len(a.fails[clientIP]) >= maxFails {
+		a.mu.Unlock()
 		return "", ErrRateLimited
 	}
+	// Denemeyi bcrypt'ten önce kilit altında rezerve et; paralel istekler sınırı aşamasın.
+	a.fails[clientIP] = append(a.fails[clientIP], a.now())
+	a.mu.Unlock()
 
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(a.cfg.User)) == 1
 	hash := []byte(a.cfg.PasswordHash)
@@ -108,9 +110,7 @@ func (a *Auth) Login(user, pass, clientIP string) (string, error) {
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := a.now()
 	if !userOK || !passOK {
-		a.fails[clientIP] = append(a.fails[clientIP], now)
 		return "", ErrInvalid
 	}
 	b := make([]byte, 32)
@@ -119,7 +119,7 @@ func (a *Auth) Login(user, pass, clientIP string) (string, error) {
 	}
 	delete(a.fails, clientIP)
 	token := hex.EncodeToString(b)
-	a.sessions[token] = now.Add(a.cfg.SessionTTL)
+	a.sessions[token] = a.now().Add(a.cfg.SessionTTL)
 	return token, nil
 }
 
