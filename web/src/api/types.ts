@@ -76,8 +76,29 @@ export type SystemInfo = {
   collector_alive: boolean;
   last_1h: Counters;
   last_24h: Counters;
+  disk_cap: number;
+  filtered_1h: number;
+  filtered_24h: number;
 };
 
 export type LogRow = Record<string, unknown>;
 
 export type LogPage = { rows: LogRow[]; next: string };
+
+export type SettingKind = "int" | "bool" | "enum" | "rules";
+export type SettingDef = {
+  key: string;
+  module: string;
+  label: string;
+  help: string;
+  kind: SettingKind;
+  default: unknown;
+  advanced: boolean;
+  enum: { value: string; label: string }[];
+  min: number | null;
+  max: number | null;
+  unit: string;
+};
+export type SettingsSchema = { defs: SettingDef[]; presets: Record<string, Record<string, unknown>> };
+export type SettingsState = { values: Record<string, unknown>; applied: Record<string, string> };
+export type Rule = { type: string; subtype: string; action: string };

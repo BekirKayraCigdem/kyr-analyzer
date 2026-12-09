@@ -58,7 +58,11 @@ export function LogDetail({ id, onClose, onAddFilter }: Props) {
               ))}
             </tbody>
           </table>
-          {typeof row.raw === "string" && <pre className="detail-raw">{row.raw}</pre>}
+          {typeof row.raw === "string" && row.raw !== "" ? (
+            <pre className="detail-raw">{row.raw}</pre>
+          ) : (
+            <p className="muted">Ham mesaj saklanmıyor</p>
+          )}
         </>
       )}
     </DetailDrawer>

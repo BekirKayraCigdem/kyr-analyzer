@@ -40,3 +40,11 @@ export async function apiPost(path: string, body?: unknown): Promise<void> {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
+
+export async function apiPut(path: string, body: unknown): Promise<void> {
+  await request(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}

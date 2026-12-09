@@ -237,3 +237,16 @@ describe("Log Gezgini", () => {
     expect(await within(dlg).findByText("log bulunamadı")).toBeInTheDocument();
   });
 });
+
+describe("LogDetail ham mesaj", () => {
+  it("raw boşsa Ham mesaj saklanmıyor yazar", async () => {
+    const { LogDetail } = await import("./LogDetail");
+    vi.stubGlobal("fetch", vi.fn(async () => ok({ id: "a", ts, raw: "" })));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <LogDetail id="a" onClose={() => {}} onAddFilter={() => {}} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Ham mesaj saklanmıyor")).toBeInTheDocument();
+  });
+});
