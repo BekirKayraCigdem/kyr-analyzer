@@ -168,3 +168,58 @@ func TestJanitor_SettingsCapZeroSkips(t *testing.T) {
 		t.Fatalf("100 bayt < 1 GB, silinmemeli: %v", got)
 	}
 }
+
+func newRJ(db DB, capB uint64, days int64) *Janitor {
+	j := newJ(db, capB, 0)
+	j.RawDays = func(context.Context) (int64, error) { return days, nil }
+	return j
+}
+
+// Saklama geçişi: today−N'den eski partition'lar düşer, bugün asla düşmez.
+func TestJanitor_RetentionPass(t *testing.T) {
+	// fixedNow 2026-12-09; N=30 -> eşik 20261109 (hariç tutulmaz: < eşik düşer).
+	db := &fakeDB{parts: map[string]uint64{"20261020": 1, "20261108": 1, "20261109": 1, "20261129": 1, "20261209": 1}}
+	j := newRJ(db, 0, 30) // cap 0: sınır geçişi atlanır, saklama yine çalışır
+	got, err := j.RunOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []string{"20261020", "20261108"}) {
+		t.Fatalf("drops=%v", got)
+	}
+	if j.Drops() != 2 {
+		t.Fatalf("janitor_drops=%d", j.Drops())
+	}
+}
+
+func TestJanitor_RetentionZeroNoDrop(t *testing.T) {
+	db := &fakeDB{parts: map[string]uint64{"20200101": 1, "20261209": 1}}
+	if got, err := newRJ(db, 0, 0).RunOnce(context.Background()); err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+// N=1: eşik dün (20261208); daha eskisi düşer, dün, bugün ve gelecek kalır.
+func TestJanitor_RetentionNeverToday(t *testing.T) {
+	db := &fakeDB{parts: map[string]uint64{"20261207": 1, "20261208": 1, "20261209": 1, "20261210": 1}}
+	got, err := newRJ(db, 0, 1).RunOnce(context.Background())
+	if err != nil || !slices.Equal(got, []string{"20261207"}) {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+// Saklama ve sınır geçişleri birlikte: önce yaş, sonra sınır.
+func TestJanitor_RetentionThenCap(t *testing.T) {
+	db := &fakeDB{parts: map[string]uint64{"20261001": 10, "20261207": 10, "20261208": 10, "20261209": 10}}
+	got, err := newRJ(db, 25, 30).RunOnce(context.Background())
+	if err != nil || !slices.Equal(got, []string{"20261001", "20261207"}) {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+func TestSettingsRawDays(t *testing.T) {
+	f := SettingsRawDays(fakeLoader{settings.Values{"retention.raw_days": int64(14)}})
+	if n, err := f(context.Background()); err != nil || n != 14 {
+		t.Fatalf("%d %v", n, err)
+	}
+}

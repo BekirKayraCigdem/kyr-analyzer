@@ -118,3 +118,34 @@ func TestCapFromSettings(t *testing.T) {
 		t.Fatalf("12 GB: %d %v", c, err)
 	}
 }
+
+func TestJanitor_RetentionRealPartitions(t *testing.T) {
+	conn := newTestDB(t)
+	ctx := context.Background()
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	var ids []string
+	for _, d := range []int{40, 10, 0} {
+		day := today.AddDate(0, 0, -d)
+		ids = append(ids, day.Format("20060102"))
+		q := fmt.Sprintf("INSERT INTO logs (ts, received_at, devid, type) SELECT toDateTime64('%s', 3, 'UTC'), now64(3), 'FG', 'traffic' FROM numbers(10)", day.Add(time.Hour).Format("2006-01-02 15:04:05"))
+		if err := conn.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := NewCHStore(conn)
+	noCap := func(context.Context) (uint64, error) { return 0, nil }
+	j := NewJanitor(db, noCap, nil, nil)
+	j.RawDays = func(context.Context) (int64, error) { return 0, nil }
+	if got, err := j.RunOnce(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("N=0: %v %v", got, err)
+	}
+	j.RawDays = func(context.Context) (int64, error) { return 30, nil }
+	got, err := j.RunOnce(ctx)
+	if err != nil || !slices.Equal(got, ids[:1]) {
+		t.Fatalf("N=30 drops=%v err=%v", got, err)
+	}
+	after, _ := db.Partitions(ctx)
+	if !slices.Equal(after, ids[1:]) {
+		t.Fatalf("kalan: %v", after)
+	}
+}

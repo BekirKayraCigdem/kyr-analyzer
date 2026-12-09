@@ -4,6 +4,7 @@ package retention
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -37,6 +38,12 @@ type Janitor struct {
 	now   func() time.Time
 	log   *slog.Logger
 	drops atomic.Uint64
+
+	// RawDays retention.raw_days değerini verir (nil = saklama geçişi yok).
+	// N > 0 iken today−N gününden eski logs partition'ları düşürülür; TTL
+	// (materialize_ttl_after_modify = 0) mevcut parçalara uygulanmadığı için
+	// var olan veriyi bu geçiş temizler.
+	RawDays func(ctx context.Context) (int64, error)
 }
 
 // NewJanitor bir janitor oluşturur. spool nil olabilir.
@@ -71,9 +78,67 @@ func (j *Janitor) Run(ctx context.Context) {
 	}
 }
 
-// RunOnce kullanım sınırın altına inene ya da bugünden eski partition
-// kalmayana dek en eski partition'ı düşürür; düşürülenleri döner.
+// RunOnce önce saklama geçişini (RawDays), sonra sınır geçişini çalıştırır ve
+// düşürülen partition'ları döner. Saklama geçişinin hatası sınır geçişini durdurmaz.
 func (j *Janitor) RunOnce(ctx context.Context) ([]string, error) {
+	var errs []error
+	dropped, err := j.retentionPass(ctx)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	more, err := j.capPass(ctx)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	return append(dropped, more...), errors.Join(errs...)
+}
+
+// retentionPass today−N gününden eski partition'ları düşürür. Eşik bugünden
+// küçük olduğu için bugünün ve sonraki günlerin partition'ları düşmez.
+func (j *Janitor) retentionPass(ctx context.Context) ([]string, error) {
+	if j.RawDays == nil {
+		return nil, nil
+	}
+	n, err := j.RawDays(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("saklama süresi okunamadı: %w", err)
+	}
+	if n <= 0 {
+		return nil, nil
+	}
+	now := j.now().UTC()
+	today := now.Format("20060102")
+	cutoff := now.AddDate(0, 0, -int(n)).Format("20060102")
+	parts, err := j.db.Partitions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var dropped []string
+	for _, id := range parts {
+		if id >= cutoff || id >= today {
+			break // artan sıralı
+		}
+		if err := j.drop(ctx, id); err != nil {
+			return dropped, err
+		}
+		dropped = append(dropped, id)
+		j.log.Warn("saklama süresi doldu, günlük partition silindi",
+			"reason", "saklama süresi", "partition", id, "raw_days", n, "janitor_drops", j.drops.Load())
+	}
+	return dropped, nil
+}
+
+func (j *Janitor) drop(ctx context.Context, id string) error {
+	if err := j.db.DropPartition(ctx, id); err != nil {
+		return fmt.Errorf("partition %s düşürülemedi (çok büyük partition için ClickHouse max_partition_size_to_drop sınırı olabilir): %w", id, err)
+	}
+	j.drops.Add(1)
+	return nil
+}
+
+// capPass kullanım sınırın altına inene ya da bugünden eski partition
+// kalmayana dek en eski partition'ı düşürür.
+func (j *Janitor) capPass(ctx context.Context) ([]string, error) {
 	limit, err := j.cap(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("disk sınırı okunamadı: %w", err)
@@ -106,13 +171,12 @@ func (j *Janitor) RunOnce(ctx context.Context) ([]string, error) {
 			// Düşürülen partition hâlâ listede: döngüye girmemek için dur.
 			return dropped, fmt.Errorf("partition %s düşürüldükten sonra hâlâ görünüyor", id)
 		}
-		if err := j.db.DropPartition(ctx, id); err != nil {
-			return dropped, fmt.Errorf("partition %s düşürülemedi (çok büyük partition için ClickHouse max_partition_size_to_drop sınırı olabilir): %w", id, err)
+		if err := j.drop(ctx, id); err != nil {
+			return dropped, err
 		}
 		dropped = append(dropped, id)
-		n := j.drops.Add(1)
 		j.log.Warn("disk sınırı aşıldı, en eski günlük partition silindi",
-			"partition", id, "used", total, "cap", limit, "janitor_drops", n)
+			"reason", "disk sınırı", "partition", id, "used", total, "cap", limit, "janitor_drops", j.drops.Load())
 	}
 }
 
@@ -170,5 +234,19 @@ func SettingsCap(l interface {
 			return 0, nil
 		}
 		return uint64(g) * 1_000_000_000, nil
+	}
+}
+
+// SettingsRawDays retention.raw_days ayarını okuyan işlevi döner.
+func SettingsRawDays(l interface {
+	Load(ctx context.Context) (settings.Values, error)
+}) func(ctx context.Context) (int64, error) {
+	return func(ctx context.Context) (int64, error) {
+		v, err := l.Load(ctx)
+		if err != nil {
+			return 0, err
+		}
+		n, _ := v["retention.raw_days"].(int64)
+		return n, nil
 	}
 }

@@ -112,6 +112,7 @@ func run(log *slog.Logger) error {
 	applier := settings.NewApplier(setStore, append(settings.DDLHooks(conn), ingestHooks(pipe)...),
 		diskUsage(chStore, settings.DiskFreeFunc(conn), spool.Size), log)
 	janitor := retention.NewJanitor(chStore, retention.SettingsCap(setStore), spool.Size, log)
+	janitor.RawDays = retention.SettingsRawDays(setStore)
 	go func() { defer func() { bgDone <- struct{}{} }(); applier.Run(bgCtx) }()
 	go func() { defer func() { bgDone <- struct{}{} }(); janitor.Run(bgCtx) }()
 
