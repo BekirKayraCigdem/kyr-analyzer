@@ -45,7 +45,7 @@ export function SettingsPage() {
         {sch && st && (
           <>
             {state.error && <p className="muted">Ayarlar yenilenemedi: {state.error.message}</p>}
-            <SettingsForm schema={sch} state={st} />
+            <SettingsForm schema={sch} state={st} used={s?.tables.reduce((a, t) => a + t.on_disk, 0)} />
           </>
         )}
       </Box>

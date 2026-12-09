@@ -17,22 +17,50 @@ function appliedMatches(applied: string | undefined, value: unknown): boolean {
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-export function SettingsForm({ schema, state }: { schema: SettingsSchema; state: SettingsState }) {
+// consequences kaydedilecek değişikliklerin veri silen sonuçlarını Türkçe listeler.
+// used: kyr'in diskteki baytı (bilinmiyorsa disk sınırı karşılaştırması yapılmaz).
+export function consequences(body: Record<string, unknown>, old: Record<string, unknown>, used?: number): string[] {
+  const out: string[] = [];
+  const num = (v: unknown) => (typeof v === "number" ? v : NaN);
+  const cap = num(body["retention.disk_cap_gb"]);
+  if (used !== undefined && cap * 1e9 < used) {
+    out.push("Disk sınırı mevcut kullanımın altında: en eski günler ~5 dk içinde silinir.");
+  }
+  const raw = num(body["retention.raw_days"]);
+  const oldRaw = num(old["retention.raw_days"]);
+  if (raw > 0 && (oldRaw === 0 || raw < oldRaw)) out.push(`${raw} günden eski ham loglar silinir.`);
+  const lowered = (k: string, what: string) => {
+    const v = num(body[k]);
+    if (v < num(old[k])) out.push(`${v} günden eski ${what} silinir.`);
+  };
+  lowered("retention.minute_days", "dakika özetleri");
+  lowered("retention.hour_days", "saat özetleri");
+  if (body["ingest.store_raw"] === false && old["ingest.store_raw"] !== false) out.push("Yeni loglarda ham mesaj saklanmaz.");
+  return out;
+}
+
+type Props = { schema: SettingsSchema; state: SettingsState; used?: number };
+
+export function SettingsForm({ schema, state, used }: Props) {
   const qc = useQueryClient();
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Onay bekleyen kayıt: veri silen değişikliklerde PUT kullanıcı onaylayana dek gönderilmez.
+  const [pending, setPending] = useState<{ body: Record<string, unknown>; msgs: string[] } | null>(null);
 
   const cur = (k: string) => (k in edits ? edits[k] : state.values[k]);
   const changed = () => Object.keys(edits).filter((k) => !same(edits[k], state.values[k]));
   const set = (k: string, v: unknown) => {
     setSaved(false);
+    setPending(null);
     setEdits((e) => ({ ...e, [k]: v }));
   };
 
   const pickProfile = (p: string) => {
     setSaved(false);
+    setPending(null);
     const preset = schema.presets[p] ?? {};
     setEdits((e) => ({ ...e, profile: p, ...preset }));
   };
@@ -48,6 +76,13 @@ export function SettingsForm({ schema, state }: { schema: SettingsSchema; state:
       body[k] = edits[k];
     }
     if (keys.length === 0) return;
+    const msgs = consequences(body, state.values, used);
+    if (msgs.length > 0) return setPending({ body, msgs });
+    await put(body);
+  };
+
+  const put = async (body: Record<string, unknown>) => {
+    setPending(null);
     setBusy(true);
     try {
       await apiPut("/api/settings", body);
@@ -85,6 +120,22 @@ export function SettingsForm({ schema, state }: { schema: SettingsSchema; state:
         </p>
       )}
       {saved && <p className="muted">Kaydedildi, uygulanıyor…</p>}
+      {pending && (
+        <div className="confirm-box" data-testid="confirm-box" role="alertdialog" aria-label="Veri silen değişiklik">
+          <p className="field-warn">Bu değişiklik veri siler:</p>
+          <ul>
+            {pending.msgs.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+          <button type="button" disabled={busy} onClick={() => void put(pending.body)}>
+            Onayla ve kaydet
+          </button>{" "}
+          <button type="button" onClick={() => setPending(null)}>
+            Vazgeç
+          </button>
+        </div>
+      )}
       {profileDef && (
         <div className="field" data-key="profile">
           <span className="field-label">{profileDef.label}</span>

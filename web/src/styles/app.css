@@ -112,6 +112,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 .settings .field > label, .settings .field > .field-label { flex: 0 0 220px; }
 .settings .field-help, .settings .field-warn { flex-basis: 100%; margin: 0; font-size: 0.8125rem; }
 .settings .field-warn { color: var(--danger); }
+.settings .confirm-box { border: 1px solid var(--danger); border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem; }
+.settings .confirm-box ul { margin: 0.25rem 0 0.75rem; padding-left: 1.25rem; }
 .settings .profile-buttons { display: flex; gap: 8px; }
 .settings .profile-buttons [aria-pressed="true"] { border-color: var(--accent, currentColor); font-weight: 600; }
 .settings .rule-row { display: flex; gap: 8px; margin-bottom: 8px; }

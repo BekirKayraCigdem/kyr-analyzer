@@ -9,14 +9,16 @@ const defs = [
   { key: "profile", module: "profile", label: "Profil", help: "", kind: "enum", default: "balanced", advanced: false, enum: [{ value: "long", label: "Uzun saklama" }, { value: "balanced", label: "Dengeli" }, { value: "detailed", label: "Ayrıntılı" }], min: null, max: null, unit: "" },
   { key: "compression.level", module: "compression", label: "Sıkıştırma seviyesi", help: "Yeni gelen verilere uygulanır; eski veriler birleştirmelerle zamanla geçer.", kind: "enum", default: "3", advanced: true, enum: [{ value: "1", label: "Hızlı" }, { value: "3", label: "Dengeli" }, { value: "9", label: "Maksimum" }], min: null, max: null, unit: "" },
   { key: "ingest.store_raw", module: "ingest", label: "Ham mesajı sakla", help: "Kapatılırsa yeni loglarda ham mesaj saklanmaz.", kind: "bool", default: true, advanced: true, enum: [], min: null, max: null, unit: "" },
+  { key: "retention.minute_days", module: "retention", label: "Dakika özeti saklama süresi", help: "", kind: "int", default: 90, advanced: true, enum: [], min: 1, max: 365, unit: "gün" },
+  { key: "retention.hour_days", module: "retention", label: "Saat özeti saklama süresi", help: "", kind: "int", default: 730, advanced: true, enum: [], min: 30, max: 3650, unit: "gün" },
   { key: "filters.rules", module: "filters", label: "Filtre kuralları", help: "", kind: "rules", default: [], advanced: true, enum: [], min: null, max: null, unit: "" },
 ];
 const presets = {
   long: { "compression.level": "9", "ingest.store_raw": false },
   balanced: { "compression.level": "3", "ingest.store_raw": true },
 };
-const values = { "retention.raw_days": 0, "retention.disk_cap_gb": 0, profile: "balanced", "compression.level": "3", "ingest.store_raw": true, "filters.rules": [] };
-const applied: Record<string, string> = { "retention.raw_days": "0", "compression.level": '"3"', "ingest.store_raw": "true", "filters.rules": "[]" };
+const values = { "retention.raw_days": 0, "retention.disk_cap_gb": 0, profile: "balanced", "compression.level": "3", "ingest.store_raw": true, "retention.minute_days": 90, "retention.hour_days": 730, "filters.rules": [] };
+const applied: Record<string, string> = { "retention.raw_days": "0", "compression.level": '"3"', "ingest.store_raw": "true", "retention.minute_days": "90", "retention.hour_days": "730", "filters.rules": "[]" };
 const ctr = { received: 10, parsed: 9, parse_errors: 1, truncated: 0, written: 9, spooled: 2, spool_replayed: 0, dropped: 0, udp_kernel_drops: 0 };
 const system = (o: object = {}) => ({
   disk_total: 1e12, disk_free: 5e11, disk_cap: 3e11, tables: [{ name: "logs", rows: 1, compressed: 1000, uncompressed: 5000, on_disk: 1000 }],
@@ -49,6 +51,80 @@ function setup(o: { sys?: object; applied?: Record<string, string>; put?: () => 
 }
 afterEach(() => vi.unstubAllGlobals());
 
+const big = { tables: [{ name: "logs", rows: 1, compressed: 1, uncompressed: 5, on_disk: 50e9 }] };
+
+async function change(label: RegExp, v: string | boolean) {
+  const el = await screen.findByLabelText(label);
+  if (typeof v === "boolean") fireEvent.click(el);
+  else fireEvent.change(el, { target: { value: v } });
+}
+
+describe("Veri silen ayarlar onay ister", () => {
+  const cases: { name: string; label: RegExp; v: string | boolean; msg: string; body: object; vals?: object }[] = [
+    { name: "disk sınırı kullanımın altında", label: /Disk üst sınırı/, v: "5", body: { "retention.disk_cap_gb": 5 },
+      msg: "Disk sınırı mevcut kullanımın altında: en eski günler ~5 dk içinde silinir." },
+    { name: "raw_days 0'dan N'e", label: /Ham log saklama süresi/, v: "30", body: { "retention.raw_days": 30 }, msg: "30 günden eski ham loglar silinir." },
+    { name: "raw_days küçültülür", label: /Ham log saklama süresi/, v: "30", body: { "retention.raw_days": 30 }, vals: { "retention.raw_days": 60 },
+      msg: "30 günden eski ham loglar silinir." },
+    { name: "minute_days küçültülür", label: /Dakika özeti/, v: "30", body: { "retention.minute_days": 30 }, msg: "30 günden eski dakika özetleri silinir." },
+    { name: "hour_days küçültülür", label: /Saat özeti/, v: "365", body: { "retention.hour_days": 365 }, msg: "365 günden eski saat özetleri silinir." },
+    { name: "ham mesaj kapatılır", label: /Ham mesajı sakla/, v: false, body: { "ingest.store_raw": false }, msg: "Yeni loglarda ham mesaj saklanmaz." },
+  ];
+  for (const c of cases) {
+    it(c.name, async () => {
+      const { puts } = setup({ sys: big, vals: c.vals });
+      await screen.findByText(/Disk sınırı:/);
+      await change(c.label, c.v);
+      fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+      const box = await screen.findByTestId("confirm-box");
+      expect(within(box).getByText(c.msg)).toBeInTheDocument();
+      expect(puts()).toHaveLength(0);
+      fireEvent.click(within(box).getByRole("button", { name: "Onayla ve kaydet" }));
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(JSON.parse(puts()[0].init!.body as string)).toEqual(c.body);
+      expect(screen.queryByTestId("confirm-box")).toBeNull();
+    });
+  }
+
+  it("Vazgeç hiçbir şey göndermez", async () => {
+    const { puts } = setup({ sys: big });
+    await screen.findByText(/Disk sınırı:/);
+    await change(/Ham log saklama süresi/, "30");
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Vazgeç" }));
+    expect(screen.queryByTestId("confirm-box")).toBeNull();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("birden çok sonuç birlikte listelenir", async () => {
+    setup({ sys: big });
+    await screen.findByText(/Disk sınırı:/);
+    await change(/Ham log saklama süresi/, "7");
+    await change(/Ham mesajı sakla/, false);
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    const box = await screen.findByTestId("confirm-box");
+    expect(within(box).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("zararsız değişiklikler doğrudan kaydedilir", async () => {
+    const { puts } = setup({ sys: big, vals: { "retention.raw_days": 30 } });
+    await screen.findByText(/Disk sınırı:/);
+    await change(/Disk üst sınırı/, "100"); // kullanımın üstünde
+    await change(/Ham log saklama süresi/, "60"); // büyütme
+    await change(/Dakika özeti/, "120");
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(screen.queryByTestId("confirm-box")).toBeNull();
+  });
+
+  it("raw_days 0 (sınırsız) yapmak onay istemez", async () => {
+    const { puts } = setup({ sys: big, vals: { "retention.raw_days": 30 } });
+    await change(/Ham log saklama süresi/, "0");
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+  });
+});
+
 describe("Ayarlar", () => {
   it("şemadan int, bool ve enum alanlarını çizer; gelişmiş bölüm katlıdır", async () => {
     setup();
@@ -78,16 +154,18 @@ describe("Ayarlar", () => {
     const { puts } = setup();
     fireEvent.change(await screen.findByLabelText(/Ham log saklama süresi/), { target: { value: "30" } });
     fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    fireEvent.click(screen.getByRole("button", { name: "Onayla ve kaydet" }));
     expect(await screen.findByText("Kaydedildi, uygulanıyor…")).toBeInTheDocument();
     expect(puts()).toHaveLength(1);
     expect(JSON.parse(puts()[0].init!.body as string)).toEqual({ "retention.raw_days": 30 });
     expect((puts()[0].init!.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
   });
 
-  it("sıkıştırma seviyesi metin olarak gönderilir", async () => {
+  it("sıkıştırma seviyesi metin olarak gönderilir (zararsız değişiklik onaysız kaydedilir)", async () => {
     const { puts } = setup();
     fireEvent.change(await screen.findByLabelText(/Sıkıştırma seviyesi/), { target: { value: "9" } });
     fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    expect(screen.queryByRole("button", { name: "Onayla ve kaydet" })).toBeNull();
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(JSON.parse(puts()[0].init!.body as string)).toEqual({ "compression.level": "9" });
   });
@@ -96,6 +174,7 @@ describe("Ayarlar", () => {
     setup({ put: () => new Response(JSON.stringify({ error: "retention.raw_days: 0 ile 3650 arasında olmalı" }), { status: 400 }) });
     fireEvent.change(await screen.findByLabelText(/Ham log saklama süresi/), { target: { value: "99999" } });
     fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    fireEvent.click(screen.getByRole("button", { name: "Onayla ve kaydet" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("retention.raw_days: 0 ile 3650 arasında olmalı");
   });
 
