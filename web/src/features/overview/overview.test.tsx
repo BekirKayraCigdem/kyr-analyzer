@@ -115,8 +115,8 @@ describe("buildSeries", () => {
   const P = (t: number, key = "accept", logs = 1) => ({ t, key, logs, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 });
   it("meta verilince boş kovaları 0 ile doldurur (boşluk dahil)", () => {
     const { times, series } = buildSeries([P(60_000, "accept", 2), P(240_000, "accept", 5)], { from: 30_000, to: 300_000, step: 60_000 });
-    expect(times).toEqual([0, 60_000, 120_000, 180_000, 240_000, 300_000]);
-    expect(series[0].data).toEqual([0, 2, 0, 0, 5, 0]);
+    expect(times).toEqual([0, 60_000, 120_000, 180_000, 240_000]);
+    expect(series[0].data).toEqual([0, 2, 0, 0, 5]);
   });
   it("kova sayısı 2000'i aşarsa doldurmadan döner", () => {
     const { times } = buildSeries([P(0), P(1e9)], { from: 0, to: 1e9, step: 1000 });

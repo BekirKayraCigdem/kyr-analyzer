@@ -41,10 +41,16 @@ export function formatRate(eps: number): string {
 
 const DAY = 86_400_000;
 
-export function formatTime(ms: number, step?: number): string {
+// span: grafiğin kapsadığı toplam süre (ms); 1 günden uzunsa saatler tarihle birlikte gösterilir.
+export function formatTime(ms: number, step?: number, span?: number): string {
   const d = new Date(ms);
   if (step !== undefined && step >= DAY) {
     return d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" });
   }
-  return d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const hm = d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  if (span !== undefined && span > DAY) {
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    return `${p2(d.getDate())}.${p2(d.getMonth() + 1)} ${hm}`;
+  }
+  return hm;
 }

@@ -48,6 +48,12 @@ describe("formatTime", () => {
     expect(formatTime(t)).toBe("14:05");
     expect(formatTime(t, 3_600_000)).toBe("14:05");
   });
+  it("aralık 1 günden uzunsa saatlik adımda da tarih içerir", () => {
+    const week = 7 * 86_400_000;
+    expect(formatTime(t, 3_600_000, week)).toBe("09.12 14:05");
+    expect(formatTime(t, 21_600_000, 30 * 86_400_000)).toBe("09.12 14:05");
+    expect(formatTime(t, 60_000, 86_400_000)).toBe("14:05");
+  });
   it("gün adımında tarih", () => {
     expect(formatTime(t, 86_400_000)).toBe("09.12.2026");
   });

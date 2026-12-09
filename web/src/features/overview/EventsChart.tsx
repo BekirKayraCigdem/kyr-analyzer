@@ -15,7 +15,7 @@ export function buildSeries(points: SeriesPoint[], meta?: { from: number; to: nu
   if (meta && meta.step > 0 && meta.to >= meta.from) {
     const start = Math.floor(meta.from / meta.step) * meta.step;
     if ((meta.to - start) / meta.step + 1 <= MAX_BUCKETS) {
-      for (let t = start; t <= meta.to; t += meta.step) set.add(t);
+      for (let t = start; t < meta.to; t += meta.step) set.add(t);
     }
   }
   const times = [...set].sort((a, b) => a - b);
@@ -43,6 +43,7 @@ export function EventsChart() {
   const points = q.data?.data ?? NO_POINTS;
   const meta = q.data?.meta;
   const step = meta?.step;
+  const span = meta ? meta.to - meta.from : undefined;
   const option = useMemo(() => {
     const { times, series } = buildSeries(points, meta);
     return (c: ChartColors) => ({
@@ -52,7 +53,7 @@ export function EventsChart() {
       tooltip: { trigger: "axis" },
       xAxis: {
         type: "category",
-        data: times.map((t) => formatTime(t, step)),
+        data: times.map((t) => formatTime(t, step, span)),
         axisLabel: { color: c.muted },
         axisLine: { lineStyle: { color: c.border } },
       },
@@ -65,7 +66,7 @@ export function EventsChart() {
         itemStyle: { color: colorFor(s.name, c) },
       })),
     });
-  }, [points, meta, step]);
+  }, [points, meta, step, span]);
 
   return (
     <Box title="Olaylar" testId="events-chart" isLoading={q.isLoading} error={q.error} empty={points.length === 0}>

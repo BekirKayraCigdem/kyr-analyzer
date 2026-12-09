@@ -15,6 +15,8 @@ export const RANGE_MS: Record<Range, number> = {
   "30d": 30 * 24 * HOUR,
 };
 
+const MAX_SPAN = 731 * 24 * HOUR; // backend sınırı
+
 const isRange = (v: string | null): v is Range => v !== null && Object.hasOwn(RANGE_MS, v);
 
 function relative(range: Range, now: number, devids: string[]): GlobalFilter {
@@ -31,7 +33,7 @@ export function parseFilter(search: URLSearchParams, now: number): GlobalFilter 
   if (r === null && fs !== null && ts !== null && /^\d+$/.test(fs) && /^\d+$/.test(ts)) {
     const from = Number(fs);
     const to = Number(ts);
-    if (Number.isSafeInteger(from) && Number.isSafeInteger(to) && from < to) {
+    if (Number.isSafeInteger(from) && Number.isSafeInteger(to) && from < to && to - from <= MAX_SPAN) {
       return { from, to, devids };
     }
   }

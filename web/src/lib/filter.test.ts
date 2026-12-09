@@ -14,6 +14,10 @@ describe("parseFilter", () => {
     const f = parseFilter(q("from=1000&to=2000"), now);
     expect(f).toEqual({ from: 1000, to: 2000, devids: [] });
   });
+  it("731 günden uzun mutlak aralık 24h'e düşer", () => {
+    const f = parseFilter(q(`from=0&to=${now}`), now);
+    expect(f.range).toBe("24h");
+  });
   it.each(["range=abc", "from=5&to=3", "from=x&to=9", "from=5", "from=5&to=5", ""])(
     "bozuk %j -> 24h",
     (s) => {
