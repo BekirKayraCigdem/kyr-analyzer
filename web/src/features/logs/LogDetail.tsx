@@ -2,15 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "../../api/client";
 import type { LogRow } from "../../api/types";
 import { DetailDrawer } from "../../components/DetailDrawer";
-import { formatDateTime } from "../../lib/format";
+import { formatDateTime, formatValue } from "../../lib/format";
 import { FILTER_FIELDS, type FieldFilter } from "../../lib/logQuery";
 
 const filterable = new Set(FILTER_FIELDS.map((f) => f.name));
 
 function show(k: string, v: unknown): string {
-  if (v === null || v === undefined) return "";
   if ((k === "ts" || k === "received_at") && typeof v === "number") return formatDateTime(v);
-  return String(v);
+  return formatValue(v);
 }
 
 type Props = { id: string; onClose: () => void; onAddFilter: (f: FieldFilter) => void };
@@ -22,7 +21,16 @@ export function LogDetail({ id, onClose, onAddFilter }: Props) {
     retry: false,
   });
   const row = data?.data;
-  const entries = row ? Object.entries(row).filter(([k]) => k !== "raw").sort(([a], [b]) => a.localeCompare(b)) : [];
+  const entries: [string, unknown][] = [];
+  if (row) {
+    for (const [k, v] of Object.entries(row)) {
+      if (k === "raw") continue;
+      if (k === "extra" && v && typeof v === "object" && !Array.isArray(v)) {
+        for (const [ek, ev] of Object.entries(v)) entries.push([`extra.${ek}`, ev]);
+      } else entries.push([k, v]);
+    }
+    entries.sort(([a], [b]) => a.localeCompare(b));
+  }
   return (
     <DetailDrawer title="Log ayrıntısı" onClose={onClose}>
       {isLoading && <p className="muted">Yükleniyor…</p>}

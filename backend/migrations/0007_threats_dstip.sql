@@ -2,7 +2,7 @@
 -- değiştirilemediğinden tablo yeniden kurulur: MV bırakılır, yeni tablo ham
 -- logs'tan doldurulur, tablolar takas edilir, MV dstip ile yeniden yaratılır.
 -- Tüm ifadeler yeniden çalıştırılabilir. Not: MV bırakılıp yeniden
--- kurulana kadar gelen utm satırları özetten kaçabilir (saniyeler sürer).
+-- kurulana kadar gelen utm satırları özetten kaçabilir (backfill süresi boyunca).
 
 DROP VIEW IF EXISTS threats_1h_mv;
 

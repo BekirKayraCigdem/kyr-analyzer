@@ -195,6 +195,41 @@ describe("Log Gezgini", () => {
     expect(screen.getAllByText("ip-1-a")).toHaveLength(1);
   });
 
+  it("detayda extra nesnesi extra.<anahtar> satırlarına açılır, [object Object] yok", async () => {
+    setup((u) =>
+      u.startsWith("/api/logs/")
+        ? ok({ id: "1-a", ts, srcip: "10.1.1.1", extra: { foo: "bar", a: "1" }, meta: { x: 1 } })
+        : ok({ rows: mk(["1-a"]), next: "" }),
+    );
+    fireEvent.click(await screen.findByText("ip-1-a"));
+    const dlg = await screen.findByRole("dialog");
+    const a = await within(dlg).findByText("extra.a");
+    const foo = within(dlg).getByText("extra.foo");
+    expect(a.compareDocumentPosition(foo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(dlg).getByText("bar")).toBeInTheDocument();
+    expect(within(dlg).queryByRole("button", { name: /extra\./ })).toBeNull();
+    expect(within(dlg).getByText('{"x":1}')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("[object Object]");
+  });
+
+  it("sonraki sayfa hata verirse yüklü satırlar kalır, Tekrar dene yeniden dener", async () => {
+    let fail = true;
+    const { logCalls } = setup((u) =>
+      u.includes("cursor=2-b")
+        ? fail
+          ? bad(429, "sunucu hatası")
+          : ok({ rows: mk(["3-c"]), next: "" })
+        : ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }),
+    );
+    expect(await screen.findByText("sunucu hatası")).toBeInTheDocument();
+    expect(screen.getByText("ip-1-a")).toBeInTheDocument();
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
+    expect(await screen.findByText("ip-3-c")).toBeInTheDocument();
+    expect(screen.queryByText("sunucu hatası")).toBeNull();
+    expect(logCalls().length).toBeGreaterThanOrEqual(3);
+  });
+
   it("detay 404 ise log bulunamadı gösterilir", async () => {
     setup((u) => (u.startsWith("/api/logs/") ? bad(404, "log bulunamadı") : ok({ rows: mk(["1-a"]), next: "" })));
     fireEvent.click(await screen.findByText("ip-1-a"));

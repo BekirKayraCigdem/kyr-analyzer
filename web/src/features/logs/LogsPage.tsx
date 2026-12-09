@@ -63,6 +63,7 @@ export function LogsPage() {
   }, [hasNextPage, isFetching, fetchNextPage]);
 
   const error = query.error?.message ?? null;
+  const hasRows = rows.length > 0;
   const columns = state.cols.length > 0 ? state.cols : DEFAULT_COLUMNS;
 
   return (
@@ -71,7 +72,7 @@ export function LogsPage() {
       <FilterBar
         filters={state.filters}
         q={state.q}
-        error={error}
+        error={hasRows ? null : error}
         onAdd={addFilter}
         onRemove={(i) => update((s) => ({ ...s, filters: s.filters.filter((_, j) => j !== i) }))}
         onSearch={(q) => update((s) => ({ ...s, q }))}
@@ -84,20 +85,26 @@ export function LogsPage() {
       </div>
       {query.isLoading ? (
         <p className="muted">Yükleniyor…</p>
-      ) : !error && rows.length === 0 ? (
-        <p className="muted">Bu aralıkta eşleşen log yok</p>
+      ) : !hasRows ? (
+        !error && <p className="muted">Bu aralıkta eşleşen log yok</p>
       ) : (
-        !error && (
-          <VirtualTable
-            columns={columns}
-            rows={rows}
-            rowKey={rowKey}
-            onRowClick={(r) => setSelected(rowKey(r))}
-            onEndReached={onEnd}
-            loading={isFetching}
-            resetKey={key}
-          />
-        )
+        <VirtualTable
+          columns={columns}
+          rows={rows}
+          rowKey={rowKey}
+          onRowClick={(r) => setSelected(rowKey(r))}
+          onEndReached={onEnd}
+          loading={isFetching}
+          resetKey={key}
+        />
+      )}
+      {hasRows && error && (
+        <p className="box-error" role="alert">
+          {error}{" "}
+          <button type="button" onClick={() => void fetchNextPage()}>
+            Tekrar dene
+          </button>
+        </p>
       )}
       {selected && (
         <LogDetail

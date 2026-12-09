@@ -22,6 +22,13 @@ describe("VirtualTable", () => {
     expect(n).toBeGreaterThan(0);
     expect(container.querySelectorAll("tr").length).toBeLessThan(100);
   });
+  it("nesne hücresi JSON olarak görünür", () => {
+    render(
+      <VirtualTable columns={["extra"]} rows={[{ id: "1", extra: { a: "1" } }]} rowKey={(r) => String(r.id)} onRowClick={() => {}} onEndReached={() => {}} />,
+    );
+    expect(screen.getByText('{"a":"1"}')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("[object Object]");
+  });
   it("HTML hücresi metin olarak görünür", () => {
     const evil = '<img src=x onerror="alert(1)">';
     const { container } = render(

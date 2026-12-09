@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { LogRow } from "../api/types";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, formatValue } from "../lib/format";
 
 export const ROW_HEIGHT = 32;
 const END_THRESHOLD = 20;
@@ -18,9 +18,8 @@ type Props = {
 };
 
 function cell(col: string, v: unknown): string {
-  if (v === null || v === undefined) return "";
   if ((col === "ts" || col === "received_at") && typeof v === "number") return formatDateTime(v);
-  return String(v);
+  return formatValue(v);
 }
 
 export function VirtualTable({ columns, rows, rowKey, onRowClick, onEndReached, loading, resetKey }: Props) {

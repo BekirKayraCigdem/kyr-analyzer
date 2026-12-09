@@ -72,3 +72,10 @@ export function formatAgo(ms: number, now: number): string {
   if (h < 24) return `${h} sa önce`;
   return `${Math.floor(h / 24)} gün önce`;
 }
+
+// Nesne/dizi değerleri "[object Object]" yerine JSON olarak gösterilir.
+export function formatValue(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
