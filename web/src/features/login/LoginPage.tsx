@@ -8,7 +8,8 @@ function safeNext(next: string | null): string {
   if (!next) return "/";
   try {
     const u = new URL(next, window.location.origin);
-    if (u.origin !== window.location.origin || u.pathname.startsWith("/login")) return "/";
+    if (u.origin !== window.location.origin || u.pathname.startsWith("//")) return "/";
+    if (u.pathname.toLowerCase().startsWith("/login")) return "/";
     return u.pathname + u.search + u.hash;
   } catch {
     return "/";

@@ -64,6 +64,8 @@ describe("LoginPage", () => {
     ["/\\evil.example"],
     ["/\t/evil.example"],
     ["https://evil.example"],
+    ["/.//evil.example"],
+    ["/LOGIN"],
   ])("dış adrese yönlendirmez: %j", async (payload) => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
     setup(`/login?next=${encodeURIComponent(payload)}`);
