@@ -5,6 +5,7 @@ import { onUnauthorized } from "../api/client";
 import { Layout } from "../components/Layout";
 import { Placeholder } from "../components/Placeholder";
 import { OverviewPage } from "../features/overview/OverviewPage";
+import { LogsPage } from "../features/logs/LogsPage";
 import { LoginPage } from "../features/login/LoginPage";
 import { AuthGate } from "./AuthGate";
 
@@ -37,7 +38,7 @@ export function AppRoutes() {
         <Route element={<AuthGate />}>
           <Route element={<Layout />}>
             <Route index element={<OverviewPage />} />
-            <Route path="logs" element={<Placeholder title="Loglar" />} />
+            <Route path="logs" element={<LogsPage />} />
             <Route path="threats" element={<Placeholder title="Tehditler" />} />
             <Route path="devices" element={<Placeholder title="Cihazlar" />} />
             <Route path="settings" element={<Placeholder title="Ayarlar" />} />

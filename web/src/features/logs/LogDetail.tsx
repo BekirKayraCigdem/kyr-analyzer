@@ -1,0 +1,58 @@
+import { useQuery } from "@tanstack/react-query";
+import { apiGet } from "../../api/client";
+import type { LogRow } from "../../api/types";
+import { DetailDrawer } from "../../components/DetailDrawer";
+import { formatDateTime } from "../../lib/format";
+import { FILTER_FIELDS, type FieldFilter } from "../../lib/logQuery";
+
+const filterable = new Set(FILTER_FIELDS.map((f) => f.name));
+
+function show(k: string, v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if ((k === "ts" || k === "received_at") && typeof v === "number") return formatDateTime(v);
+  return String(v);
+}
+
+type Props = { id: string; onClose: () => void; onAddFilter: (f: FieldFilter) => void };
+
+export function LogDetail({ id, onClose, onAddFilter }: Props) {
+  const { data, error, isLoading } = useQuery({
+    queryKey: ["log", id],
+    queryFn: () => apiGet<{ data: LogRow }>(`/api/logs/${encodeURIComponent(id)}`),
+    retry: false,
+  });
+  const row = data?.data;
+  const entries = row ? Object.entries(row).filter(([k]) => k !== "raw").sort(([a], [b]) => a.localeCompare(b)) : [];
+  return (
+    <DetailDrawer title="Log ayrıntısı" onClose={onClose}>
+      {isLoading && <p className="muted">Yükleniyor…</p>}
+      {error && <p className="box-error">{error.message}</p>}
+      {row && (
+        <>
+          <table className="detail-table">
+            <tbody>
+              {entries.map(([k, v]) => (
+                <tr key={k}>
+                  <th scope="row">{k}</th>
+                  <td>
+                    <span>{show(k, v)}</span>
+                    {filterable.has(k) && v !== null && v !== undefined && String(v) !== "" && (
+                      <button
+                        type="button"
+                        aria-label={`Filtre ekle (=) ${k}`}
+                        onClick={() => onAddFilter({ field: k, op: "eq", value: String(v) })}
+                      >
+                        Filtre ekle (=)
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {typeof row.raw === "string" && <pre className="detail-raw">{row.raw}</pre>}
+        </>
+      )}
+    </DetailDrawer>
+  );
+}

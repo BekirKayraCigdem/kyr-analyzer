@@ -83,3 +83,18 @@ button:disabled { opacity: 0.6; cursor: default; }
 .drawer header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .drawer h2 { margin: 0; font-size: 1rem; }
 .drawer-body { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.filterbar { display: flex; flex-direction: column; gap: 8px; }
+.filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filter-search { flex: 1; min-width: 160px; }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; gap: 6px; align-items: center; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
+.chip button { border: 0; background: none; color: inherit; cursor: pointer; }
+.logs { display: flex; flex-direction: column; gap: 12px; }
+.logs-tools { display: flex; gap: 12px; align-items: flex-start; }
+.colpicker-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.colpicker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px; }
+.detail-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+.detail-table th { text-align: left; vertical-align: top; padding: 4px 8px 4px 0; font-weight: 500; color: var(--text-muted); }
+.detail-table td { padding: 4px 0; display: flex; gap: 8px; justify-content: space-between; }
+.detail-raw { white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0 0; font-size: 0.75rem; }
