@@ -114,6 +114,33 @@ func TestSearchLogs_QAndFields(t *testing.T) {
 	if n := count(g); n != 1 {
 		t.Errorf("tırnak/%% Q: %d satır, want 1", n)
 	}
+	// Ters bölü: q ve alan değerinde kaçışlanmalı (regresyon koruması).
+	bs := model.Log{
+		Ts: f.From.Add(40 * time.Minute), ReceivedAt: f.From.Add(40 * time.Minute),
+		DevID: "FGTA", VD: "root", Type: "traffic", Subtype: "forward", Action: "accept",
+		SessionID: 99, Msg: `C:\temp\x`, User: `user:a\b`, Raw: "devid=FGTA backslash-row",
+	}
+	if err := NewWriter(conn).InsertLogs(ctx, []model.Log{bs}); err != nil {
+		t.Fatal(err)
+	}
+	g = f
+	g.Q = `C:\temp\x`
+	if n := count(g); n != 1 {
+		t.Errorf("ters bölü Q: %d satır, want 1", n)
+	}
+	g.Q = `C:\temp\y`
+	if n := count(g); n != 0 {
+		t.Errorf("ters bölü Q (eşleşmez): %d satır, want 0", n)
+	}
+	g = f
+	g.Fields = []query.FieldCond{{Field: "user", Values: []string{`user:a\b`}}}
+	if n := count(g); n != 1 {
+		t.Errorf("ters bölü alan değeri: %d satır, want 1", n)
+	}
+	g.Fields = []query.FieldCond{{Field: "user", Negate: true, Values: []string{`user:a\b`}}}
+	if n := count(g); n != 7 {
+		t.Errorf("ters bölü alan != : %d satır, want 7", n)
+	}
 	g = f
 	g.Fields = []query.FieldCond{{Field: "action", Negate: true, Values: []string{"accept"}}}
 	// deny x2 + unparsed (action boş, accept değil) = 3

@@ -167,6 +167,21 @@ func TestSummary_RawFieldAndQ(t *testing.T) {
 	if n := count(g); n != 0 {
 		t.Errorf("enjeksiyon Q: %d, beklenen 0", n)
 	}
+	// Ters bölü: Q ve alan değeri (regresyon koruması); eşleşme yok ama sorgu geçerli olmalı.
+	g = f
+	g.Q = `C:\temp\x`
+	if n := count(g); n != 0 {
+		t.Errorf("ters bölü Q: %d, beklenen 0", n)
+	}
+	g = fc("user", false, `user:a\b`)
+	if n := count(g); n != 0 {
+		t.Errorf("ters bölü alan: %d, beklenen 0", n)
+	}
+	g = fc("user", true, `user:a\b`)
+	if n := count(g); n != 8 {
+		t.Errorf("ters bölü alan !=: %d, beklenen 8", n)
+	}
+	g = f
 	g.Q = "POLICY DENIED"
 	if n := count(g); n != 1 {
 		t.Errorf("Q büyük/küçük harf: %d, beklenen 1", n)
