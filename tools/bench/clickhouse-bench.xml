@@ -1,0 +1,12 @@
+<!-- Bench ClickHouse'u (kyr-test projesi) için bellek tavanı: aynı makinedeki
+     canlı üretim ClickHouse'unu aç bırakmasın. -->
+<clickhouse>
+    <max_server_memory_usage>2684354560</max_server_memory_usage>
+    <logger>
+        <level>warning</level>
+    </logger>
+    <trace_log remove="1"/>
+    <query_thread_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+</clickhouse>

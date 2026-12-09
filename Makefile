@@ -2,7 +2,7 @@ SHELL := /bin/bash
 PATH := $(PATH):/usr/local/go/bin
 Q ?=
 
-.PHONY: admin-password up down logs ps test test-integration ch replay
+.PHONY: admin-password up down logs ps test test-integration ch replay bench-up bench-seed bench bench-clean bench-down
 
 up:
 	mkdir -p data/spool data/caddy
@@ -48,3 +48,58 @@ endif
 
 replay:
 	cd tools/replay && go run . -file ../../backend/testdata/fortigate/traffic_forward.log $(ARGS)
+
+# --- Hız doğrulaması (tools/bench) ---------------------------------------
+# Yalnızca test ClickHouse'u (kyr-test, 127.0.0.1:19000, bellek tavanı 2.5 GB)
+# ve ayrı kyr_bench veritabanı kullanılır; üretim verisine dokunulmaz.
+BENCH_COMPOSE := docker compose -f docker-compose.test.yml -f tools/bench/docker-compose.bench.yml
+BENCH_API_ADDR ?= 127.0.0.1:18080
+BENCH_N ?= 50
+BENCH_CHUNKS ?= 0 1 2 3 4 5 6 7 8 9
+BENCH_MIN_FREE_GB ?= 30
+BENCH_BIN := tools/bench/.bin
+
+bench-up:
+	set -a; . ./.env; set +a; $(BENCH_COMPOSE) up -d --wait
+
+# 10 x 10 M satır (her parça 3 günlük dilim, son 30 gün); boş disk 30 GB altına inerse durur.
+bench-seed: bench-up
+	@set -a; . ./.env; set +a; \
+	( cd tools/bench && go run . -migrate ) || exit 1; \
+	anchor=$$(date +%s%3N); start=$$(date +%s); \
+	for i in $(BENCH_CHUNKS); do \
+		free=$$(df --output=avail -BG / | tail -1 | tr -dc 0-9); \
+		[ "$$free" -ge $(BENCH_MIN_FREE_GB) ] || { echo "boş disk $${free}G < $(BENCH_MIN_FREE_GB)G, durduruldu" >&2; exit 1; }; \
+		t0=$$(date +%s); \
+		$(BENCH_COMPOSE) exec -T clickhouse clickhouse-client -u kyr -d kyr_bench \
+			--param_chunk=$$i --param_anchor=$$anchor < tools/bench/seed.sql || exit 1; \
+		echo "parça $$i: $$(( $$(date +%s) - t0 )) sn, boş disk $$(df --output=avail -h / | tail -1)"; \
+	done; \
+	echo "toplam: $$(( $$(date +%s) - start )) sn"; \
+	$(BENCH_COMPOSE) exec -T clickhouse clickhouse-client -u kyr -d kyr_bench -q " \
+		SELECT table, sum(rows) AS rows, formatReadableSize(sum(data_compressed_bytes)) AS disk, \
+			formatReadableSize(sum(data_uncompressed_bytes)) AS raw, \
+			round(sum(data_uncompressed_bytes) / sum(data_compressed_bytes), 1) AS ratio, count() AS parts \
+		FROM system.parts WHERE database = 'kyr_bench' AND active GROUP BY table ORDER BY table FORMAT PrettyCompact"
+
+# Geçici bir api süreci (host'ta, kyr_bench'e bağlı) başlatır, ölçer ve kapatır.
+# Parola KYR_BENCH_PASSWORD'dan okunur; hash'i anlık üretilir.
+bench:
+	@[ -n "$$KYR_BENCH_PASSWORD" ] || { echo "KYR_BENCH_PASSWORD gerekli" >&2; exit 1; }
+	@mkdir -p $(BENCH_BIN) && ( cd backend && go build -o ../$(BENCH_BIN)/api ./cmd/api )
+	@set -a; . ./.env; set +a; \
+	hash=$$(printf '%s\n' "$$KYR_BENCH_PASSWORD" | $(BENCH_BIN)/api hash-password) || exit 1; \
+	CLICKHOUSE_ADDR=127.0.0.1:19000 CLICKHOUSE_DB=kyr_bench KYR_API_ADDR=$(BENCH_API_ADDR) \
+		KYR_ADMIN_USER=admin KYR_ADMIN_PASSWORD_HASH="$$hash" KYR_COOKIE_SECURE=false \
+		$(BENCH_BIN)/api > $(BENCH_BIN)/api.log 2>&1 & pid=$$!; \
+	trap 'kill $$pid 2>/dev/null; wait $$pid 2>/dev/null' EXIT; \
+	for i in $$(seq 60); do curl -fs http://$(BENCH_API_ADDR)/api/health > /dev/null && break; sleep 1; done; \
+	curl -fs http://$(BENCH_API_ADDR)/api/health > /dev/null || { echo "bench api hazır değil" >&2; cat $(BENCH_BIN)/api.log >&2; exit 1; }; \
+	cd tools/bench && go run . -addr http://$(BENCH_API_ADDR) -user admin -n $(BENCH_N) $(ARGS)
+
+bench-clean:
+	set -a; . ./.env; set +a; \
+	$(BENCH_COMPOSE) exec -T clickhouse clickhouse-client -u kyr -q "DROP DATABASE IF EXISTS kyr_bench SYNC"
+
+bench-down:
+	set -a; . ./.env; set +a; $(BENCH_COMPOSE) down -v

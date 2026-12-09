@@ -1,0 +1,6 @@
+# docker-compose.test.yml üzerine bindirilir (proje kyr-test); yollar repo
+# köküne göredir. Kullanım: make bench-seed / make bench.
+services:
+  clickhouse:
+    volumes:
+      - ./tools/bench/clickhouse-bench.xml:/etc/clickhouse-server/config.d/bench.xml:ro
