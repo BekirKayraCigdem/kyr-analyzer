@@ -7,11 +7,14 @@ const nf2 = nf(2);
 // Intl bazı sürümlerde NBSP üretir; birimden önce düz boşluk kullanılır.
 const sp = (s: string) => s.replace(/[  ]/g, " ");
 
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
 export function formatBytes(n: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let v = Math.abs(n);
   let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
+  // Birim yuvarlanmış değere göre seçilir: 1023,99 KB -> "1.024,0 KB" olmamalı.
+  while (round1(v) >= 1024 && i < units.length - 1) {
     v /= 1024;
     i++;
   }
@@ -21,14 +24,15 @@ export function formatBytes(n: number): string {
 
 export function formatCount(n: number): string {
   const steps: [number, string][] = [
-    [1e9, "Mr"],
-    [1e6, "Mn"],
     [1e3, "bin"],
+    [1e6, "Mn"],
+    [1e9, "Mr"],
   ];
-  for (const [base, unit] of steps) {
-    if (Math.abs(n) >= base) return sp(`${nf1.format(n / base)} ${unit}`);
-  }
-  return sp(nf0.format(n));
+  const a = Math.abs(n);
+  if (Math.round(a) < 1000) return sp(nf0.format(n));
+  let i = 0;
+  while (i < steps.length - 1 && round1(a / steps[i][0]) >= 1000) i++;
+  return sp(`${nf1.format(n / steps[i][0])} ${steps[i][1]}`);
 }
 
 export function formatRate(eps: number): string {

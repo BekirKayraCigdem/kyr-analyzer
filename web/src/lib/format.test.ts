@@ -23,6 +23,18 @@ describe("formatCount", () => {
   });
 });
 
+describe("birim sınırında yuvarlama", () => {
+  it("formatCount bir üst birime geçer", () => {
+    expect(formatCount(999_999)).toBe("1,0 Mn");
+    expect(formatCount(999_999_999)).toBe("1,0 Mr");
+    expect(formatCount(999.6)).toBe("1,0 bin");
+  });
+  it("formatBytes bir üst birime geçer", () => {
+    expect(formatBytes(1_048_575)).toBe("1,0 MB");
+    expect(formatBytes(1_073_741_823)).toBe("1,0 GB");
+  });
+});
+
 describe("formatRate", () => {
   it("2 ondalık", () => {
     expect(formatRate(1.5)).toBe("1,50");
