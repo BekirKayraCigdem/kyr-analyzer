@@ -1,0 +1,79 @@
+export type Envelope<T> = {
+  meta: { from: number; to: number; source: string; step: number };
+  data: T;
+};
+
+export type Summary = {
+  logs: number;
+  sessions: number;
+  sent_bytes: number;
+  rcvd_bytes: number;
+  blocked: number;
+  threats: number;
+  eps: number;
+};
+
+export type SeriesPoint = {
+  t: number;
+  key: string;
+  logs: number;
+  sessions: number;
+  sent_bytes: number;
+  rcvd_bytes: number;
+};
+
+export type TopRow = {
+  key: string;
+  logs: number;
+  sessions: number;
+  sent_bytes: number;
+  rcvd_bytes: number;
+};
+
+export type ThreatRow = { key: string; logs: number };
+
+export type Device = {
+  devid: string;
+  devname: string;
+  source_ip: string;
+  transport: string;
+  first_seen: number;
+  last_seen: number;
+  logs_24h: number;
+  bytes_24h: number;
+  eps_1h: number;
+};
+
+export type TableInfo = {
+  name: string;
+  rows: number;
+  compressed: number;
+  uncompressed: number;
+  on_disk: number;
+};
+
+export type Counters = {
+  received: number;
+  parsed: number;
+  parse_errors: number;
+  truncated: number;
+  written: number;
+  spooled: number;
+  spool_replayed: number;
+  dropped: number;
+  udp_kernel_drops: number;
+};
+
+export type SystemInfo = {
+  disk_total: number;
+  disk_free: number;
+  tables: TableInfo[];
+  ratio: number;
+  oldest_log: number;
+  daily_growth: number;
+  days_left: number;
+  collector_last: number;
+  collector_alive: boolean;
+  last_1h: Counters;
+  last_24h: Counters;
+};

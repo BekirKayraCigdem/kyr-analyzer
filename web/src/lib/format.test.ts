@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { formatBytes, formatCount, formatRate, formatTime } from "./format";
+
+describe("formatBytes", () => {
+  it("biçimlendirir", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(1536)).toBe("1,5 KB");
+    expect(formatBytes(9_400_000)).toBe("9,0 MB");
+    expect(formatBytes(5e12)).toBe("4,5 TB");
+  });
+  it("birimden önce düz boşluk kullanır", () => {
+    expect(formatBytes(1536)).not.toMatch(/[  ]/);
+  });
+});
+
+describe("formatCount", () => {
+  it("kısaltır", () => {
+    expect(formatCount(999)).toBe("999");
+    expect(formatCount(1234)).toBe("1,2 bin");
+    expect(formatCount(16633)).toBe("16,6 bin");
+    expect(formatCount(3_400_000)).toBe("3,4 Mn");
+    expect(formatCount(2_100_000_000)).toBe("2,1 Mr");
+  });
+});
+
+describe("formatRate", () => {
+  it("2 ondalık", () => {
+    expect(formatRate(1.5)).toBe("1,50");
+    expect(formatRate(0)).toBe("0,00");
+  });
+});
+
+describe("formatTime", () => {
+  const t = new Date(2026, 11, 9, 14, 5).getTime();
+  it("saat:dakika", () => {
+    expect(formatTime(t)).toBe("14:05");
+    expect(formatTime(t, 3_600_000)).toBe("14:05");
+  });
+  it("gün adımında tarih", () => {
+    expect(formatTime(t, 86_400_000)).toBe("09.12.2026");
+  });
+});
