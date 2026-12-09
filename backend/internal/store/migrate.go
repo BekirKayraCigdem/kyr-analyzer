@@ -51,30 +51,14 @@ func Migrate(ctx context.Context, conn driver.Conn, fsys fs.FS) ([]string, error
 	) ENGINE = MergeTree ORDER BY version`); err != nil {
 		return nil, fmt.Errorf("schema_migrations: %w", err)
 	}
-	done := map[string]bool{}
-	rows, err := conn.Query(ctx, "SELECT version FROM schema_migrations")
-	if err != nil {
-		return nil, fmt.Errorf("sürümler okunamadı: %w", err)
-	}
-	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		done[v] = true
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, err
-	}
-	_ = rows.Close()
-
-	files, err := fs.Glob(fsys, "*.sql")
+	done, err := appliedVersions(ctx, conn)
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(files)
+	files, err := migrationFiles(fsys)
+	if err != nil {
+		return nil, err
+	}
 
 	applied := []string{}
 	for _, f := range files {
@@ -96,6 +80,66 @@ func Migrate(ctx context.Context, conn driver.Conn, fsys fs.FS) ([]string, error
 		applied = append(applied, f)
 	}
 	return applied, nil
+}
+
+// appliedVersions schema_migrations'taki sürümleri okur (tablo var olmalı).
+func appliedVersions(ctx context.Context, conn driver.Conn) (map[string]bool, error) {
+	done := map[string]bool{}
+	rows, err := conn.Query(ctx, "SELECT version FROM schema_migrations")
+	if err != nil {
+		return nil, fmt.Errorf("sürümler okunamadı: %w", err)
+	}
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		done[v] = true
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+	return done, nil
+}
+
+// migrationFiles fsys içindeki *.sql adlarını sıralı döndürür.
+func migrationFiles(fsys fs.FS) ([]string, error) {
+	files, err := fs.Glob(fsys, "*.sql")
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+// PendingMigrations fsys'teki *.sql adlarından schema_migrations'ta olmayanları
+// sıralı döndürür. Salt okunurdur: schema_migrations yoksa yaratmaz, hepsini
+// döndürür.
+func PendingMigrations(ctx context.Context, conn driver.Conn, fsys fs.FS) ([]string, error) {
+	files, err := migrationFiles(fsys)
+	if err != nil {
+		return nil, err
+	}
+	var n uint64
+	if err := conn.QueryRow(ctx, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'schema_migrations'").Scan(&n); err != nil {
+		return nil, fmt.Errorf("schema_migrations kontrolü: %w", err)
+	}
+	done := map[string]bool{}
+	if n > 0 {
+		if done, err = appliedVersions(ctx, conn); err != nil {
+			return nil, err
+		}
+	}
+	pending := []string{}
+	for _, f := range files {
+		if !done[f] {
+			pending = append(pending, f)
+		}
+	}
+	return pending, nil
 }
 
 // splitStatements içeriği ";\n" üzerinden böler; boş ve yalnızca "--" yorumu
