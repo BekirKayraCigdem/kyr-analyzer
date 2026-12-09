@@ -50,7 +50,18 @@ type Values map[string]any
 // Defs kayıt sırasıyla tanımları döner (kopya).
 func Defs() []Def {
 	out := make([]Def, len(defs))
-	copy(out, defs)
+	for i, d := range defs {
+		d.Enum = append([]EnumOpt(nil), d.Enum...)
+		if d.Min != nil {
+			m := *d.Min
+			d.Min = &m
+		}
+		if d.Max != nil {
+			m := *d.Max
+			d.Max = &m
+		}
+		out[i] = d
+	}
 	return out
 }
 

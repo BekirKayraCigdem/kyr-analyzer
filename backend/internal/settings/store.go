@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -23,7 +24,8 @@ type Store struct {
 func NewStore(conn driver.Conn) *Store { return &Store{conn: conn} }
 
 // next bu Store için kesin artan bir updated_at üretir (ReplacingMergeTree
-// aynı updated_at'te yazılanlar arasında belirsiz seçim yapar).
+// aynı updated_at'te yazılanlar arasında belirsiz seçim yapar). Yalnız Store
+// örneği başına garanti verir; API ve collector aynı ms'de yazarsa eşitlik mümkündür.
 func (s *Store) next() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -54,6 +56,7 @@ func (s *Store) Load(ctx context.Context) (Values, error) {
 		}
 		val, err := Normalize(k, json.RawMessage(v))
 		if err != nil {
+			slog.Warn("ayar değeri geçersiz, varsayılan kullanılıyor", "key", k, "error", err)
 			continue
 		}
 		stored[k] = val
@@ -92,7 +95,11 @@ func (s *Store) Put(ctx context.Context, changes map[string]any) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", k, err)
 		}
-		if _, err := Normalize(k, b); err != nil {
+		norm, err := Normalize(k, b)
+		if err != nil {
+			return fmt.Errorf("%s: %w", k, err)
+		}
+		if b, err = json.Marshal(norm); err != nil {
 			return fmt.Errorf("%s: %w", k, err)
 		}
 		rows[k] = string(b)

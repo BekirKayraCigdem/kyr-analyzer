@@ -163,3 +163,47 @@ func TestStore_NextTimeStrictlyIncreasing(t *testing.T) {
 		prev = n
 	}
 }
+
+// FINAL kanıtı: yeni updated_at'li satır ÖNCE, eski updated_at'li satır SONRA
+// eklenir. FINAL olmadan son eklenen (eski) satır kazanırdı.
+func TestStore_FinalPicksNewestUpdatedAt(t *testing.T) {
+	conn := newTestDB(t)
+	ctx := context.Background()
+	s := NewStore(conn)
+	_ = conn.Exec(ctx, "SYSTEM STOP MERGES settings")
+	ins := func(k, v, ts string) {
+		t.Helper()
+		if err := conn.Exec(ctx, "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, toDateTime64(?, 3, 'UTC'))", k, v, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Okuma sırası parça sırasına bağlı olabileceğinden iki yönü de dener:
+	// raw_days'te yeni önce, minute_days'te yeni sonra eklenir.
+	for _, k := range []string{"retention.raw_days", "_applied.retention.raw_days"} {
+		ins(k, "30", "2026-01-02 00:00:00")
+		ins(k, "10", "2026-01-01 00:00:00")
+	}
+	for _, k := range []string{"retention.minute_days", "_applied.retention.minute_days"} {
+		ins(k, "10", "2026-01-01 00:00:00")
+		ins(k, "30", "2026-01-02 00:00:00")
+	}
+
+	var n uint64
+	if err := conn.QueryRow(ctx, "SELECT count() FROM settings WHERE key = 'retention.raw_days'").Scan(&n); err != nil || n != 2 {
+		t.Fatalf("iki ayrı satır bekleniyordu (birleşme yok): %d %v", n, err)
+	}
+	v, err := s.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v["retention.raw_days"] != int64(30) || v["retention.minute_days"] != int64(30) {
+		t.Fatalf("Load en yeni updated_at'i seçmeli: %v %v", v["retention.raw_days"], v["retention.minute_days"])
+	}
+	ap, err := s.Applied(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ap["retention.raw_days"] != "30" || ap["retention.minute_days"] != "30" {
+		t.Fatalf("Applied en yeni updated_at'i seçmeli: %v", ap)
+	}
+}

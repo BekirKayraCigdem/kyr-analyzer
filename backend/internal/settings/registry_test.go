@@ -120,3 +120,41 @@ func TestMerge(t *testing.T) {
 		t.Fatal("defaults değişti")
 	}
 }
+
+func TestDefaultsPassNormalize(t *testing.T) {
+	for _, d := range Defs() {
+		b, err := json.Marshal(d.Default)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Normalize(d.Key, b); err != nil {
+			t.Errorf("%s varsayılanı Normalize'dan geçmiyor: %v", d.Key, err)
+		}
+	}
+	if v, err := Normalize("retention.disk_cap_gb", json.RawMessage(`0`)); err != nil || v != int64(0) {
+		t.Errorf("disk_cap_gb 0 (hesaplanmadı) kabul edilmeli: %v %v", v, err)
+	}
+	if _, err := Normalize("retention.disk_cap_gb", json.RawMessage(`-1`)); err == nil {
+		t.Error("disk_cap_gb -1 reddedilmeli")
+	}
+}
+
+func TestDefsDoNotShareMutableState(t *testing.T) {
+	ds := Defs()
+	for i := range ds {
+		if len(ds[i].Enum) > 0 {
+			ds[i].Enum[0].Value = "x"
+		}
+		if ds[i].Min != nil {
+			*ds[i].Min = 999
+		}
+	}
+	d, _ := Lookup("profile")
+	if d.Enum[0].Value == "x" {
+		t.Error("Enum paylaşılıyor")
+	}
+	d, _ = Lookup("retention.minute_days")
+	if *d.Min != 1 {
+		t.Error("Min paylaşılıyor")
+	}
+}

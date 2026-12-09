@@ -12,14 +12,15 @@ var ProfilePresets = map[string]map[string]any{
 
 // defs kayıt sırasıyla ayar tanımlarıdır.
 // retention.disk_cap_gb üst sınırı (diskin toplamı) çalışma zamanında bilinir;
-// bu yüzden Max nildir ve API tarafından ayrıca denetlenir.
+// bu yüzden Max nildir. 0 "henüz hesaplanmadı" demektir ve Normalize kabul eder;
+// kullanıcı PUT'ları için 1 <= değer <= disk toplamı kuralını API uygular.
 var defs = []Def{
 	{Key: "retention.raw_days", Module: "retention", Label: "Ham log saklama süresi",
 		Help: "Bu süreden eski loglar silinir. 0 sınırsız demektir.",
 		Kind: KindInt, Default: int64(0), Min: i64(0), Max: i64(3650), Unit: "gün"},
 	{Key: "retention.disk_cap_gb", Module: "retention", Label: "Disk üst sınırı",
-		Help: "Aşılırsa en eski günlük veri silinir. 0: henüz hesaplanmadı (collector ilk açılışta doldurur).",
-		Kind: KindInt, Default: int64(0), Min: i64(1), Unit: "GB"},
+		Help: "Aşılırsa en eski günlük veri silinir. 0: henüz hesaplanmadı (collector ilk açılışta doldurur). Kullanıcı yazması için 1 ile disk toplamı arası sınırı API denetler.",
+		Kind: KindInt, Default: int64(0), Min: i64(0), Unit: "GB"},
 	{Key: "profile", Module: "profile", Label: "Profil",
 		Help: "Yalnız bir etikettir; seçince ilgili alanlar önayarla doldurulur.",
 		Kind: KindEnum, Default: "balanced", Enum: []EnumOpt{
