@@ -4,6 +4,7 @@ import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { onUnauthorized } from "../api/client";
 import { Layout } from "../components/Layout";
 import { Placeholder } from "../components/Placeholder";
+import { OverviewPage } from "../features/overview/OverviewPage";
 import { LoginPage } from "../features/login/LoginPage";
 import { AuthGate } from "./AuthGate";
 
@@ -35,8 +36,7 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route element={<AuthGate />}>
           <Route element={<Layout />}>
-            {/* Görev 4 bu yer tutucuyu Genel bakış sayfasıyla değiştirir. */}
-            <Route index element={<Placeholder title="Genel bakış" note="Yakında." />} />
+            <Route index element={<OverviewPage />} />
             <Route path="logs" element={<Placeholder title="Loglar" />} />
             <Route path="threats" element={<Placeholder title="Tehditler" />} />
             <Route path="devices" element={<Placeholder title="Cihazlar" />} />
