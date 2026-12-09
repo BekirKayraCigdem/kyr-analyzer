@@ -8,6 +8,7 @@
   --accent: #4c8dff;
   --danger: #ef5b5b;
   --success: #3fb97c;
+  --warning: #e8a838;
   color-scheme: dark;
 }
 
@@ -20,6 +21,7 @@
   --accent: #1f6feb;
   --danger: #d03a3a;
   --success: #1f9d63;
+  --warning: #b9770e;
   color-scheme: light;
 }
 
@@ -29,5 +31,3 @@ body {
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-:root, :root[data-theme="dark"] { --warning: #e8a838; }
-:root[data-theme="light"] { --warning: #b9770e; }

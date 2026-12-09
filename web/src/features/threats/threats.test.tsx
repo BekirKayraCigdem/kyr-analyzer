@@ -57,4 +57,11 @@ describe("Tehditler", () => {
     expect(u.searchParams.getAll("f")).toEqual(["type:utm", "srcip:10.0.0.1"]);
     expect(u.searchParams.get("range")).toBe("1h");
   });
+
+  it("özel karakterli imza URL'de bozulmadan gidip gelir", () => {
+    const sig = "A&B #1 şüpheli=x:y";
+    const href = logsLink(new URLSearchParams("range=1h"), null, sig);
+    expect(href).not.toContain("#");
+    expect(new URL(href, "http://x").searchParams.get("q")).toBe(sig);
+  });
 });

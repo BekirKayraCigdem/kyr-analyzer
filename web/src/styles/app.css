@@ -105,4 +105,4 @@ button:disabled { opacity: 0.6; cursor: default; }
 .simple-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .simple-table tr.clickable { cursor: pointer; }
 .simple-table tr.clickable:hover { background: var(--bg); }
-.badge-silent { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; color: #fff; background: var(--danger); }
+.badge-silent { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; color: var(--danger); border: 1px solid var(--danger); }

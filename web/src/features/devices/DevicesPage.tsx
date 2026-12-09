@@ -9,6 +9,7 @@ import { Chart } from "../../components/Chart";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
 import { filterToSearch } from "../../lib/filter";
 import { formatTime } from "../../lib/format";
+import { useNow } from "../../lib/useNow";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { buildSeries } from "../overview/EventsChart";
 import { DeviceTable } from "./DeviceTable";
@@ -19,6 +20,7 @@ const NO_DEVICES: Device[] = [];
 export function DevicesPage() {
   const { filter } = useGlobalFilter();
   const navigate = useNavigate();
+  const now = useNow(30_000);
   // Cihaz listesi küresel filtreden bağımsızdır; aralık ne olursa olsun 60 sn'de bir yenilenir.
   const devs = useQuery({
     queryKey: ["devices"],
@@ -64,7 +66,7 @@ export function DevicesPage() {
     <section className="page overview">
       <h2>Cihazlar</h2>
       <Box title="Cihazlar" testId="devices" isLoading={devs.isLoading} error={devs.error} empty={rows.length === 0} emptyText="Cihaz yok">
-        <DeviceTable rows={rows} now={Date.now()} onSelect={select} />
+        <DeviceTable rows={rows} now={now} onSelect={select} />
       </Box>
       <Box title="Cihaz başına olaylar" testId="device-series" isLoading={ts.isLoading} error={ts.error} empty={points.length === 0}>
         <Chart option={option} />

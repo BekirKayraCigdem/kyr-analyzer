@@ -14,7 +14,18 @@ export function DeviceTable({ rows, now, onSelect }: { rows: Device[]; now: numb
       </thead>
       <tbody>
         {rows.map((d) => (
-          <tr key={d.devid} className="clickable" onClick={() => onSelect(d.devid)}>
+          <tr
+            key={d.devid}
+            className="clickable"
+            tabIndex={0}
+            onClick={() => onSelect(d.devid)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelect(d.devid);
+              }
+            }}
+          >
             <td><strong>{d.devname || d.devid}</strong></td>
             <td>{d.devid}</td>
             <td>{d.source_ip}</td>
