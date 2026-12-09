@@ -70,4 +70,13 @@ describe("TopBar", () => {
     fireEvent.click(screen.getByLabelText("Tüm cihazlar"));
     await waitFor(() => expect(screen.getByTestId("where").textContent).not.toContain("devid"));
   });
+
+  it("dışarı tıklayınca cihaz popover'ı kapanır", async () => {
+    mockApi(true);
+    setup("/");
+    fireEvent.click(screen.getByRole("button", { name: /Cihaz/ }));
+    expect(await screen.findByRole("group", { name: "Cihaz seçimi" })).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByTestId("where"));
+    expect(screen.queryByRole("group", { name: "Cihaz seçimi" })).toBeNull();
+  });
 });
