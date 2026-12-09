@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { VirtualTable } from "./VirtualTable";
 
 // jsdom'da yerleşim yok: kaydırma kutusuna sabit boyut verilir.
@@ -50,5 +50,37 @@ describe("VirtualTable", () => {
     render(<VirtualTable columns={cols} rows={rows} rowKey={(r) => String(r.id)} onRowClick={click} onEndReached={() => {}} />);
     screen.getAllByText("10.0.0.1")[0].click();
     expect(click).toHaveBeenCalledWith(rows[1]);
+  });
+  it("liste değişince (aynı uzunlukta) sona-ulaşma yeniden tetiklenir", () => {
+    const end = vi.fn();
+    const A = mk(200);
+    const B = mk(200).map((r) => ({ ...r, id: `b${r.id}` }));
+    const el = (rows: typeof A, key?: string) => (
+      <VirtualTable columns={cols} rows={rows} rowKey={(r) => String(r.id)} onRowClick={() => {}} onEndReached={end} resetKey={key} />
+    );
+    const scrollEnd = (c: HTMLElement) => {
+      const sc = c.querySelector(".vtable-scroll") as HTMLElement;
+      act(() => {
+        sc.scrollTop = 200 * 32;
+        fireEvent.scroll(sc);
+      });
+    };
+    const { container, rerender } = render(el(A));
+    expect(end).not.toHaveBeenCalled();
+    scrollEnd(container);
+    expect(end).toHaveBeenCalledTimes(1);
+    rerender(el(A));
+    scrollEnd(container);
+    expect(end).toHaveBeenCalledTimes(1);
+    rerender(el(B));
+    scrollEnd(container);
+    expect(end).toHaveBeenCalledTimes(2);
+    rerender(el(B, "k2")); // yalnız resetKey değişti
+    scrollEnd(container);
+    expect(end).toHaveBeenCalledTimes(3);
+  });
+  it("received_at tarih olarak gösterilir", () => {
+    render(<VirtualTable columns={["received_at"]} rows={[{ id: "1", received_at: new Date(2026, 11, 9, 1, 2, 3).getTime() }]} rowKey={(r) => String(r.id)} onRowClick={() => {}} onEndReached={() => {}} />);
+    expect(screen.getByText("09.12.2026 01:02:03")).toBeInTheDocument();
   });
 });

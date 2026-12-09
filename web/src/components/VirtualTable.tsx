@@ -13,15 +13,17 @@ type Props = {
   onRowClick: (row: LogRow) => void;
   onEndReached: () => void;
   loading?: boolean;
+  // Değişince sona-ulaşma koruması ve kaydırma konumu sıfırlanır (ör. sorgu dizgesi).
+  resetKey?: string;
 };
 
 function cell(col: string, v: unknown): string {
   if (v === null || v === undefined) return "";
-  if (col === "ts" && typeof v === "number") return formatDateTime(v);
+  if ((col === "ts" || col === "received_at") && typeof v === "number") return formatDateTime(v);
   return String(v);
 }
 
-export function VirtualTable({ columns, rows, rowKey, onRowClick, onEndReached, loading }: Props) {
+export function VirtualTable({ columns, rows, rowKey, onRowClick, onEndReached, loading, resetKey }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const v = useVirtualizer({
     count: rows.length,
@@ -31,16 +33,27 @@ export function VirtualTable({ columns, rows, rowKey, onRowClick, onEndReached, 
     initialRect: { width: 1000, height: 600 },
   });
   const items = v.getVirtualItems();
-  const last = items.length > 0 ? items[items.length - 1].index : -1;
+  // Görünen son satır (overscan hariç).
+  const last = v.range?.endIndex ?? -1;
 
-  // Her satır sayısı için en fazla bir kez tetiklenir.
-  const firedFor = useRef(-1);
+  // Liste (sorgu) değişince başa dön.
+  const listId = `${resetKey ?? ""}|${rows.length > 0 ? rowKey(rows[0]) : ""}`;
+  const prevList = useRef(listId);
+  useEffect(() => {
+    if (prevList.current === listId) return;
+    prevList.current = listId;
+    scroller.current?.scrollTo?.({ top: 0 });
+  }, [listId]);
+
+  // Aynı liste ve uzunluk için en fazla bir kez tetiklenir.
+  const firedFor = useRef("");
   useEffect(() => {
     if (loading || rows.length === 0 || last < rows.length - END_THRESHOLD) return;
-    if (firedFor.current === rows.length) return;
-    firedFor.current = rows.length;
+    const id = `${listId}|${rows.length}`;
+    if (firedFor.current === id) return;
+    firedFor.current = id;
     onEndReached();
-  }, [last, rows.length, loading, onEndReached]);
+  }, [last, rows.length, listId, loading, onEndReached]);
 
   const top = items.length > 0 ? items[0].start : 0;
   const bottom = items.length > 0 ? v.getTotalSize() - items[items.length - 1].end : 0;
@@ -56,7 +69,11 @@ export function VirtualTable({ columns, rows, rowKey, onRowClick, onEndReached, 
           </tr>
         </thead>
         <tbody>
-          {top > 0 && <tr aria-hidden style={{ height: top }} />}
+          {top > 0 && (
+            <tr aria-hidden>
+              <td colSpan={columns.length} style={{ height: top, padding: 0 }} />
+            </tr>
+          )}
           {items.map((it) => {
             const row = rows[it.index];
             return (
@@ -67,7 +84,11 @@ export function VirtualTable({ columns, rows, rowKey, onRowClick, onEndReached, 
               </tr>
             );
           })}
-          {bottom > 0 && <tr aria-hidden style={{ height: bottom }} />}
+          {bottom > 0 && (
+            <tr aria-hidden>
+              <td colSpan={columns.length} style={{ height: bottom, padding: 0 }} />
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

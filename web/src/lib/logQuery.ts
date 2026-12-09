@@ -96,6 +96,7 @@ export function logQueryToSearch(s: LogQueryState, base: URLSearchParams): URLSe
 
 export function logQueryToApiParams(s: LogQueryState, globalApiParams: URLSearchParams): URLSearchParams {
   const p = new URLSearchParams(globalApiParams);
+  for (const k of ["f", "q", "columns"]) p.delete(k);
   apply(p, s, "columns");
   return p;
 }
