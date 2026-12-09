@@ -4,8 +4,10 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  // Geliştirme: `docker run -p 5173:5173 --add-host=host.docker.internal:host-gateway ... npx vite --host`
+  // (konteynerden ana makinedeki Caddy'ye host.docker.internal ile erişilir).
   server: {
-    proxy: { "/api": "http://127.0.0.1:80" },
+    proxy: { "/api": "http://host.docker.internal" },
   },
   test: {
     environment: "jsdom",
