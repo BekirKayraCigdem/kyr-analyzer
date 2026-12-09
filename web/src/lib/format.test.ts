@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatCount, formatDateTime, formatRate, formatTime } from "./format";
+import { formatBytes, formatCount, formatDateTime, formatGB, formatRate, formatTime } from "./format";
 
 describe("formatBytes", () => {
   it("biçimlendirir", () => {
@@ -10,6 +10,16 @@ describe("formatBytes", () => {
   });
   it("birimden önce düz boşluk kullanır", () => {
     expect(formatBytes(1536)).not.toMatch(/[  ]/);
+  });
+});
+
+describe("formatGB", () => {
+  it("ondalık GB (1e9) kullanır: disk sınırıyla aynı birim", () => {
+    expect(formatGB(100e9)).toBe("100,0 GB");
+    expect(formatGB(1e12)).toBe("1.000,0 GB");
+    expect(formatGB(1_550_000_000)).toBe("1,6 GB");
+    expect(formatGB(0)).toBe("0,0 GB");
+    expect(formatGB(100e9)).not.toMatch(/[\u00a0\u202f]/);
   });
 });
 

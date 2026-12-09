@@ -116,6 +116,13 @@ describe("Ayarlar", () => {
     expect(fields).not.toContain("retention.disk_cap_gb");
   });
 
+  it("disk durumu sınırla aynı birimde (ondalık GB) gösterilir", async () => {
+    setup({ sys: { disk_total: 100e9, tables: [{ name: "logs", rows: 1, compressed: 1, uncompressed: 5, on_disk: 50e9 }] } });
+    const d = await screen.findByTestId("disk-status");
+    expect(await within(d).findByText("100,0 GB")).toBeInTheDocument();
+    expect(within(d).getByText("50,0 GB")).toBeInTheDocument();
+  });
+
   it("days_left < 7 ise uyarı gösterir", async () => {
     setup({ sys: { days_left: 5 } });
     expect(await screen.findByText(/Bu hızla yaklaşık 5 gün yeter/)).toHaveClass("danger");

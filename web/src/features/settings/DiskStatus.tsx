@@ -1,5 +1,5 @@
 import type { SystemInfo } from "../../api/types";
-import { formatBytes, formatDateTime } from "../../lib/format";
+import { formatBytes, formatDateTime, formatGB } from "../../lib/format";
 
 const WARN_DAYS = 7;
 
@@ -12,9 +12,9 @@ export function DiskStatus({ sys }: { sys: SystemInfo }) {
     <>
       <dl className="stat-list">
         <dt>Toplam disk</dt>
-        <dd>{formatBytes(sys.disk_total)}</dd>
+        <dd>{formatGB(sys.disk_total)}</dd>
         <dt>Kyr kullanımı</dt>
-        <dd>{formatBytes(used)}</dd>
+        <dd>{formatGB(used)}</dd>
         <dt>Sıkıştırılmış / sıkıştırılmamış</dt>
         <dd>
           {formatBytes(comp)} / {formatBytes(uncomp)} (oran {sys.ratio.toFixed(1)}×)

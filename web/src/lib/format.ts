@@ -22,6 +22,12 @@ export function formatBytes(n: number): string {
   return sp(`${sign}${i === 0 ? nf0.format(v) : nf1.format(v)} ${units[i]}`);
 }
 
+// formatGB disk sınırı (retention.disk_cap_gb, 1 GB = 1e9 bayt) ve onunla
+// karşılaştırılan değerler için ondalık GB gösterir. Diğer sayfalar formatBytes kullanır.
+export function formatGB(n: number): string {
+  return sp(`${nf1.format(n / 1e9)} GB`);
+}
+
 export function formatCount(n: number): string {
   const steps: [number, string][] = [
     [1e3, "bin"],
