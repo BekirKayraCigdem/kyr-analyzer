@@ -5,9 +5,20 @@ import { formatTime } from "../../lib/format";
 import { Box } from "./Box";
 import { useOverviewQuery } from "./useOverviewQuery";
 
-// Düz {t,key,logs} listesini key başına bir seriye çevirir; eksik zamanlar 0 olur.
-export function buildSeries(points: SeriesPoint[]) {
-  const times = [...new Set(points.map((p) => p.t))].sort((a, b) => a - b);
+const MAX_BUCKETS = 2000;
+
+// Düz {t,key,logs} listesini key başına bir seriye çevirir. meta verilirse zaman ızgarası
+// (from'u step'e hizalayıp to'ya kadar, UTC epoch) boş kovalarla 0 doldurulur;
+// kova sayısı MAX_BUCKETS'i aşarsa yalnız veri olan zamanlar kullanılır.
+export function buildSeries(points: SeriesPoint[], meta?: { from: number; to: number; step: number }) {
+  const set = new Set(points.map((p) => p.t));
+  if (meta && meta.step > 0 && meta.to >= meta.from) {
+    const start = Math.floor(meta.from / meta.step) * meta.step;
+    if ((meta.to - start) / meta.step + 1 <= MAX_BUCKETS) {
+      for (let t = start; t <= meta.to; t += meta.step) set.add(t);
+    }
+  }
+  const times = [...set].sort((a, b) => a - b);
   const idx = new Map(times.map((t, i) => [t, i]));
   const byKey = new Map<string, number[]>();
   for (const p of points) {
@@ -19,6 +30,8 @@ export function buildSeries(points: SeriesPoint[]) {
   return { times, series };
 }
 
+const NO_POINTS: SeriesPoint[] = [];
+
 function colorFor(action: string, c: ChartColors): string {
   if (action === "accept") return c.accent;
   if (action === "deny" || action === "block" || action === "drop") return c.danger;
@@ -27,10 +40,11 @@ function colorFor(action: string, c: ChartColors): string {
 
 export function EventsChart() {
   const q = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { group: "action" });
-  const points = q.data?.data ?? [];
-  const step = q.data?.meta.step;
+  const points = q.data?.data ?? NO_POINTS;
+  const meta = q.data?.meta;
+  const step = meta?.step;
   const option = useMemo(() => {
-    const { times, series } = buildSeries(points);
+    const { times, series } = buildSeries(points, meta);
     return (c: ChartColors) => ({
       animation: false,
       grid: { left: 48, right: 16, top: 32, bottom: 28 },
@@ -51,7 +65,7 @@ export function EventsChart() {
         itemStyle: { color: colorFor(s.name, c) },
       })),
     });
-  }, [points, step]);
+  }, [points, meta, step]);
 
   return (
     <Box title="Olaylar" testId="events-chart" isLoading={q.isLoading} error={q.error} empty={points.length === 0}>

@@ -22,6 +22,7 @@ export function Chart({ option, height = 260 }: { option: (c: ChartColors) => EC
   const optRef = useRef(option);
   optRef.current = option;
   const inst = useRef<echarts.ECharts | null>(null);
+  const applied = useRef(option);
 
   useEffect(() => {
     const node = el.current;
@@ -29,6 +30,7 @@ export function Chart({ option, height = 260 }: { option: (c: ChartColors) => EC
     const init = () => {
       inst.current?.dispose();
       const c = echarts.init(node);
+      applied.current = optRef.current;
       c.setOption(optRef.current(readColors()));
       inst.current = c;
     };
@@ -45,7 +47,10 @@ export function Chart({ option, height = 260 }: { option: (c: ChartColors) => EC
     };
   }, []);
 
+  // Veri değişince dispose/init yapılmaz; yalnız setOption (notMerge). İlk çağrı init'te yapıldı.
   useEffect(() => {
+    if (applied.current === option) return;
+    applied.current = option;
     inst.current?.setOption(option(readColors()), true);
   }, [option]);
 

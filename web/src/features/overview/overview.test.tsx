@@ -1,6 +1,8 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
+import { fireEvent } from "@testing-library/react";
+import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OverviewPage } from "./OverviewPage";
 import { buildSeries } from "./EventsChart";
@@ -64,6 +66,37 @@ describe("Genel Bakış", () => {
   });
 });
 
+describe("anahtar değişimi", () => {
+  it("yeni anahtar yüklenirken önceki veri görünür kalır, Yükleniyor çıkmaz", async () => {
+    stub((u) => {
+      if (u.includes("devid=")) return new Response(null) as never;
+      if (u.startsWith("/api/stats/summary")) return env(summary);
+      return env([row("x", 3)]);
+    });
+    vi.stubGlobal("fetch", vi.fn((u: string) =>
+      u.includes("devid=") ? new Promise<Response>(() => {}) : Promise.resolve(u.startsWith("/api/stats/summary") ? env(summary) : env([row("x", 3)])),
+    ));
+    function Btn() {
+      const { setDevids } = useGlobalFilter();
+      return <button onClick={() => setDevids(["d1"])}>cihaz</button>;
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/?range=24h"]}>
+          <Btn />
+          <OverviewPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("16,6 bin")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("cihaz"));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]).includes("devid="))).toBe(true));
+    expect(screen.getByText("16,6 bin")).toBeInTheDocument();
+    expect(screen.queryByText("Yükleniyor…")).toBeNull();
+  });
+});
+
 describe("buildSeries", () => {
   it("action başına bir seri kurar ve eksik zamanları 0 ile doldurur", () => {
     const pts = [
@@ -78,5 +111,15 @@ describe("buildSeries", () => {
   });
   it("boş veride boş döner", () => {
     expect(buildSeries([]).series).toEqual([]);
+  });
+  const P = (t: number, key = "accept", logs = 1) => ({ t, key, logs, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 });
+  it("meta verilince boş kovaları 0 ile doldurur (boşluk dahil)", () => {
+    const { times, series } = buildSeries([P(60_000, "accept", 2), P(240_000, "accept", 5)], { from: 30_000, to: 300_000, step: 60_000 });
+    expect(times).toEqual([0, 60_000, 120_000, 180_000, 240_000, 300_000]);
+    expect(series[0].data).toEqual([0, 2, 0, 0, 5, 0]);
+  });
+  it("kova sayısı 2000'i aşarsa doldurmadan döner", () => {
+    const { times } = buildSeries([P(0), P(1e9)], { from: 0, to: 1e9, step: 1000 });
+    expect(times).toEqual([0, 1e9]);
   });
 });
