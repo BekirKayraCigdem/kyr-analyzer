@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"kyr-analyzer/backend/internal/settings"
 )
 
 // fakeDB her partition'ın boyutunu tutar; Used toplamdır.
@@ -145,5 +147,24 @@ func TestJanitor_StalePartitionNoLoop(t *testing.T) {
 	got, err := newJ(db, 10, 0).RunOnce(context.Background())
 	if err == nil || len(db.drops) != 1 || len(got) != 1 {
 		t.Fatalf("got=%v drops=%v err=%v", got, db.drops, err)
+	}
+}
+
+type fakeLoader struct{ v settings.Values }
+
+func (f fakeLoader) Load(context.Context) (settings.Values, error) { return f.v, nil }
+
+// disk_cap_gb == 0 (hesaplanmadı) iken janitor ayar yolundan da hiçbir şey silmez.
+func TestJanitor_SettingsCapZeroSkips(t *testing.T) {
+	db := &fakeDB{parts: map[string]uint64{"20261201": 50, "20261209": 50}}
+	j := NewJanitor(db, SettingsCap(fakeLoader{settings.Merge(settings.Defaults(), nil)}), nil, nil)
+	j.now = func() time.Time { return fixedNow }
+	if got, err := j.RunOnce(context.Background()); err != nil || len(got) != 0 || db.listN != 0 {
+		t.Fatalf("got=%v err=%v listN=%d", got, err, db.listN)
+	}
+	j = NewJanitor(db, SettingsCap(fakeLoader{settings.Values{"retention.disk_cap_gb": int64(1)}}), nil, nil)
+	j.now = func() time.Time { return fixedNow }
+	if got, _ := j.RunOnce(context.Background()); len(got) != 0 {
+		t.Fatalf("100 bayt < 1 GB, silinmemeli: %v", got)
 	}
 }

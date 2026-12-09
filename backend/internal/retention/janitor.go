@@ -107,7 +107,7 @@ func (j *Janitor) RunOnce(ctx context.Context) ([]string, error) {
 			return dropped, fmt.Errorf("partition %s düşürüldükten sonra hâlâ görünüyor", id)
 		}
 		if err := j.db.DropPartition(ctx, id); err != nil {
-			return dropped, fmt.Errorf("partition %s düşürülemedi: %w", id, err)
+			return dropped, fmt.Errorf("partition %s düşürülemedi (çok büyük partition için ClickHouse max_partition_size_to_drop sınırı olabilir): %w", id, err)
 		}
 		dropped = append(dropped, id)
 		n := j.drops.Add(1)

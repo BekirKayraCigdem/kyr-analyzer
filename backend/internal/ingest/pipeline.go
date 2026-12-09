@@ -118,13 +118,13 @@ func ruleMatch(r settings.Rule, l *model.Log) bool {
 		(r.Action == "" || r.Action == l.Action)
 }
 
-// applyOptions kurala uyan satırları atar (Filtered), StoreRaw=false ise raw'ı
-// boşaltır. msgs nil değilse logs ile hizalı tutulur (spool'a yalnız kalanlar
+// applyOptions kurala uyan satırları atar ve atılan sayısını döner (sayacı
+// çağıran artırır), StoreRaw=false ise raw'ı boşaltır. msgs nil değilse logs ile hizalı tutulur (spool'a yalnız kalanlar
 // gider). Ayrıştırılamayan satırların raw'ı tek içerikleri olduğundan korunur.
-func (p *Pipeline) applyOptions(msgs []model.Message, logs []model.Log) ([]model.Message, []model.Log) {
+func (p *Pipeline) applyOptions(msgs []model.Message, logs []model.Log) ([]model.Message, []model.Log, uint64) {
 	o := p.opts.Load()
 	if o.StoreRaw && len(o.Rules) == 0 {
-		return msgs, logs
+		return msgs, logs, 0
 	}
 	keptM := msgs[:0:0]
 	keptL := logs[:0]
@@ -150,13 +150,10 @@ func (p *Pipeline) applyOptions(msgs []model.Message, logs []model.Log) ([]model
 			keptM = append(keptM, msgs[i])
 		}
 	}
-	if filtered > 0 {
-		p.c.Filtered.Add(filtered)
-	}
 	if msgs == nil {
 		keptM = nil
 	}
-	return keptM, keptL
+	return keptM, keptL, filtered
 }
 
 // Run ctx iptal edilene veya in kapanana dek çalışır; çıkışta son batch'i flush eder.
@@ -253,7 +250,10 @@ func (p *Pipeline) flush(ctx context.Context, msgs []model.Message) {
 	logs := p.parse(msgs)
 	p.count(logs)
 	p.trackDevices(logs)
-	msgs, logs = p.applyOptions(msgs, logs)
+	// Canlı yolda filtrelenenler hemen sayılır; spool'a yazılmadıkları için
+	// tekrar sayılmazlar.
+	msgs, logs, filtered := p.applyOptions(msgs, logs)
+	p.c.Filtered.Add(filtered)
 	if len(logs) == 0 {
 		return
 	}
@@ -436,7 +436,20 @@ func (p *Pipeline) replayOne(ctx context.Context) bool {
 		return false
 	}
 	// Başlamış aktarım kapanışta iptal edilmez (kopya önleme), insertTimeout ile sınırlı.
-	_, logs := p.applyOptions(nil, p.parse(msgs))
+	// Aktarımda filtrelenenler yalnız dosya başarıyla işlenince sayılır;
+	// başarısız tekrarlar aynı satırları yeniden saymaz.
+	_, logs, filtered := p.applyOptions(nil, p.parse(msgs))
+	if len(logs) == 0 {
+		// Hepsi filtrelendi: insert yok, devre kesici gerçek bir insert olmadan kapanmaz.
+		if err := p.spool.Remove(path); err != nil {
+			slog.Error("spool dosyası silinemedi", "file", path, "err", err)
+			return false
+		}
+		p.failPath, p.failN = "", 0
+		p.c.Filtered.Add(filtered)
+		p.c.SpoolReplayed.Add(uint64(len(msgs)))
+		return true
+	}
 	if err := p.insert(context.WithoutCancel(ctx), logs); err != nil {
 		slog.Warn("spool aktarımı başarısız, sonraki turda denenecek", "file", path, "err", err)
 		// aynı dosya art arda başarısız ve bu seri boyunca canlı bir insert
@@ -460,6 +473,7 @@ func (p *Pipeline) replayOne(ctx context.Context) bool {
 	}
 	p.failPath, p.failN = "", 0
 	p.open.Store(false)
+	p.c.Filtered.Add(filtered)
 	p.c.SpoolReplayed.Add(uint64(len(msgs)))
 	if err := p.spool.Remove(path); err != nil {
 		slog.Error("spool dosyası silinemedi", "file", path, "err", err)

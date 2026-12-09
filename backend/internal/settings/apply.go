@@ -48,21 +48,35 @@ type Source interface {
 // anahtar için kancayı çalıştırır ve başarıda _applied.<anahtar> yazar.
 // Kanca hatası loglanır, _applied yazılmaz ve sonraki turda yeniden denenir.
 type Applier struct {
-	src      Source
-	hooks    []Hook
-	diskFree func(ctx context.Context) (uint64, error)
-	log      *slog.Logger
-	local    map[string]string // bu süreçte uygulanan değerler (yalnız Run goroutine'i)
-	lastErr  time.Time
+	src     Source
+	hooks   []Hook
+	usage   DiskUsageFunc
+	log     *slog.Logger
+	local   map[string]string    // bu süreçte uygulanan değerler (yalnız Run goroutine'i)
+	lastErr time.Time            // son Load hatası logu
+	hookErr map[string]time.Time // anahtar başına son kanca hatası logu
 }
 
-// NewApplier bir Applier oluşturur. diskFree nil değilse ve
-// retention.disk_cap_gb 0 (hesaplanmadı) ise boş diskin %70'i GB olarak yazılır.
-func NewApplier(src Source, hooks []Hook, diskFree func(ctx context.Context) (uint64, error), log *slog.Logger) *Applier {
+// DiskUsageFunc kyr'in kullandığı baytı (aktif parçalar + spool; janitor ile
+// aynı ölçü) ve boş disk baytını döner.
+type DiskUsageFunc func(ctx context.Context) (used, free uint64, err error)
+
+// DefaultDiskCapGB ilk açılış disk sınırıdır: mevcut kullanım + boş diskin
+// %70'i, GB'a aşağı yuvarlanır, en az 1. Mevcut veri dahil edildiği için
+// yükseltilen kurulumda ilk janitor turu veri silmez.
+func DefaultDiskCapGB(used, free uint64) int64 {
+	b := float64(used) + float64(free)*diskCapRatio
+	return max(int64(b/gb), 1)
+}
+
+// NewApplier bir Applier oluşturur. usage nil değilse ve retention.disk_cap_gb
+// 0 (hesaplanmadı) ise DefaultDiskCapGB yazılır.
+func NewApplier(src Source, hooks []Hook, usage DiskUsageFunc, log *slog.Logger) *Applier {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Applier{src: src, hooks: hooks, diskFree: diskFree, log: log, local: map[string]string{}}
+	return &Applier{src: src, hooks: hooks, usage: usage, log: log,
+		local: map[string]string{}, hookErr: map[string]time.Time{}}
 }
 
 // Run ctx iptal edilene dek hemen ve her ApplyInterval'de bir Tick çalıştırır.
@@ -89,7 +103,7 @@ func (a *Applier) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if a.diskFree != nil {
+	if a.usage != nil {
 		if c, _ := vals["retention.disk_cap_gb"].(int64); c == 0 {
 			a.initDiskCap(ctx)
 		}
@@ -109,9 +123,13 @@ func (a *Applier) Tick(ctx context.Context) error {
 			continue
 		}
 		if err := runHook(ctx, h, v); err != nil {
-			a.log.Error("ayar uygulanamadı, sonraki turda yeniden denenecek", "key", h.Key, "value", want, "err", err)
+			if time.Since(a.hookErr[h.Key]) >= errLogEvery {
+				a.log.Error("ayar uygulanamadı, sonraki turda yeniden denenecek", "key", h.Key, "value", want, "err", err)
+				a.hookErr[h.Key] = time.Now()
+			}
 			continue
 		}
+		delete(a.hookErr, h.Key)
 		a.local[h.Key] = want
 		if !dbDone {
 			if err := a.src.MarkApplied(ctx, h.Key, want); err != nil {
@@ -125,17 +143,24 @@ func (a *Applier) Tick(ctx context.Context) error {
 }
 
 func (a *Applier) initDiskCap(ctx context.Context) {
-	free, err := a.diskFree(ctx)
+	used, free, err := a.usage(ctx)
 	if err != nil {
-		a.log.Warn("boş disk okunamadı, disk sınırı sonraki turda hesaplanacak", "err", err)
+		a.log.Warn("disk kullanımı okunamadı, disk sınırı sonraki turda hesaplanacak", "err", err)
 		return
 	}
-	capGB := max(int64(float64(free)*diskCapRatio/gb), 1)
+	capGB := DefaultDiskCapGB(used, free)
+	// Kullanıcı arada bir sınır yazdıysa üzerine yazma (pencereyi daraltır).
+	if v, err := a.src.Load(ctx); err != nil {
+		a.log.Warn("disk sınırı yazılmadan önce ayarlar okunamadı", "err", err)
+		return
+	} else if c, _ := v["retention.disk_cap_gb"].(int64); c != 0 {
+		return
+	}
 	if err := a.src.Put(ctx, map[string]any{"retention.disk_cap_gb": capGB}); err != nil {
 		a.log.Warn("disk sınırı yazılamadı", "err", err)
 		return
 	}
-	a.log.Info("disk sınırı ilk kez hesaplandı (boş diskin %70'i)", "gb", capGB)
+	a.log.Info("disk sınırı ilk kez hesaplandı (mevcut kullanım + boş diskin %70'i)", "gb", capGB, "used", used, "free", free)
 }
 
 // runHook kancayı zaman aşımıyla çalıştırır; panik hataya çevrilir.
@@ -168,9 +193,9 @@ func DiskFreeFunc(conn driver.Conn) func(ctx context.Context) (uint64, error) {
 	}
 }
 
-func asDays(v any) (int64, error) {
+func asDays(v any, minDays int64) (int64, error) {
 	n, ok := v.(int64)
-	if !ok || n < 0 {
+	if !ok || n < minDays {
 		return 0, fmt.Errorf("geçersiz gün değeri: %v", v)
 	}
 	return n, nil
@@ -180,7 +205,7 @@ func asDays(v any) (int64, error) {
 func DDLHooks(conn driver.Conn) []Hook {
 	return []Hook{
 		{Key: "retention.raw_days", Apply: func(ctx context.Context, v any) error {
-			n, err := asDays(v)
+			n, err := asDays(v, 0)
 			if err != nil {
 				return err
 			}
@@ -194,14 +219,14 @@ func DDLHooks(conn driver.Conn) []Hook {
 			return conn.Exec(ctx, fmt.Sprintf("ALTER TABLE logs MODIFY TTL toDateTime(ts) + INTERVAL %d DAY SETTINGS materialize_ttl_after_modify = 0", n))
 		}},
 		{Key: "retention.minute_days", Apply: func(ctx context.Context, v any) error {
-			n, err := asDays(v)
+			n, err := asDays(v, 1)
 			if err != nil {
 				return err
 			}
 			return conn.Exec(ctx, fmt.Sprintf("ALTER TABLE events_1m MODIFY TTL minute + INTERVAL %d DAY", n))
 		}},
 		{Key: "retention.hour_days", Apply: func(ctx context.Context, v any) error {
-			n, err := asDays(v)
+			n, err := asDays(v, 1)
 			if err != nil {
 				return err
 			}
@@ -223,7 +248,7 @@ func DDLHooks(conn driver.Conn) []Hook {
 	}
 }
 
-var zstdLevel = regexp.MustCompile(`^[0-9]{1,2}$`)
+var zstdLevel = regexp.MustCompile(`^([1-9]|1[0-9]|2[0-2])$`) // ZSTD 1..22
 
 // hasTableTTL tablonun tablo düzeyi TTL'i olup olmadığını döner (REMOVE TTL,
 // TTL yokken hata verdiği için).

@@ -3,6 +3,8 @@ package settings
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -169,16 +171,93 @@ func TestApplier_LocalHookRunsOncePerProcess(t *testing.T) {
 func TestApplier_DiskCapComputedOnce(t *testing.T) {
 	src := &fakeSource{vals: Values{}, applied: allApplied()}
 	calls := 0
-	free := func(context.Context) (uint64, error) { calls++; return 200_000_000_000, nil } // 200 GB
-	a := NewApplier(src, nil, free, nil)
+	// 50 GB mevcut veri + 200 GB boş -> 50 + 140 = 190 GB.
+	usage := func(context.Context) (uint64, uint64, error) { calls++; return 50_000_000_000, 200_000_000_000, nil }
+	a := NewApplier(src, nil, usage, nil)
 	ctx := context.Background()
 	_ = a.Tick(ctx)
-	if len(src.puts) != 1 || src.puts[0]["retention.disk_cap_gb"] != int64(140) {
+	if len(src.puts) != 1 || src.puts[0]["retention.disk_cap_gb"] != int64(190) {
 		t.Fatalf("puts: %v", src.puts)
 	}
 	_ = a.Tick(ctx)
 	if len(src.puts) != 1 || calls != 1 {
 		t.Fatalf("bir kez yazılmalı: puts=%v calls=%d", src.puts, calls)
+	}
+}
+
+func TestDefaultDiskCapGB(t *testing.T) {
+	cases := []struct {
+		used, free uint64
+		want       int64
+	}{
+		{0, 200_000_000_000, 140},
+		{600_000_000_000, 400_000_000_000, 880}, // mevcut veri korunur: ilk janitor turu silmez
+		{1_999_999_999, 0, 1},                   // aşağı yuvarlanır
+		{0, 0, 1},                               // en az 1 GB
+		{0, 1_000_000_000, 1},
+		{500_000_000, 1_000_000_000, 1}, // 0.5 + 0.7 = 1.2 -> 1
+	}
+	for _, c := range cases {
+		if got := DefaultDiskCapGB(c.used, c.free); got != c.want {
+			t.Errorf("used=%d free=%d: %d, want %d", c.used, c.free, got, c.want)
+		}
+	}
+}
+
+// Load ile Put arasında kullanıcı sınırı yazdıysa varsayılan onun üstüne yazılmaz.
+func TestApplier_DiskCapNotOverwrittenIfUserSetMeanwhile(t *testing.T) {
+	src := &fakeSource{vals: Values{}, applied: allApplied()}
+	usage := func(context.Context) (uint64, uint64, error) {
+		src.mu.Lock()
+		src.vals["retention.disk_cap_gb"] = int64(42) // kullanıcı PUT'u
+		src.mu.Unlock()
+		return 0, 200_000_000_000, nil
+	}
+	_ = NewApplier(src, nil, usage, nil).Tick(context.Background())
+	if len(src.puts) != 0 {
+		t.Fatalf("kullanıcı değeri ezildi: %v", src.puts)
+	}
+}
+
+func TestApplier_HookErrorLogThrottled(t *testing.T) {
+	var buf strings.Builder
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	src := &fakeSource{vals: Values{"retention.disk_cap_gb": int64(100), "retention.raw_days": int64(5)}, applied: allApplied()}
+	h := &hookRec{fail: 100}
+	a := NewApplier(src, []Hook{{Key: "retention.raw_days", Apply: h.fn}}, nil, log)
+	for i := 0; i < 5; i++ {
+		_ = a.Tick(context.Background())
+	}
+	if len(h.calls) != 5 {
+		t.Fatalf("her turda denenmeli: %d", len(h.calls))
+	}
+	if n := strings.Count(buf.String(), "ayar uygulanamadı"); n != 1 {
+		t.Fatalf("hata logu sınırlanmalı: %d", n)
+	}
+}
+
+func TestHooks_RejectInvalidValues(t *testing.T) {
+	hooks := DDLHooks(nil) // geçersiz değerde bağlantıya dokunulmamalı
+	ctx := context.Background()
+	for _, c := range []struct {
+		key string
+		v   any
+	}{
+		{"retention.minute_days", int64(0)},
+		{"retention.hour_days", int64(0)},
+		{"retention.raw_days", int64(-1)},
+		{"compression.level", "0"},
+		{"compression.level", "00"},
+		{"compression.level", "23"},
+		{"compression.level", 9},
+	} {
+		for _, h := range hooks {
+			if h.Key == c.key {
+				if err := h.Apply(ctx, c.v); err == nil {
+					t.Errorf("%s=%v kabul edildi", c.key, c.v)
+				}
+			}
+		}
 	}
 }
 

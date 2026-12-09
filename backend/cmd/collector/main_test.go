@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kyr-analyzer/backend/internal/ingest"
+	"kyr-analyzer/backend/internal/retention"
 	"kyr-analyzer/backend/internal/settings"
 )
 
@@ -48,5 +49,17 @@ func TestIngestHooks(t *testing.T) {
 	o := pipe.Options()
 	if o.StoreRaw || len(o.Rules) != 1 || o.Rules[0].Type != "traffic" {
 		t.Fatalf("seçenekler: %+v", o)
+	}
+}
+
+type usedDB struct{ retention.DB }
+
+func (usedDB) UsedBytes(context.Context) (uint64, error) { return 100, nil }
+
+func TestDiskUsageIncludesSpool(t *testing.T) {
+	f := diskUsage(usedDB{}, func(context.Context) (uint64, error) { return 1000, nil }, func() int64 { return 5 })
+	used, free, err := f(context.Background())
+	if err != nil || used != 105 || free != 1000 {
+		t.Fatalf("used=%d free=%d err=%v", used, free, err)
 	}
 }

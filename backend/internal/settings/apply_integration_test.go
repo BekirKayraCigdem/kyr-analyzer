@@ -141,7 +141,11 @@ func TestApplier_Integration(t *testing.T) {
 	if err := s.Put(ctx, map[string]any{"retention.raw_days": int64(14)}); err != nil {
 		t.Fatal(err)
 	}
-	a := NewApplier(s, DDLHooks(conn), DiskFreeFunc(conn), nil)
+	free := DiskFreeFunc(conn)
+	a := NewApplier(s, DDLHooks(conn), func(ctx context.Context) (uint64, uint64, error) {
+		f, err := free(ctx)
+		return 0, f, err
+	}, nil)
 	if err := a.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}

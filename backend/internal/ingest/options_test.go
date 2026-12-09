@@ -152,3 +152,63 @@ func TestPipeline_SetOptionsConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Başarısız spool tekrarları filtrelenen satırları yeniden saymaz: iki hata,
+// sonra başarı -> N satır bir kez sayılır.
+func TestPipeline_ReplayFilteredCountedOnce(t *testing.T) {
+	s := &fakeSink{failN: 1}
+	c := &Counters{}
+	p := NewPipeline(PipelineConfig{BatchMaxRows: 1000, BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, newSpool(t), c)
+	p.flush(t.Context(), []model.Message{
+		fgMsgT("A", "traffic", "forward", "deny", 1),
+		fgMsgT("A", "traffic", "forward", "deny", 2),
+		fgMsgT("A", "traffic", "forward", "accept", 3),
+	})
+	if c.Spooled.Load() != 3 || c.Filtered.Load() != 0 {
+		t.Fatalf("spooled=%d filtered=%d", c.Spooled.Load(), c.Filtered.Load())
+	}
+	p.SetOptions(IngestOptions{StoreRaw: true, Rules: []settings.Rule{{Action: "deny"}}})
+	s.mu.Lock()
+	s.failN = 2
+	s.mu.Unlock()
+	for i := 0; i < 2; i++ {
+		if p.replayOne(t.Context()) {
+			t.Fatal("başarısız olmalıydı")
+		}
+	}
+	if c.Filtered.Load() != 0 {
+		t.Fatalf("başarısız tekrarlar saydı: %d", c.Filtered.Load())
+	}
+	if !p.replayOne(t.Context()) {
+		t.Fatal("aktarım başarısız")
+	}
+	if c.Filtered.Load() != 2 || s.rows() != 1 || c.SpoolReplayed.Load() != 3 {
+		t.Fatalf("filtered=%d rows=%d replayed=%d", c.Filtered.Load(), s.rows(), c.SpoolReplayed.Load())
+	}
+}
+
+// Tüm satırları filtrelenen spool dosyası insert denemeden silinir; devre kesici kapanmaz.
+func TestPipeline_ReplayAllFilteredKeepsBreaker(t *testing.T) {
+	s := &fakeSink{failN: 1}
+	c := &Counters{}
+	sp := newSpool(t)
+	p := NewPipeline(PipelineConfig{BatchMaxRows: 1000, BatchMaxWait: time.Hour, ReplayInterval: time.Hour}, s, sp, c)
+	p.flush(t.Context(), []model.Message{fgMsgT("A", "traffic", "forward", "deny", 1)})
+	if !p.open.Load() {
+		t.Fatal("devre açık olmalı")
+	}
+	p.SetOptions(IngestOptions{StoreRaw: true, Rules: []settings.Rule{{Action: "deny"}}})
+	attempts := s.attempts
+	if !p.replayOne(t.Context()) {
+		t.Fatal("dosya işlenmeli")
+	}
+	if s.attempts != attempts {
+		t.Fatal("boş insert denendi")
+	}
+	if !p.open.Load() {
+		t.Fatal("gerçek insert olmadan devre kapandı")
+	}
+	if c.Filtered.Load() != 1 || c.SpoolReplayed.Load() != 1 || sp.Size() != 0 {
+		t.Fatalf("filtered=%d replayed=%d size=%d", c.Filtered.Load(), c.SpoolReplayed.Load(), sp.Size())
+	}
+}

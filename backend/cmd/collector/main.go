@@ -103,11 +103,15 @@ func run(log *slog.Logger) error {
 
 	// Ayar uygulama ve disk sınırı döngüleri kendi goroutine'lerinde çalışır;
 	// ingest onları beklemez, hataları loglanır ve sonraki turda yeniden denenir.
+	// İlk başarılı ayar turuna dek (CH açılışta erişilemezse CH gelene dek)
+	// ingest varsayılanla çalışır: raw saklanır, filtre kuralları uygulanmaz.
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	bgDone := make(chan struct{}, 2)
 	setStore := settings.NewStore(conn)
-	applier := settings.NewApplier(setStore, append(settings.DDLHooks(conn), ingestHooks(pipe)...), settings.DiskFreeFunc(conn), log)
-	janitor := retention.NewJanitor(retention.NewCHStore(conn), retention.SettingsCap(setStore), spool.Size, log)
+	chStore := retention.NewCHStore(conn)
+	applier := settings.NewApplier(setStore, append(settings.DDLHooks(conn), ingestHooks(pipe)...),
+		diskUsage(chStore, settings.DiskFreeFunc(conn), spool.Size), log)
+	janitor := retention.NewJanitor(chStore, retention.SettingsCap(setStore), spool.Size, log)
 	go func() { defer func() { bgDone <- struct{}{} }(); applier.Run(bgCtx) }()
 	go func() { defer func() { bgDone <- struct{}{} }(); janitor.Run(bgCtx) }()
 
@@ -133,6 +137,22 @@ func run(log *slog.Logger) error {
 	<-bgDone
 	log.Info("collector durdu")
 	return nil
+}
+
+// diskUsage ilk disk sınırı için kyr kullanımını (aktif parçalar + spool,
+// janitor ile aynı ölçü) ve boş diski verir.
+func diskUsage(db retention.DB, free func(context.Context) (uint64, error), spool func() int64) settings.DiskUsageFunc {
+	return func(ctx context.Context) (uint64, uint64, error) {
+		used, err := db.UsedBytes(ctx)
+		if err != nil {
+			return 0, 0, err
+		}
+		f, err := free(ctx)
+		if err != nil {
+			return 0, 0, err
+		}
+		return used + uint64(max(spool(), 0)), f, nil
+	}
 }
 
 // ingestHooks pipeline seçeneklerini değiştiren süreç içi kancalardır (DDL yok).
