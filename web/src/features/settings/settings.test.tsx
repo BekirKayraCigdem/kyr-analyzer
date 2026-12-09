@@ -150,6 +150,15 @@ describe("Ayarlar", () => {
     expect(puts()).toHaveLength(0);
   });
 
+  it("ham mesajı kapatan profil, uyarıyı profil düğmelerinin yanında gösterir", async () => {
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Uzun saklama" }));
+    const prof = screen.getByRole("button", { name: "Uzun saklama" }).closest(".field") as HTMLElement;
+    expect(within(prof).getByText("Bu profil ham mesaj saklamayı kapatır: yeni loglarda ham mesaj saklanmaz.")).toHaveClass("field-warn");
+    fireEvent.click(screen.getByRole("button", { name: "Dengeli" }));
+    expect(within(prof).queryByText(/ham mesaj saklamayı kapatır/)).toBeNull();
+  });
+
   it("Kaydet yalnız değişen anahtarı gönderir", async () => {
     const { puts } = setup();
     fireEvent.change(await screen.findByLabelText(/Ham log saklama süresi/), { target: { value: "30" } });

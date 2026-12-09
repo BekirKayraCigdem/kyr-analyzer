@@ -39,6 +39,8 @@ export function consequences(body: Record<string, unknown>, old: Record<string, 
   return out;
 }
 
+const PROFILE_RAW_WARN = "Bu profil ham mesaj saklamayı kapatır: yeni loglarda ham mesaj saklanmaz.";
+
 type Props = { schema: SettingsSchema; state: SettingsState; used?: number };
 
 export function SettingsForm({ schema, state, used }: Props) {
@@ -102,6 +104,12 @@ export function SettingsForm({ schema, state, used }: Props) {
     <FieldControl key={d.key} def={d} value={cur(d.key)} onChange={(v) => set(d.key, v)} applying={applying(d.key)} />
   );
   const profileDef = schema.defs.find((d) => d.key === "profile");
+  // Seçilen profil ham mesajı kapatıyorsa uyarı katlı "Gelişmiş" bölümünde kalmaz.
+  const profileOffRaw =
+    "profile" in edits &&
+    schema.presets[String(edits.profile)]?.["ingest.store_raw"] === false &&
+    cur("ingest.store_raw") === false &&
+    state.values["ingest.store_raw"] !== false;
   const basic = schema.defs.filter((d) => !d.advanced && d.key !== "profile");
   const advanced = schema.defs.filter((d) => d.advanced);
 
@@ -146,6 +154,7 @@ export function SettingsForm({ schema, state, used }: Props) {
               </button>
             ))}
           </div>
+          {profileOffRaw && <p className="field-warn">{PROFILE_RAW_WARN}</p>}
         </div>
       )}
       {basic.map(field)}
