@@ -19,4 +19,6 @@ type Stats struct {
 
 	Received, Parsed, ParseErrors, Truncated, Written uint64
 	Spooled, SpoolReplayed, Dropped, UDPKernelDrops   uint64
+	// Filtered filtre kurallarıyla bilinçli olarak atılan satırlardır.
+	Filtered uint64
 }

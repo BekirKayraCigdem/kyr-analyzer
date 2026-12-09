@@ -87,7 +87,8 @@ func (f *fakeStore) Devices(ctx context.Context, now time.Time) ([]store.DeviceR
 	return []store.DeviceRow{{Devid: "FG1", SourceIP: "10.0.0.1", LastSeen: fixedNow}}, f.wait(ctx)
 }
 func (f *fakeStore) System(ctx context.Context, now time.Time) (store.SystemInfo, error) {
-	return store.SystemInfo{DiskTotal: 10, Tables: []store.TableSize{{Name: "logs", Rows: 4}}}, f.wait(ctx)
+	return store.SystemInfo{DiskTotal: 10, Tables: []store.TableSize{{Name: "logs", Rows: 4}},
+		Last1h: store.Counters{Filtered: 3}, Last24h: store.Counters{Filtered: 7}}, f.wait(ctx)
 }
 
 func (f *fakeStore) DiskTotal(ctx context.Context) (uint64, error) { return f.diskTotal, f.wait(ctx) }

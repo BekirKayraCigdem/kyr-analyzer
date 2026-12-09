@@ -16,6 +16,7 @@ type TableSize struct {
 // Counters collector_stats delta sayaçlarının pencere toplamıdır.
 type Counters struct {
 	Received, Parsed, ParseErrors, Truncated, Written, Spooled, SpoolReplayed, Dropped, UDPKernelDrops uint64
+	Filtered                                                                                           uint64
 }
 
 // SystemInfo disk, tablo boyutları, büyüme tahmini ve collector sağlığıdır.
@@ -175,10 +176,10 @@ GROUP BY partition)`, from, to).Scan(&si.DailyGrowth); err != nil {
 func (r *Reader) counters(ctx context.Context, since time.Time) (Counters, error) {
 	var c Counters
 	err := r.conn.QueryRow(ctx, `SELECT sum(received), sum(parsed), sum(parse_errors), sum(truncated), sum(written),
-sum(spooled), sum(spool_replayed), sum(dropped), sum(udp_kernel_drops)
+sum(spooled), sum(spool_replayed), sum(dropped), sum(udp_kernel_drops), sum(filtered)
 FROM collector_stats WHERE ts > fromUnixTimestamp64Milli(?, 'UTC')`, since.UnixMilli()).
 		Scan(&c.Received, &c.Parsed, &c.ParseErrors, &c.Truncated, &c.Written,
-			&c.Spooled, &c.SpoolReplayed, &c.Dropped, &c.UDPKernelDrops)
+			&c.Spooled, &c.SpoolReplayed, &c.Dropped, &c.UDPKernelDrops, &c.Filtered)
 	if err != nil {
 		return c, fmt.Errorf("collector sayaçları: %w", err)
 	}

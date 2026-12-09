@@ -154,8 +154,8 @@ type systemJSON struct {
 	CollectorAlive bool         `json:"collector_alive"`
 	Last1h         countersJSON `json:"last_1h"`
 	Last24h        countersJSON `json:"last_24h"`
-	Filtered1h     uint64       `json:"filtered_1h"`  // Task 3'e dek 0
-	Filtered24h    uint64       `json:"filtered_24h"` // Task 3'e dek 0
+	Filtered1h     uint64       `json:"filtered_1h"`
+	Filtered24h    uint64       `json:"filtered_24h"`
 }
 
 func toSystem(s store.SystemInfo) systemJSON {
@@ -164,5 +164,6 @@ func toSystem(s store.SystemInfo) systemJSON {
 		tb = append(tb, tableJSON{t.Name, t.Rows, t.Compressed, t.Uncompressed, t.OnDisk})
 	}
 	return systemJSON{s.DiskTotal, s.DiskFree, s.DiskCap, tb, s.Ratio, ms(s.OldestLog), s.DailyGrowth, s.DaysLeft,
-		ms(s.CollectorLast), s.CollectorAlive, toCounters(s.Last1h), toCounters(s.Last24h), 0, 0}
+		ms(s.CollectorLast), s.CollectorAlive, toCounters(s.Last1h), toCounters(s.Last24h),
+		s.Last1h.Filtered, s.Last24h.Filtered}
 }

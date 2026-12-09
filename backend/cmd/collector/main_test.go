@@ -1,6 +1,12 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"kyr-analyzer/backend/internal/ingest"
+	"kyr-analyzer/backend/internal/settings"
+)
 
 func TestHealthTarget(t *testing.T) {
 	cases := []struct {
@@ -18,5 +24,29 @@ func TestHealthTarget(t *testing.T) {
 		if got != c.want || ok != c.ok {
 			t.Errorf("healthTarget(%q,%q)=%q,%v", c.tcp, c.rel, got, ok)
 		}
+	}
+}
+
+func TestIngestHooks(t *testing.T) {
+	pipe := ingest.NewPipeline(ingest.PipelineConfig{}, nil, nil, nil)
+	hooks := ingestHooks(pipe)
+	ctx := context.Background()
+	for _, h := range hooks {
+		if !h.Local {
+			t.Fatalf("%s Local olmalı", h.Key)
+		}
+		if err := h.Apply(ctx, "yanlış tip"); err == nil {
+			t.Fatalf("%s: tip hatası bekleniyordu", h.Key)
+		}
+	}
+	if err := hooks[0].Apply(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := hooks[1].Apply(ctx, []settings.Rule{{Type: "traffic"}}); err != nil {
+		t.Fatal(err)
+	}
+	o := pipe.Options()
+	if o.StoreRaw || len(o.Rules) != 1 || o.Rules[0].Type != "traffic" {
+		t.Fatalf("seçenekler: %+v", o)
 	}
 }

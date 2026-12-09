@@ -169,9 +169,9 @@ func (w *Writer) UpsertDevices(ctx context.Context, devs []model.Device) error {
 // InsertStats tek bir sayaç satırı yazar.
 func (w *Writer) InsertStats(ctx context.Context, s model.Stats) error {
 	err := w.conn.Exec(ctx, `INSERT INTO collector_stats (ts, host, received, parsed, parse_errors, truncated,
-written, spooled, spool_replayed, dropped, udp_kernel_drops)`+" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+written, spooled, spool_replayed, dropped, udp_kernel_drops, filtered)`+" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		s.Ts, s.Host, s.Received, s.Parsed, s.ParseErrors, s.Truncated,
-		s.Written, s.Spooled, s.SpoolReplayed, s.Dropped, s.UDPKernelDrops)
+		s.Written, s.Spooled, s.SpoolReplayed, s.Dropped, s.UDPKernelDrops, s.Filtered)
 	if err != nil {
 		return fmt.Errorf("stats yazma: %w", err)
 	}

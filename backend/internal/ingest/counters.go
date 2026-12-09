@@ -12,6 +12,7 @@ import (
 type Counters struct {
 	Received, Parsed, ParseErrors, Written atomic.Uint64
 	Spooled, SpoolReplayed, Dropped        atomic.Uint64
+	Filtered                               atomic.Uint64 // filtre kuralıyla bilinçli atılan
 }
 
 // Snapshot kümülatif değerleri döndürür (Ts, Host, Truncated, UDPKernelDrops boş).
@@ -24,6 +25,7 @@ func (c *Counters) Snapshot() model.Stats {
 		Spooled:       c.Spooled.Load(),
 		SpoolReplayed: c.SpoolReplayed.Load(),
 		Dropped:       c.Dropped.Load(),
+		Filtered:      c.Filtered.Load(),
 	}
 }
 
@@ -38,5 +40,6 @@ func (c *Counters) Delta(prev model.Stats) model.Stats {
 		Spooled:       s.Spooled - prev.Spooled,
 		SpoolReplayed: s.SpoolReplayed - prev.SpoolReplayed,
 		Dropped:       s.Dropped - prev.Dropped,
+		Filtered:      s.Filtered - prev.Filtered,
 	}
 }

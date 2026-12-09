@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
@@ -18,6 +19,8 @@ import (
 	"kyr-analyzer/backend/internal/config"
 	"kyr-analyzer/backend/internal/ingest"
 	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/retention"
+	"kyr-analyzer/backend/internal/settings"
 	"kyr-analyzer/backend/internal/store"
 	"kyr-analyzer/backend/internal/syslog"
 	"kyr-analyzer/backend/migrations"
@@ -98,6 +101,16 @@ func run(log *slog.Logger) error {
 	pipeDone := make(chan error, 1)
 	go func() { pipeDone <- pipe.Run(pipeCtx, queue) }()
 
+	// Ayar uygulama ve disk sınırı döngüleri kendi goroutine'lerinde çalışır;
+	// ingest onları beklemez, hataları loglanır ve sonraki turda yeniden denenir.
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	bgDone := make(chan struct{}, 2)
+	setStore := settings.NewStore(conn)
+	applier := settings.NewApplier(setStore, append(settings.DDLHooks(conn), ingestHooks(pipe)...), settings.DiskFreeFunc(conn), log)
+	janitor := retention.NewJanitor(retention.NewCHStore(conn), retention.SettingsCap(setStore), spool.Size, log)
+	go func() { defer func() { bgDone <- struct{}{} }(); applier.Run(bgCtx) }()
+	go func() { defer func() { bgDone <- struct{}{} }(); janitor.Run(bgCtx) }()
+
 	statsCtx, statsCancel := context.WithCancel(context.Background())
 	statsDone := make(chan struct{})
 	go func() {
@@ -109,14 +122,43 @@ func run(log *slog.Logger) error {
 	log.Info("kapanış başladı")
 	// Sıra: dinleyicileri kapat -> pipeline'ı iptal et (kanalı boşaltır, son flush) -> bekle.
 	_ = srv.Close()
+	bgCancel()
 	pipeCancel()
 	if err := <-pipeDone; err != nil {
 		log.Error("pipeline hata ile çıktı", "err", err)
 	}
 	statsCancel()
 	<-statsDone
+	<-bgDone
+	<-bgDone
 	log.Info("collector durdu")
 	return nil
+}
+
+// ingestHooks pipeline seçeneklerini değiştiren süreç içi kancalardır (DDL yok).
+func ingestHooks(pipe *ingest.Pipeline) []settings.Hook {
+	return []settings.Hook{
+		{Key: "ingest.store_raw", Local: true, Apply: func(_ context.Context, v any) error {
+			b, ok := v.(bool)
+			if !ok {
+				return fmt.Errorf("geçersiz değer: %v", v)
+			}
+			o := pipe.Options()
+			o.StoreRaw = b
+			pipe.SetOptions(o)
+			return nil
+		}},
+		{Key: "filters.rules", Local: true, Apply: func(_ context.Context, v any) error {
+			r, ok := v.([]settings.Rule)
+			if !ok {
+				return fmt.Errorf("geçersiz değer: %v", v)
+			}
+			o := pipe.Options()
+			o.Rules = r
+			pipe.SetOptions(o)
+			return nil
+		}},
+	}
 }
 
 func str(a net.Addr) string {
@@ -227,6 +269,7 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 		prev.Spooled += d.Spooled
 		prev.SpoolReplayed += d.SpoolReplayed
 		prev.Dropped += d.Dropped
+		prev.Filtered += d.Filtered
 		tr := srv.Truncated()
 		d.Truncated, prevTrunc = tr-prevTrunc, tr
 		// Dinleyicinin kapanışta iletemediği mesajlar da dropped'a sayılır.

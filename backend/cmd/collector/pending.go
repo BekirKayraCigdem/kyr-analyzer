@@ -36,6 +36,7 @@ func (p *pendingStats) add(d model.Stats) model.Stats {
 	p.acc.SpoolReplayed += d.SpoolReplayed
 	p.acc.Dropped += d.Dropped
 	p.acc.UDPKernelDrops += d.UDPKernelDrops
+	p.acc.Filtered += d.Filtered
 	return p.acc
 }
 

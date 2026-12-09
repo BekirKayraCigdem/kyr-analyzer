@@ -19,7 +19,7 @@ func TestPendingMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 7 || got[0] != "0001_logs.sql" || got[6] != "0007_threats_dstip.sql" {
+	if len(got) != 8 || got[0] != "0001_logs.sql" || got[7] != "0008_filtered_counter.sql" {
 		t.Fatalf("boş DB: %v", got)
 	}
 	// salt okunur: tabloyu yaratmamalı
@@ -36,12 +36,12 @@ func TestPendingMigrations(t *testing.T) {
 		t.Fatalf("migrate sonrası: %v %v", got, err)
 	}
 
-	fsys := fstest.MapFS{"0008_x.sql": {Data: []byte("SELECT 1")}}
-	for _, f := range []string{"0001_logs.sql", "0002_devices.sql", "0003_rollups.sql", "0004_collector_stats.sql", "0005_settings.sql", "0006_rollups_v2.sql", "0007_threats_dstip.sql"} {
+	fsys := fstest.MapFS{"0009_x.sql": {Data: []byte("SELECT 1")}}
+	for _, f := range []string{"0001_logs.sql", "0002_devices.sql", "0003_rollups.sql", "0004_collector_stats.sql", "0005_settings.sql", "0006_rollups_v2.sql", "0007_threats_dstip.sql", "0008_filtered_counter.sql"} {
 		fsys[f] = &fstest.MapFile{}
 	}
 	got, err = PendingMigrations(ctx, conn, fsys)
-	if err != nil || len(got) != 1 || got[0] != "0008_x.sql" {
+	if err != nil || len(got) != 1 || got[0] != "0009_x.sql" {
 		t.Fatalf("yeni dosya: %v %v", got, err)
 	}
 }
@@ -73,8 +73,8 @@ func TestSystem_WithData(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []model.Stats{
-		{Ts: now.Add(-30 * time.Second), Host: "h", Received: 10, Parsed: 9, Written: 9, Dropped: 1},
-		{Ts: now.Add(-2 * time.Hour), Host: "h", Received: 5, Parsed: 5, Written: 5, UDPKernelDrops: 2},
+		{Ts: now.Add(-30 * time.Second), Host: "h", Received: 10, Parsed: 9, Written: 9, Dropped: 1, Filtered: 3},
+		{Ts: now.Add(-2 * time.Hour), Host: "h", Received: 5, Parsed: 5, Written: 5, UDPKernelDrops: 2, Filtered: 4},
 	} {
 		if err := w.InsertStats(ctx, s); err != nil {
 			t.Fatal(err)
@@ -89,6 +89,9 @@ func TestSystem_WithData(t *testing.T) {
 	}
 	if si.Last1h.Received != 10 || si.Last1h.Dropped != 1 || si.Last1h.UDPKernelDrops != 0 {
 		t.Fatalf("Last1h %+v", si.Last1h)
+	}
+	if si.Last1h.Filtered != 3 || si.Last24h.Filtered != 7 {
+		t.Fatalf("filtered: 1h=%d 24h=%d", si.Last1h.Filtered, si.Last24h.Filtered)
 	}
 	if si.Last24h.Received != 15 || si.Last24h.Parsed != 14 || si.Last24h.Written != 14 || si.Last24h.UDPKernelDrops != 2 {
 		t.Fatalf("Last24h %+v", si.Last24h)

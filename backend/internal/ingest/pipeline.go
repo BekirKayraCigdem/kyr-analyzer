@@ -10,6 +10,7 @@ import (
 
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/parser"
+	"kyr-analyzer/backend/internal/settings"
 )
 
 // Sink log ve cihaz kayıtlarının yazıldığı hedeftir (store.Writer).
@@ -34,12 +35,19 @@ const (
 	finalTimeout   = 10 * time.Second
 )
 
+// IngestOptions çalışma anında değişebilen ingest kurallarıdır.
+type IngestOptions struct {
+	StoreRaw bool            // false ise yeni satırlarda raw boş yazılır
+	Rules    []settings.Rule // eşleşen satırlar bilinçli olarak atılır (Filtered)
+}
+
 // Pipeline mesajları toplu parse edip sink'e yazar, hatada spool'a alır.
 type Pipeline struct {
 	cfg   PipelineConfig
 	sink  Sink
 	spool *Spool
 	c     *Counters
+	opts  atomic.Pointer[IngestOptions] // ayar döngüsü yazar, flush/replay okur
 
 	devices map[string]model.Device
 	dirty   map[string]struct{}
@@ -81,7 +89,74 @@ func NewPipeline(cfg PipelineConfig, sink Sink, spool *Spool, c *Counters) *Pipe
 	for k, v := range cfg.Devices {
 		p.devices[k] = v
 	}
+	p.opts.Store(&IngestOptions{StoreRaw: true})
 	return p
+}
+
+// SetOptions ingest seçeneklerini atomik olarak değiştirir; eşzamanlı güvenlidir.
+// Sonraki flush (ve spool aktarımı) yeni seçeneklerle çalışır.
+func (p *Pipeline) SetOptions(o IngestOptions) {
+	o.Rules = append([]settings.Rule(nil), o.Rules...)
+	p.opts.Store(&o)
+}
+
+// Options güncel seçeneklerin kopyasını döner.
+func (p *Pipeline) Options() IngestOptions {
+	o := *p.opts.Load()
+	o.Rules = append([]settings.Rule(nil), o.Rules...)
+	return o
+}
+
+// ruleMatch kuralın dolu alanları satırla birebir eşitse true döner; boş alan
+// her şeye uyar. Tümü boş kural (doğrulamadan kaçmışsa) hiçbir şeye uymaz.
+func ruleMatch(r settings.Rule, l *model.Log) bool {
+	if r.Type == "" && r.Subtype == "" && r.Action == "" {
+		return false
+	}
+	return (r.Type == "" || r.Type == l.Type) &&
+		(r.Subtype == "" || r.Subtype == l.Subtype) &&
+		(r.Action == "" || r.Action == l.Action)
+}
+
+// applyOptions kurala uyan satırları atar (Filtered), StoreRaw=false ise raw'ı
+// boşaltır. msgs nil değilse logs ile hizalı tutulur (spool'a yalnız kalanlar
+// gider). Ayrıştırılamayan satırların raw'ı tek içerikleri olduğundan korunur.
+func (p *Pipeline) applyOptions(msgs []model.Message, logs []model.Log) ([]model.Message, []model.Log) {
+	o := p.opts.Load()
+	if o.StoreRaw && len(o.Rules) == 0 {
+		return msgs, logs
+	}
+	keptM := msgs[:0:0]
+	keptL := logs[:0]
+	var filtered uint64
+	for i := range logs {
+		l := &logs[i]
+		drop := false
+		for _, r := range o.Rules {
+			if ruleMatch(r, l) {
+				drop = true
+				break
+			}
+		}
+		if drop {
+			filtered++
+			continue
+		}
+		if !o.StoreRaw && l.Type != "unparsed" {
+			l.Raw = ""
+		}
+		keptL = append(keptL, *l)
+		if msgs != nil {
+			keptM = append(keptM, msgs[i])
+		}
+	}
+	if filtered > 0 {
+		p.c.Filtered.Add(filtered)
+	}
+	if msgs == nil {
+		keptM = nil
+	}
+	return keptM, keptL
 }
 
 // Run ctx iptal edilene veya in kapanana dek çalışır; çıkışta son batch'i flush eder.
@@ -178,6 +253,10 @@ func (p *Pipeline) flush(ctx context.Context, msgs []model.Message) {
 	logs := p.parse(msgs)
 	p.count(logs)
 	p.trackDevices(logs)
+	msgs, logs = p.applyOptions(msgs, logs)
+	if len(logs) == 0 {
+		return
+	}
 	if p.open.Load() {
 		// yarı açık: ReplayInterval'de en çok bir canlı batch probe olarak denenir
 		if time.Since(p.lastProbe) >= p.cfg.ReplayInterval {
@@ -357,7 +436,8 @@ func (p *Pipeline) replayOne(ctx context.Context) bool {
 		return false
 	}
 	// Başlamış aktarım kapanışta iptal edilmez (kopya önleme), insertTimeout ile sınırlı.
-	if err := p.insert(context.WithoutCancel(ctx), p.parse(msgs)); err != nil {
+	_, logs := p.applyOptions(nil, p.parse(msgs))
+	if err := p.insert(context.WithoutCancel(ctx), logs); err != nil {
 		slog.Warn("spool aktarımı başarısız, sonraki turda denenecek", "file", path, "err", err)
 		// aynı dosya art arda başarısız ve bu seri boyunca canlı bir insert
 		// başarılı olduysa sink sağlam, dosya zehirlidir: ayır, Dropped'a ekle.
