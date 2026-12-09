@@ -1,0 +1,191 @@
+// Komut api, kyr-analyzer REST API sunucusudur (alt komutlar: healthcheck, hash-password).
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"kyr-analyzer/backend/internal/api"
+	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/internal/config"
+	"kyr-analyzer/backend/internal/store"
+	"kyr-analyzer/backend/migrations"
+
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+
+	_ "time/tzdata"
+)
+
+const (
+	connectTimeout  = 60 * time.Second
+	connectInterval = 2 * time.Second
+	retryLogEvery   = 30 * time.Second
+	healthURL       = "http://127.0.0.1:8080/api/health"
+)
+
+func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "healthcheck":
+			os.Exit(healthcheck(healthURL))
+		case "hash-password":
+			if err := hashPassword(os.Stdin, os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, "hash-password:", err)
+				os.Exit(1)
+			}
+			return
+		}
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(log)
+	if err := run(log); err != nil {
+		log.Error("api başlatılamadı", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := config.LoadAPI()
+	if err != nil {
+		return err
+	}
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stopSig()
+
+	conn, err := connect(sigCtx, log, store.Options{
+		Addr: cfg.ClickHouseAddr, Database: cfg.ClickHouseDB, User: cfg.ClickHouseUser, Password: cfg.ClickHousePassword,
+	})
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	// Migration'ları collector uygular; API bitene dek hazır sayılmaz.
+	var ready atomic.Bool
+	go waitMigrations(sigCtx, log, conn, &ready)
+
+	a := auth.New(auth.Config{
+		User: cfg.AdminUser, PasswordHash: cfg.AdminPasswordHash,
+		SessionTTL: cfg.SessionTTL, Secure: cfg.CookieSecure,
+	}, time.Now)
+	handler := api.NewRouter(api.Options{
+		Store: store.NewReader(conn), Auth: a, Now: time.Now, Log: log,
+		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
+	})
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	log.Info("api dinliyor", "addr", cfg.Addr)
+
+	select {
+	case err := <-errc:
+		return err
+	case <-sigCtx.Done():
+	}
+	log.Info("kapanış başladı")
+	shCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shCtx); err != nil {
+		log.Error("kapanış tamamlanamadı", "err", err)
+	}
+	log.Info("api durdu")
+	return nil
+}
+
+// connect ClickHouse hazır olana dek 60 sn'ye kadar 2 sn aralıkla dener.
+func connect(ctx context.Context, log *slog.Logger, o store.Options) (driver.Conn, error) {
+	deadline := time.Now().Add(connectTimeout)
+	for {
+		conn, err := store.Open(ctx, o)
+		if err == nil {
+			return conn, nil
+		}
+		log.Warn("clickhouse'a bağlanılamadı", "err", err)
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return nil, fmt.Errorf("clickhouse hazır değil: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(connectInterval):
+		}
+	}
+}
+
+// waitMigrations bekleyen migration kalmayana dek 2 sn aralıkla kontrol eder
+// ve bitince ready'yi açar; beklerken en fazla 30 sn'de bir loglar.
+func waitMigrations(ctx context.Context, log *slog.Logger, conn driver.Conn, ready *atomic.Bool) {
+	var lastLog time.Time
+	for {
+		pending, err := store.PendingMigrations(ctx, conn, migrations.FS)
+		if err == nil && len(pending) == 0 {
+			ready.Store(true)
+			log.Info("şema hazır, api hizmete açıldı")
+			return
+		}
+		if time.Since(lastLog) >= retryLogEvery {
+			if err != nil {
+				log.Warn("migration durumu okunamadı", "err", err)
+			} else {
+				log.Info("collector'ın migration'ları uygulaması bekleniyor", "pending", len(pending))
+			}
+			lastLog = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(connectInterval):
+		}
+	}
+}
+
+// hashPassword stdin'den bir satır parola okur, bcrypt hash'ini yazar.
+func hashPassword(in io.Reader, out io.Writer) error {
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	pw := strings.TrimRight(line, "\r\n")
+	if pw == "" {
+		return errors.New("parola boş olamaz")
+	}
+	h, err := auth.HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, h)
+	return err
+}
+
+// healthcheck url'e GET atar; 200 ise 0 döner. (distroless'ta shell/wget yok.)
+func healthcheck(url string) int {
+	c := &http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Get(url)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "healthcheck:", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "healthcheck: durum", resp.StatusCode)
+		return 1
+	}
+	return 0
+}

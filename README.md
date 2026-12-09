@@ -13,7 +13,43 @@ make ch Q="SELECT version(), currentDatabase()"
 
 ## Make hedefleri
 
-`up`, `down`, `logs`, `ps`, `test`, `test-integration`, `ch` (Q boşsa etkileşimli clickhouse-client).
+`up`, `down`, `logs`, `ps`, `test`, `test-integration`, `ch` (Q boşsa etkileşimli clickhouse-client), `admin-password` (API yönetici parolasını sorar, bcrypt hash'ini `.env`'e yazar).
+
+## API
+
+Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${WEB_PORT:-80}` → `80`). Caddy `/api/*` isteklerini `api`'ye iletir, diğer yolları `deploy/caddy/site` altından sunar (Faz 3'e dek yer tutucu sayfa). Zaman damgaları unix milisaniyedir; hata gövdesi `{"error":"..."}`.
+
+| Yol | Açıklama |
+|---|---|
+| `GET /api/health` | Sağlık (oturumsuz); migration'lar bitene dek `503` |
+| `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Oturum (çerez `kyr_session`) |
+| `GET /api/stats/summary`, `/api/stats/timeseries`, `/api/stats/top` | Genel bakış istatistikleri |
+| `GET /api/threats/top` | Tehdit (`type='utm'`) top-N |
+| `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı |
+| `GET /api/devices`, `GET /api/system` | Cihazlar ve sistem durumu |
+
+Health ve login dışındaki her uç nokta oturum ister (yoksa `401`).
+
+**`meta.source`**: yanıtın hangi tablodan okunduğunu gösterir: `raw` (ham `logs`), `1m` (`events_1m`), `1h` (saatlik özet tabloları). Rollup kaynaklarında aralık kova sınırlarına hizalanır; `meta.from`/`meta.to` fiilen sorgulanan aralıktır.
+
+**Kaynak eşikleri**: seri/özet için aralık ≤ 1 sa ham, ≤ 7 gün ve `from` son 90 gün içindeyse `1m`, aksi halde `1h`; top-N/tehdit için aralık ≤ 2 sa ham, aksi halde `1h`. Rollup'ta olmayan bir filtre (alan filtresi, serbest arama `q`, tabloda olmayan `type`) varsa her zaman ham tablo.
+
+**Kimlik doğrulama kurulumu**:
+
+```
+make admin-password      # parolayı sorar; KYR_ADMIN_PASSWORD_HASH'i .env'e tek tırnaklı yazar
+make up
+```
+
+`.env`'de hash tek tırnak içinde olmalıdır (`$` compose'ta yorumlanmasın). Kullanıcı adı `KYR_ADMIN_USER` (varsayılan `admin`). Oturumlar bellektedir: `api` yeniden başlarsa yeniden giriş gerekir. İsteğe bağlı: `KYR_SESSION_TTL`, `KYR_COOKIE_SECURE=true` (HTTPS arkasında), `KYR_QUERY_TIMEOUT`.
+
+```
+curl -c cookies -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<parola>"}' http://127.0.0.1/api/auth/login   # 204
+curl -b cookies "http://127.0.0.1/api/stats/summary?from=$(( ($(date +%s) - 86400) * 1000 ))"
+```
+
+Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/health` `503` döner.
 
 ## Dizinler
 

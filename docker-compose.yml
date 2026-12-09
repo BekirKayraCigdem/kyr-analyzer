@@ -35,6 +35,7 @@ services:
   collector:
     <<: *defaults
     build: ./backend
+    image: kyr-backend:local
     hostname: kyr-collector
     user: "1000:1000"
     env_file: .env
@@ -50,6 +51,46 @@ services:
     stop_grace_period: 30s
     healthcheck:
       test: ["CMD", "/collector", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks: [kyr]
+
+  api:
+    <<: *defaults
+    build: ./backend
+    image: kyr-backend:local
+    hostname: kyr-api
+    user: "1000:1000"
+    env_file: .env
+    entrypoint: ["/api"]
+    expose: ["8080"]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/api", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks: [kyr]
+
+  web:
+    <<: *defaults
+    image: caddy:2-alpine
+    ports:
+      - "${WEB_PORT:-80}:80"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy/site:/srv:ro
+      - ./data/caddy:/data
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/health"]
       interval: 10s
       timeout: 5s
       retries: 3
