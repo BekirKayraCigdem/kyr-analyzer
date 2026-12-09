@@ -77,3 +77,7 @@ export type SystemInfo = {
   last_1h: Counters;
   last_24h: Counters;
 };
+
+export type LogRow = Record<string, unknown>;
+
+export type LogPage = { rows: LogRow[]; next: string };

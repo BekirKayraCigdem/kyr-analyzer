@@ -54,3 +54,10 @@ export function formatTime(ms: number, step?: number, span?: number): string {
   }
   return hm;
 }
+
+// Tam tarih ve saat (saniyeli), tarayıcı saat diliminde: 09.12.2026 14:05:09.
+export function formatDateTime(ms: number): string {
+  const d = new Date(ms);
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  return `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+}

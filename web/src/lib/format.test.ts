@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatCount, formatRate, formatTime } from "./format";
+import { formatBytes, formatCount, formatDateTime, formatRate, formatTime } from "./format";
 
 describe("formatBytes", () => {
   it("biçimlendirir", () => {
@@ -56,5 +56,11 @@ describe("formatTime", () => {
   });
   it("gün adımında tarih", () => {
     expect(formatTime(t, 86_400_000)).toBe("09.12.2026");
+  });
+});
+
+describe("formatDateTime", () => {
+  it("tarih ve saniyeyi gösterir", () => {
+    expect(formatDateTime(new Date(2026, 11, 9, 14, 5, 9).getTime())).toBe("09.12.2026 14:05:09");
   });
 });
