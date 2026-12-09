@@ -22,6 +22,7 @@ import (
 	"kyr-analyzer/backend/internal/store"
 	"kyr-analyzer/backend/migrations"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
 	_ "time/tzdata"
@@ -65,6 +66,7 @@ func run(log *slog.Logger) error {
 
 	conn, err := connect(sigCtx, log, store.Options{
 		Addr: cfg.ClickHouseAddr, Database: cfg.ClickHouseDB, User: cfg.ClickHouseUser, Password: cfg.ClickHousePassword,
+		Settings: serverSettings(cfg.QueryTimeout),
 	})
 	if err != nil {
 		return err
@@ -108,6 +110,18 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("api durdu")
 	return nil
+}
+
+// serverSettings yalnızca API bağlantısına uygulanan sunucu tarafı sınırlardır
+// (collector etkilenmez): paylaşılan ClickHouse'u kontrolsüz bir sorgudan korur,
+// istemci iptali kaybolsa bile sorgu sunucuda da biter ve bağlantı salt okunurdur.
+func serverSettings(queryTimeout time.Duration) clickhouse.Settings {
+	return clickhouse.Settings{
+		"max_execution_time":                 int(queryTimeout/time.Second) + 2,
+		"max_memory_usage":                   1 << 30,
+		"max_bytes_before_external_group_by": 512 << 20,
+		"readonly":                           2, // ayar değişikliğine izin verir, DDL/INSERT'ü engeller
+	}
 }
 
 // connect ClickHouse hazır olana dek 60 sn'ye kadar 2 sn aralıkla dener.

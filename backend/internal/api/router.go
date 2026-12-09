@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
+
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
@@ -121,12 +123,31 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, "sorgu zaman aşımına uğradı")
+	case chCode(err) == chTimeoutExceeded:
+		writeError(w, http.StatusGatewayTimeout, "sorgu zaman aşımına uğradı")
+	case chCode(err) == chMemoryLimitExceeded:
+		writeError(w, http.StatusGatewayTimeout, "sorgu çok büyük, aralığı daraltın")
 	case errors.As(err, &qe):
 		writeError(w, http.StatusBadRequest, qe.Msg)
 	default:
 		s.Log.Error("istek başarısız", "path", r.URL.Path, "err", err)
 		writeError(w, http.StatusInternalServerError, "iç hata")
 	}
+}
+
+// ClickHouse sunucu tarafı sınır istisna kodları (API bağlantısındaki Settings).
+const (
+	chTimeoutExceeded     = 159 // max_execution_time
+	chMemoryLimitExceeded = 241 // max_memory_usage
+)
+
+// chCode hata zincirindeki ClickHouse istisnasının kodunu döndürür; yoksa 0.
+func chCode(err error) int32 {
+	var ex *clickhouse.Exception
+	if errors.As(err, &ex) {
+		return ex.Code
+	}
+	return 0
 }
 
 // isJSON Content-Type application/json (parametreli olabilir) mi.

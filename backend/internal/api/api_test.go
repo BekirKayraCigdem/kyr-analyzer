@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"golang.org/x/crypto/bcrypt"
 
 	"kyr-analyzer/backend/internal/auth"
@@ -244,7 +246,7 @@ func TestProtectedRoutesRequireSession(t *testing.T) {
 func TestLogoutWithoutSession(t *testing.T) {
 	e := newEnv(t)
 	for name, ck := range map[string]*http.Cookie{
-		"çerezsiz":  nil,
+		"çerezsiz": nil,
 		"geçersiz": {Name: auth.CookieName, Value: "yok-boyle-bir-oturum"},
 	} {
 		w := e.do("POST", "/api/auth/logout", "", "", ck)
@@ -441,5 +443,30 @@ func TestUnknownRouteAndMethod(t *testing.T) {
 		if w.Code != 405 || !strings.Contains(w.Header().Get("Content-Type"), "application/json") || decode(t, w)["error"] == "" {
 			t.Errorf("%v = %d %s", c, w.Code, w.Body)
 		}
+	}
+}
+
+func TestClickHouseLimitErrors504(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	for _, tc := range []struct {
+		name string
+		err  error
+		msg  string
+	}{
+		{"159 timeout", &clickhouse.Exception{Code: 159, Name: "DB::Exception", Message: "Timeout exceeded"}, "sorgu zaman aşımına uğradı"},
+		{"241 bellek", fmt.Errorf("özet: %w", &clickhouse.Exception{Code: 241, Name: "DB::Exception", Message: "Memory limit exceeded"}), "sorgu çok büyük, aralığı daraltın"},
+	} {
+		e.fs.err = tc.err
+		w := e.do("GET", "/api/stats/summary", "", "", ck)
+		if w.Code != 504 || decode(t, w)["error"] != tc.msg {
+			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body)
+		}
+	}
+	// Başka bir ClickHouse hatası hâlâ 500 ve ayrıntı sızmaz.
+	e.fs.err = &clickhouse.Exception{Code: 60, Message: "Table doesn't exist"}
+	w := e.do("GET", "/api/stats/summary", "", "", ck)
+	if w.Code != 500 || decode(t, w)["error"] != "iç hata" {
+		t.Errorf("diğer hata: %d %s", w.Code, w.Body)
 	}
 }

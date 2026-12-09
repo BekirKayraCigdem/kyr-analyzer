@@ -16,7 +16,8 @@ import (
 // Options ClickHouse native bağlantı ayarlarıdır.
 type Options struct {
 	Addr, Database, User, Password string
-	DialTimeout                    time.Duration // 0 ise 5s
+	DialTimeout                    time.Duration       // 0 ise 5s
+	Settings                       clickhouse.Settings // isteğe bağlı; her sorguya sunucu tarafı ayar olarak gider
 }
 
 // Open bağlantıyı kurar ve ping ile doğrular.
@@ -29,6 +30,7 @@ func Open(ctx context.Context, o Options) (driver.Conn, error) {
 		Addr:        []string{o.Addr},
 		Auth:        clickhouse.Auth{Database: o.Database, Username: o.User, Password: o.Password},
 		DialTimeout: dt,
+		Settings:    o.Settings,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("clickhouse open: %w", err)
