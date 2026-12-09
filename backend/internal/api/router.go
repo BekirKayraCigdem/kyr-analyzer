@@ -78,7 +78,7 @@ func NewRouter(o Options) http.Handler {
 
 	route("GET", "/api/health", hf(s.health), false)
 	route("POST", "/api/auth/login", hf(s.login), false)
-	route("POST", "/api/auth/logout", hf(s.logout), true)
+	route("POST", "/api/auth/logout", hf(s.logout), false) // oturumsuz da 204 + çerez temizliği
 	route("GET", "/api/auth/me", hf(s.me), true)
 	route("GET", "/api/stats/summary", hf(s.summary), true)
 	route("GET", "/api/stats/timeseries", hf(s.timeseries), true)

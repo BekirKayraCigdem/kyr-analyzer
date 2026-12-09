@@ -239,8 +239,22 @@ func TestProtectedRoutesRequireSession(t *testing.T) {
 			t.Errorf("%s = %d, want 401", p, w.Code)
 		}
 	}
-	if w := e.do("POST", "/api/auth/logout", "", "", nil); w.Code != 401 {
-		t.Errorf("logout = %d, want 401", w.Code)
+}
+
+func TestLogoutWithoutSession(t *testing.T) {
+	e := newEnv(t)
+	for name, ck := range map[string]*http.Cookie{
+		"çerezsiz":  nil,
+		"geçersiz": {Name: auth.CookieName, Value: "yok-boyle-bir-oturum"},
+	} {
+		w := e.do("POST", "/api/auth/logout", "", "", ck)
+		if w.Code != 204 {
+			t.Errorf("%s: logout = %d, want 204", name, w.Code)
+		}
+		sc := w.Header().Get("Set-Cookie")
+		if !strings.Contains(sc, auth.CookieName+"=") || !(strings.Contains(sc, "Max-Age=0") || strings.Contains(sc, "Max-Age=-1") || strings.Contains(sc, "1970")) {
+			t.Errorf("%s: çerez temizlenmedi: %q", name, sc)
+		}
 	}
 }
 

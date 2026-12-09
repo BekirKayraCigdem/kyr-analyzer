@@ -116,3 +116,19 @@ func TestLoadAPI_CookieSecureAndBadValues(t *testing.T) {
 		t.Fatal("gecersiz KYR_SESSION_TTL icin hata bekleniyordu")
 	}
 }
+
+func TestLoadAPI_QueryTimeoutLimit(t *testing.T) {
+	t.Setenv("CLICKHOUSE_PASSWORD", "pw")
+	t.Setenv("KYR_ADMIN_PASSWORD_HASH", "$2a$12$x")
+	t.Setenv("KYR_QUERY_TIMEOUT", "54s")
+	if c, err := LoadAPI(); err != nil || c.QueryTimeout != 54*time.Second {
+		t.Fatalf("54s kabul edilmeli: %v %+v", err, c)
+	}
+	for _, v := range []string{"55s", "90s"} {
+		t.Setenv("KYR_QUERY_TIMEOUT", v)
+		_, err := LoadAPI()
+		if err == nil || !strings.Contains(err.Error(), "KYR_QUERY_TIMEOUT") {
+			t.Errorf("%s için KYR_QUERY_TIMEOUT hatası bekleniyordu: %v", v, err)
+		}
+	}
+}

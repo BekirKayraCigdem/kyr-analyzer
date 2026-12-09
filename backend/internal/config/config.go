@@ -112,6 +112,9 @@ func Load() (Config, error) {
 	return c, nil
 }
 
+// MaxQueryTimeout KYR_QUERY_TIMEOUT için (hariç) üst sınırdır.
+const MaxQueryTimeout = 55 * time.Second
+
 // APIConfig REST API sunucusunun ayarlarıdır.
 type APIConfig struct {
 	Addr string
@@ -148,6 +151,10 @@ func LoadAPI() (APIConfig, error) {
 		env.errs = append(env.errs, errors.New("KYR_ADMIN_PASSWORD_HASH zorunlu"))
 	} else if !strings.HasPrefix(c.AdminPasswordHash, "$2") {
 		env.errs = append(env.errs, errors.New("KYR_ADMIN_PASSWORD_HASH: bcrypt hash'i ($2 ile başlamalı) olmalı"))
+	}
+	// HTTP WriteTimeout 60 sn; sorgu zaman aşımı bunu aşarsa istemci JSON 504 yerine kopan bağlantı görür.
+	if c.QueryTimeout >= MaxQueryTimeout {
+		env.errs = append(env.errs, fmt.Errorf("KYR_QUERY_TIMEOUT: %s'den küçük olmalı", MaxQueryTimeout))
 	}
 	if len(env.errs) > 0 {
 		return APIConfig{}, errors.Join(env.errs...)
