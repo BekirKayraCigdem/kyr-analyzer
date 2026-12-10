@@ -88,6 +88,7 @@ func run(log *slog.Logger) error {
 	// Sağlık dosyası: dinleyiciler açılmadan önce bir kez, sonra periyodik yazılır.
 	startedAt := time.Now()
 	healthCtx, healthCancel := context.WithCancel(context.Background())
+	defer healthCancel()
 	healthDone := make(chan struct{})
 	healthPath := filepath.Join(cfg.SpoolDir, healthFile)
 	writeHealth := func() {
