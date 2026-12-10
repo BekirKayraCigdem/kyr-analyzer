@@ -48,7 +48,7 @@ func TestMigrate_AppliesAllOnce(t *testing.T) {
 		}
 		have[n] = true
 	}
-	for _, n := range []string{"logs", "devices", "events_1m", "events_1h", "talkers_1h", "apps_1h",
+	for _, n := range []string{"logs", "devices", "events_1m", "events_1h", "apps_1h",
 		"countries_1h", "threats_1h", "collector_stats", "settings", "schema_migrations"} {
 		if !have[n] {
 			t.Errorf("tablo yok: %s", n)

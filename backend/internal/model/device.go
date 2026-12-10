@@ -21,4 +21,6 @@ type Stats struct {
 	Spooled, SpoolReplayed, Dropped, UDPKernelDrops   uint64
 	// Filtered filtre kurallarıyla bilinçli olarak atılan satırlardır.
 	Filtered uint64
+	// Rejected kabul listesi nedeniyle reddedilen mesajlardır.
+	Rejected uint64
 }

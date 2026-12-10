@@ -126,8 +126,7 @@ type TopRow struct {
 }
 
 // topDims dim → (rollup tablosu, IP tarafı, IP mi). Ham kaynakta hepsi logs'tur.
-// side dolu olan boyutlar IP başına özetlerden (ips_1h / ips_1d) okunur;
-// talkers_1h (srcip, dstip çifti) top sorgularında okunmaz.
+// side dolu olan boyutlar IP başına özetlerden (ips_1h / ips_1d) okunur.
 var topDims = map[string]struct {
 	table, side string
 	ip          bool

@@ -296,3 +296,11 @@ func TestReplaceZstdLevel_OtherZstdLike(t *testing.T) {
 		t.Fatalf("ZSTD_QAT değiştirilmemeli: %q", got)
 	}
 }
+
+func TestHourTables_NoTalkers(t *testing.T) {
+	for _, tb := range HourTables {
+		if tb == "talkers_1h" {
+			t.Fatal("HourTables talkers_1h içermemeli (0011 ile kaldırıldı)")
+		}
+	}
+}

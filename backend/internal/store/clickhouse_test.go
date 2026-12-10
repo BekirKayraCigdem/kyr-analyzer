@@ -164,13 +164,13 @@ func TestWriter_InsertStats(t *testing.T) {
 	w := NewWriter(conn)
 	ts := time.Now().UTC().Truncate(time.Second)
 	s := model.Stats{Ts: ts, Host: "h1", Received: 1, Parsed: 2, ParseErrors: 3, Truncated: 4,
-		Written: 5, Spooled: 6, SpoolReplayed: 7, Dropped: 8, UDPKernelDrops: 9}
+		Written: 5, Spooled: 6, SpoolReplayed: 7, Dropped: 8, UDPKernelDrops: 9, Filtered: 10, Rejected: 11}
 	if err := w.InsertStats(ctx, s); err != nil {
 		t.Fatal(err)
 	}
 	var g model.Stats
-	err := conn.QueryRow(ctx, "SELECT ts, host, received, parsed, parse_errors, truncated, written, spooled, spool_replayed, dropped, udp_kernel_drops FROM collector_stats").
-		Scan(&g.Ts, &g.Host, &g.Received, &g.Parsed, &g.ParseErrors, &g.Truncated, &g.Written, &g.Spooled, &g.SpoolReplayed, &g.Dropped, &g.UDPKernelDrops)
+	err := conn.QueryRow(ctx, "SELECT ts, host, received, parsed, parse_errors, truncated, written, spooled, spool_replayed, dropped, udp_kernel_drops, filtered, rejected FROM collector_stats").
+		Scan(&g.Ts, &g.Host, &g.Received, &g.Parsed, &g.ParseErrors, &g.Truncated, &g.Written, &g.Spooled, &g.SpoolReplayed, &g.Dropped, &g.UDPKernelDrops, &g.Filtered, &g.Rejected)
 	if err != nil {
 		t.Fatal(err)
 	}

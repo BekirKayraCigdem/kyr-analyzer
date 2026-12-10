@@ -74,7 +74,7 @@ func topEqual(t *testing.T, name string, got, want []TopRow) {
 }
 
 // Top srcip/dstip: 3 gün ips_1h (Hour), 10 gün ips_1d (Day) okur ve ham tabloyla
-// aynı top-N'i ve sayaçları verir. talkers_1h artık okunmaz.
+// aynı top-N'i ve sayaçları verir. talkers_1h kaldırıldı (0011).
 func TestTop_IPRollupsMatchRaw(t *testing.T) {
 	conn, ctx := migrated(t)
 	seedIPs(t, conn)
@@ -123,9 +123,9 @@ func TestTop_IPRollupsMatchRaw(t *testing.T) {
 		check(c)
 	}
 
-	// Kaynak tablolar: talkers_1h ve ips_1d boşaltılınca Hour sonuçları değişmez
+	// Kaynak tablolar: ips_1d boşaltılınca Hour sonuçları değişmez
 	// (ips_1h okunur), Day sonuçları boşalır (ips_1d okunur).
-	for _, tb := range []string{"talkers_1h", "ips_1d"} {
+	for _, tb := range []string{"ips_1d"} {
 		if err := conn.Exec(ctx, "TRUNCATE TABLE "+tb); err != nil {
 			t.Fatal(err)
 		}
@@ -185,7 +185,7 @@ func TestMigration0009_BackfillsIPRollups(t *testing.T) {
 	}
 	seedIPs(t, conn)
 	applied, err := Migrate(ctx, conn, migrations.FS)
-	if err != nil || len(applied) != 1 || applied[0] != "0009_ip_rollups.sql" {
+	if err != nil || len(applied) != 3 || applied[0] != "0009_ip_rollups.sql" {
 		t.Fatalf("applied = %v, %v", applied, err)
 	}
 	checkIPTables(t, ctx, conn, "backfill")

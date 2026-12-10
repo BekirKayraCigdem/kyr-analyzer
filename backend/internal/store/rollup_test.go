@@ -57,7 +57,7 @@ func TestRollups_LongSessionUsesDelta(t *testing.T) {
 	if sent != 12229 || rcvd != 400 || cnt != 2 || sessions != 1 {
 		t.Errorf("events_1m: cnt=%d sessions=%d sent=%d rcvd=%d, 2/1/12229/400 bekleniyordu", cnt, sessions, sent, rcvd)
 	}
-	for _, tbl := range []string{"events_1h", "talkers_1h", "apps_1h", "countries_1h"} {
+	for _, tbl := range []string{"events_1h", "apps_1h", "countries_1h"} {
 		q1(t, ctx, conn, "SELECT sum(cnt), sum(sessions), sum(sent_bytes), sum(rcvd_bytes) FROM "+tbl, &cnt, &sessions, &sent, &rcvd)
 		if sent != 12229 || rcvd != 400 || cnt != 2 || sessions != 1 {
 			t.Errorf("%s: cnt=%d sessions=%d sent=%d rcvd=%d", tbl, cnt, sessions, sent, rcvd)
@@ -76,11 +76,6 @@ func TestRollups_Dimensions(t *testing.T) {
 		AND type='traffic' AND subtype='forward' AND action='close' AND level='notice'`, hour), &sent)
 	if sent != 6436 {
 		t.Errorf("events_1h close: %d", sent)
-	}
-	q1(t, ctx, conn, `SELECT sum(sent_bytes) FROM talkers_1h WHERE vd='root' AND action='accept'
-		AND srcip=toIPv6('::ffff:10.0.0.1') AND dstip=toIPv6('::ffff:8.8.8.8')`, &sent)
-	if sent != 5793 {
-		t.Errorf("talkers_1h accept: %d", sent)
 	}
 	q1(t, ctx, conn, `SELECT sum(sent_bytes) FROM apps_1h WHERE vd='root' AND action='close' AND app='HTTPS.BROWSER' AND appcat='Web.Client'`, &sent)
 	if sent != 6436 {
@@ -153,7 +148,7 @@ func TestMigration0006_BackfillAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(applied) != 4 || applied[0] != "0006_rollups_v2.sql" || applied[3] != "0009_ip_rollups.sql" {
+	if len(applied) != 6 || applied[0] != "0006_rollups_v2.sql" || applied[3] != "0009_ip_rollups.sql" {
 		t.Fatalf("applied = %v", applied)
 	}
 	var sd, rd uint64
@@ -163,7 +158,7 @@ func TestMigration0006_BackfillAndDefaults(t *testing.T) {
 	if sd != 5793+6436+777 || rd != 100+300+11 || td != "snat" || cra != 131072 {
 		t.Errorf("defaults: sd=%d rd=%d td=%q cra=%d", sd, rd, td, cra)
 	}
-	for _, tbl := range []string{"events_1m", "events_1h", "talkers_1h", "apps_1h", "countries_1h"} {
+	for _, tbl := range []string{"events_1m", "events_1h", "apps_1h", "countries_1h"} {
 		var cnt, sessions, sent uint64
 		q1(t, ctx, conn, "SELECT sum(cnt), sum(sessions), sum(sent_bytes) FROM "+tbl, &cnt, &sessions, &sent)
 		if cnt != 3 || sessions != 2 || sent != 5793+6436+777 {
@@ -203,7 +198,7 @@ func TestMigration0007_BackfillsThreatsDstip(t *testing.T) {
 		t.Fatal(err)
 	}
 	applied, err := Migrate(ctx, conn, migrations.FS)
-	if err != nil || len(applied) != 3 || applied[0] != "0007_threats_dstip.sql" || applied[2] != "0009_ip_rollups.sql" {
+	if err != nil || len(applied) != 5 || applied[0] != "0007_threats_dstip.sql" || applied[2] != "0009_ip_rollups.sql" {
 		t.Fatalf("applied = %v, %v", applied, err)
 	}
 	var total, d1 uint64
