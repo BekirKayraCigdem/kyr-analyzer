@@ -26,7 +26,7 @@ ana makinede `data/clickhouse/backups/` olarak görünür. Ek bir volume gerekme
 
 `data/clickhouse/` dizini ClickHouse konteynerinin kullanıcısına (uid 101) aittir ve ana makine kullanıcısı
 okuyamaz; bu yüzden listeleme ve silme işlemleri konteyner içinden yapılır. Dizin ClickHouse tarafından
-oluşturulur, elle `chown` gerekmez.
+oluşturulur; `make backup` ile alınan yedekler için elle `chown` gerekmez (yalnızca dışarıdan kopyalanan dosyalar için gerekir, aşağıya bakın).
 
 Düzenli yedek için örnek cron satırı (her gece 03:00):
 
@@ -41,7 +41,7 @@ make backups
 make restore NAME=kyr-20261210-030000.zip CONFIRM=yes
 ```
 
-`restore` sırasıyla: yedek adını ve dosyanın varlığını doğrular, `CONFIRM=yes` ister, `collector` ve `api`
+`restore` sırasıyla: yedek adını doğrular, `CONFIRM=yes` ister, dosyanın varlığını denetler, `collector` ve `api`
 servislerini durdurur, **mevcut `kyr` veritabanını siler**, yedeği yükler ve servisleri yeniden başlatır.
 Geri yükleme süresince log toplama durur; gelen syslog verisi bu aralıkta kaybolabilir (UDP) veya
 gönderen cihazda birikir (TCP reliable).
@@ -49,10 +49,22 @@ gönderen cihazda birikir (TCP reliable).
 ### Yeni sunucuya taşıma
 
 1. Depoyu yeni sunucuya alın ve eski sunucudaki `.env` dosyasını kopyalayın.
-2. Yedek zip dosyasını yeni sunucuda `data/clickhouse/backups/` altına koyun ve sahipliğini ayarlayın:
-   `sudo chown 101:101 data/clickhouse/backups/kyr-....zip`
-3. `make up` ile yığını başlatın (ClickHouse'un açılıp `kyr` şemasını oluşturmasını bekleyin).
+2. `make up` ile yığını başlatın (ClickHouse'un açılıp `kyr` şemasını oluşturmasını bekleyin).
+   `data/clickhouse/backups/` dizini ClickHouse ilk açıldığında oluşur.
+3. Yedek zip dosyasını kopyalayın ve sahipliğini ayarlayın (dizin uid 101'e ait olduğundan `sudo` gerekir):
+   `sudo cp kyr-....zip data/clickhouse/backups/ && sudo chown 101:101 data/clickhouse/backups/kyr-....zip`
 4. `make restore NAME=kyr-....zip CONFIRM=yes`
+
+### Geri yükleme başarısız olursa
+
+`stop`, `DROP` veya `RESTORE` adımlarından biri hata verirse `make restore` durumu yazdırıp hata koduyla çıkar.
+`collector` ve `api` bilerek **otomatik başlatılmaz**: `kyr` veritabanı silinmiş olabilir ve yarım şemaya veri
+yazılmasını istemeyiz. Servis kapalıyken UDP logları kaybolur; TCP gönderenlerin logları cihazda birikir.
+
+1. Hata mesajını okuyun (örn. bozuk zip, disk dolu) ve nedeni giderin.
+2. Başka bir yedekle tekrar deneyin: `make restore NAME=<başka yedek> CONFIRM=yes` (mevcut `kyr` yeniden silinir, sorun değil).
+3. Hiç yedek işe yaramıyorsa boş şemayla devam edin: `docker compose up -d collector api`
+   (şema migration ile yeniden kurulur; eski veri geri gelmez).
 
 ## Yedekleri sunucu dışına kopyalama
 

@@ -132,10 +132,11 @@ COMPOSE ?= docker compose
 CH_CLI = $(COMPOSE) exec -T clickhouse clickhouse-client -u kyr
 BACKUP_DIR := /var/lib/clickhouse/backups
 KEEP ?= 7
+export KEEP
 
 # Yedek alır; en yeni KEEP adedi dışındakileri budar.
 backup:
-	@case "$(KEEP)" in ''|*[!0-9]*|0) echo "KEEP pozitif tam sayı olmalı" >&2; exit 1;; esac
+	@printf '%s' "$$KEEP" | grep -Eq '^[1-9][0-9]*$$' || { echo "KEEP pozitif tam sayı olmalı (örn. 7)" >&2; exit 1; }
 	@mkdir -p data
 	@need=$$($(CH_CLI) -q "SELECT toUInt64(sum(bytes_on_disk)) FROM system.parts WHERE database = 'kyr' AND active") || exit 1; \
 	free=$$(df --output=avail -B1 data | tail -1 | tr -dc 0-9); \
@@ -143,19 +144,26 @@ backup:
 	@name=kyr-$$(date +%Y%m%d-%H%M%S).zip; \
 	$(CH_CLI) -q "BACKUP DATABASE kyr TO Disk('backups', '$$name')" || exit 1; \
 	echo "yedek alındı: $$name"; \
-	$(COMPOSE) exec -T clickhouse sh -c 'ls -1t $(BACKUP_DIR)/kyr-*.zip 2>/dev/null | tail -n +$$(($(KEEP)+1)) | xargs -r rm --'
+	$(COMPOSE) exec -T clickhouse sh -c 'ls -1 $(BACKUP_DIR)/kyr-*.zip 2>/dev/null | sort -r | tail -n +$$(($$1+1)) | xargs -r rm --' sh "$$KEEP"
 
 # Mevcut yedekleri listeler (en yeni en altta).
 backups:
 	@$(COMPOSE) exec -T clickhouse sh -c 'ls -lhtr $(BACKUP_DIR)/ 2>/dev/null || echo "yedek yok"'
 
 # Kullanım: make restore NAME=kyr-YYYYMMDD-HHMMSS.zip CONFIRM=yes
+# NAME/CONFIRM make tarafından komut metnine açılmaz; komut satırı değişkenleri ortam olarak gelir
+# ve kabukta "$$NAME" ile okunur. Önce regex ile doğrulanır.
+# Başarısızlıkta servisler bilerek yeniden BAŞLATILMAZ (bkz. docs/backup.md).
 restore:
-	@[ -n "$(NAME)" ] || { echo "NAME gerekli (örn. make restore NAME=kyr-20260101-030000.zip CONFIRM=yes; liste: make backups)" >&2; exit 1; }
-	@printf '%s' "$(NAME)" | grep -Eq '^kyr-[0-9]{8}-[0-9]{6}\.zip$$' || { echo "geçersiz yedek adı (kyr-YYYYMMDD-HHMMSS.zip bekleniyor)" >&2; exit 1; }
-	@[ "$(CONFIRM)" = "yes" ] || { echo "geri yükleme mevcut kyr veritabanını siler; CONFIRM=yes ekleyin" >&2; exit 1; }
-	@$(COMPOSE) exec -T clickhouse test -f $(BACKUP_DIR)/$(NAME) || { echo "yedek bulunamadı: $(NAME) (liste: make backups)" >&2; exit 1; }
-	$(COMPOSE) stop collector api
-	$(CH_CLI) -q "DROP DATABASE kyr SYNC"
-	$(CH_CLI) -q "RESTORE DATABASE kyr FROM Disk('backups', '$(NAME)')"
-	$(COMPOSE) up -d collector api
+	@[ -n "$$NAME" ] || { echo "NAME gerekli (örn. make restore NAME=kyr-20260101-030000.zip CONFIRM=yes; liste: make backups)" >&2; exit 1; }
+	@printf '%s' "$$NAME" | grep -Eq '^kyr-[0-9]{8}-[0-9]{6}\.zip$$' || { echo "geçersiz yedek adı (kyr-YYYYMMDD-HHMMSS.zip bekleniyor)" >&2; exit 1; }
+	@[ "$$CONFIRM" = "yes" ] || { echo "geri yükleme mevcut kyr veritabanını siler; CONFIRM=yes ekleyin" >&2; exit 1; }
+	@$(COMPOSE) exec -T clickhouse test -f "$(BACKUP_DIR)/$$NAME" || { echo "yedek bulunamadı veya clickhouse erişilemiyor: $$NAME (liste: make backups)" >&2; exit 1; }
+	@{ $(COMPOSE) stop collector api \
+	&& $(CH_CLI) -q "DROP DATABASE kyr SYNC" \
+	&& $(CH_CLI) -q "RESTORE DATABASE kyr FROM Disk('backups', '$$NAME')" \
+	&& $(COMPOSE) up -d collector api; } || { \
+		echo "geri yükleme başarısız: kyr veritabanı silinmiş olabilir; collector/api durduruldu (otomatik başlatılmadı)." >&2; \
+		echo "UDP logları servis kapalıyken kaybolur; TCP gönderenler cihazda birikir." >&2; \
+		echo "Düzeltmek için: make restore NAME=<başka yedek> CONFIRM=yes veya docker compose up -d collector api (boş şema migration ile yeniden kurulur)" >&2; \
+		exit 1; }
