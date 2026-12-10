@@ -13,6 +13,7 @@ function mockApi(alive: boolean) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      if (url === "/api/auth/me") return new Response(JSON.stringify({ data: { username: "kayra", role: "yonetici" } }), { status: 200 });
       if (url.startsWith("/api/system")) return new Response(JSON.stringify({ data: { collector_alive: alive } }), { status: 200 });
       if (url.startsWith("/api/devices"))
         return new Response(
@@ -78,5 +79,14 @@ describe("TopBar", () => {
     expect(await screen.findByRole("group", { name: "Cihaz seçimi" })).toBeInTheDocument();
     fireEvent.pointerDown(screen.getByTestId("where"));
     expect(screen.queryByRole("group", { name: "Cihaz seçimi" })).toBeNull();
+  });
+
+  it("kullanıcı adını ve rolünü gösterir", async () => {
+    mockApi(true);
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: /kayra/ }));
+    expect(screen.getByText("Yönetici")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Parolamı değiştir" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Çıkış" })).toBeInTheDocument();
   });
 });

@@ -41,9 +41,9 @@ export function consequences(body: Record<string, unknown>, old: Record<string, 
 
 const PROFILE_RAW_WARN = "Bu profil ham mesaj saklamayı kapatır: yeni loglarda ham mesaj saklanmaz.";
 
-type Props = { schema: SettingsSchema; state: SettingsState; used?: number };
+type Props = { schema: SettingsSchema; state: SettingsState; used?: number; readOnly?: boolean };
 
-export function SettingsForm({ schema, state, used }: Props) {
+export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
   const qc = useQueryClient();
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [error, setError] = useState("");
@@ -149,7 +149,7 @@ export function SettingsForm({ schema, state, used }: Props) {
           <span className="field-label">{profileDef.label}</span>
           <div className="profile-buttons">
             {profileDef.enum.map((o) => (
-              <button key={o.value} type="button" aria-pressed={cur("profile") === o.value} onClick={() => pickProfile(o.value)}>
+              <button key={o.value} type="button" disabled={readOnly} aria-pressed={cur("profile") === o.value} onClick={() => pickProfile(o.value)}>
                 {o.label}
               </button>
             ))}
@@ -157,14 +157,18 @@ export function SettingsForm({ schema, state, used }: Props) {
           {profileOffRaw && <p className="field-warn">{PROFILE_RAW_WARN}</p>}
         </div>
       )}
-      {basic.map(field)}
-      <details>
-        <summary>Gelişmiş</summary>
-        {advanced.map(field)}
-      </details>
-      <button type="submit" disabled={busy}>
-        Kaydet
-      </button>
+      <fieldset disabled={readOnly} className="plain-fieldset">
+        {basic.map(field)}
+        <details>
+          <summary>Gelişmiş</summary>
+          {advanced.map(field)}
+        </details>
+      </fieldset>
+      {!readOnly && (
+        <button type="submit" disabled={busy}>
+          Kaydet
+        </button>
+      )}
     </form>
   );
 }

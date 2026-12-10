@@ -124,3 +124,20 @@ button:disabled { opacity: 0.6; cursor: default; }
 .settings details { margin: 16px 0; }
 .settings .stat-list { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 8px; }
 .settings .stat-list dd { margin: 0; }
+
+.tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--text-muted); }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.plain-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.user-menu { position: relative; }
+.user-popover { left: auto; right: 0; min-width: 200px; }
+.user-popover p { margin: 4px 8px; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); }
+.modal { width: min(420px, calc(100vw - 32px)); padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.modal h3 { margin: 0 0 12px; font-size: 1rem; }
+.modal-form { display: flex; flex-direction: column; gap: 12px; }
+.modal-form label { display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: 0.875rem; }
+.modal-actions { display: flex; gap: 8px; align-items: center; }
+.secret { font-size: 1.1rem; user-select: all; overflow-wrap: anywhere; }
+.users { display: flex; flex-direction: column; gap: 12px; }
+.users .row-actions { white-space: nowrap; text-align: right; }

@@ -44,6 +44,7 @@ export function AppRoutes() {
             <Route path="threats" element={<ThreatsPage />} />
             <Route path="devices" element={<DevicesPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="settings/users" element={<SettingsPage initialTab="users" />} />
           </Route>
         </Route>
       </Routes>

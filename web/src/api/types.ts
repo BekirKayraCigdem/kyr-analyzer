@@ -102,3 +102,13 @@ export type SettingDef = {
 export type SettingsSchema = { defs: SettingDef[]; presets: Record<string, Record<string, unknown>> };
 export type SettingsState = { values: Record<string, unknown>; applied: Record<string, string> };
 export type Rule = { type: string; subtype: string; action: string };
+
+export type Role = "yonetici" | "izleyici";
+export type Me = { username: string; role: Role };
+export type UserRow = {
+  username: string;
+  role: Role;
+  disabled: boolean;
+  created_at: number;
+  last_login: number;
+};

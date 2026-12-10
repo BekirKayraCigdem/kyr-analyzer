@@ -33,12 +33,23 @@ export async function apiGet<T>(path: string, params?: URLSearchParams): Promise
   return (await res.json()) as T;
 }
 
-export async function apiPost(path: string, body?: unknown): Promise<void> {
-  await request(path, {
+// Gövde varsa ayrıştırılıp döner (201/200 yanıtları); 204 için undefined.
+export async function apiPost<T = undefined>(path: string, body?: unknown): Promise<T> {
+  const res = await request(path, {
     method: "POST",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  return (await readBody(res)) as T;
+}
+
+async function readBody(res: Response): Promise<unknown> {
+  if (res.status === 204) return undefined;
+  try {
+    return await res.json();
+  } catch {
+    return undefined;
+  }
 }
 
 export async function apiPut(path: string, body: unknown): Promise<void> {
@@ -47,4 +58,16 @@ export async function apiPut(path: string, body: unknown): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export async function apiPatch(path: string, body: unknown): Promise<void> {
+  await request(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function apiDelete(path: string): Promise<void> {
+  await request(path, { method: "DELETE" });
 }

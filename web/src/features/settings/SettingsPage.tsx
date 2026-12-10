@@ -1,12 +1,22 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "../../api/client";
 import type { Envelope, SettingsSchema, SettingsState, SystemInfo } from "../../api/types";
+import { AdminOnly } from "../../app/AdminOnly";
+import { useMe } from "../../app/useMe";
 import { Box } from "../../components/Box";
 import { CollectorHealth } from "./CollectorHealth";
 import { DiskStatus } from "./DiskStatus";
+import { UsersPage } from "../users/UsersPage";
 import { SettingsForm } from "./SettingsForm";
 
-export function SettingsPage() {
+type Tab = "general" | "users" | "backups";
+
+export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
+  const { isAdmin, isViewer } = useMe();
+  const [tab, setTab] = useState<Tab>(initialTab);
+  // Yönetici olmayan kullanıcı yönetici sekmesine düşmez.
+  const active: Tab = tab !== "general" && !isAdmin ? "general" : tab;
   const schema = useQuery({
     queryKey: ["settings-schema"],
     queryFn: () => apiGet<{ data: SettingsSchema }>("/api/settings/schema"),
@@ -32,6 +42,23 @@ export function SettingsPage() {
   return (
     <section className="page settings">
       <h2>Ayarlar</h2>
+      <div role="tablist" className="tabs">
+        <button type="button" role="tab" aria-selected={active === "general"} onClick={() => setTab("general")}>
+          Genel
+        </button>
+        <AdminOnly>
+          <button type="button" role="tab" aria-selected={active === "users"} onClick={() => setTab("users")}>
+            Kullanıcılar
+          </button>
+          <button type="button" role="tab" aria-selected={active === "backups"} onClick={() => setTab("backups")}>
+            Yedekler
+          </button>
+        </AdminOnly>
+      </div>
+      {active === "users" && <UsersPage />}
+      {active === "backups" && <p className="muted">Yedekler yakında.</p>}
+      {active === "general" && (
+        <>
       <Box title="Disk durumu" testId="disk-status" isLoading={sys.isLoading} error={sys.error} empty={!s}>
         {s && <DiskStatus sys={s} />}
       </Box>
@@ -45,13 +72,15 @@ export function SettingsPage() {
         {sch && st && (
           <>
             {state.error && <p className="muted">Ayarlar yenilenemedi: {state.error.message}</p>}
-            <SettingsForm schema={sch} state={st} used={s?.tables.reduce((a, t) => a + t.on_disk, 0)} />
+            <SettingsForm schema={sch} state={st} readOnly={isViewer} used={s?.tables.reduce((a, t) => a + t.on_disk, 0)} />
           </>
         )}
       </Box>
       <Box title="Toplayıcı sağlığı" isLoading={sys.isLoading} error={sys.error} empty={!s}>
         {s && <CollectorHealth sys={s} />}
       </Box>
+        </>
+      )}
     </section>
   );
 }

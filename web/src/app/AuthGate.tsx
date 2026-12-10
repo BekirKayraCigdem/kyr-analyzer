@@ -1,14 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { Navigate, Outlet, useLocation } from "react-router";
-import { ApiError, apiGet } from "../api/client";
+import { ApiError } from "../api/client";
+import { useMe } from "./useMe";
 
 export function AuthGate() {
   const loc = useLocation();
-  const me = useQuery({
-    queryKey: ["me"],
-    queryFn: () => apiGet<{ data: { username: string } }>("/api/auth/me"),
-    retry: false,
-  });
+  const me = useMe();
 
   if (me.error instanceof ApiError && me.error.status === 401) {
     return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
