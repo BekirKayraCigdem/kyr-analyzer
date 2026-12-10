@@ -192,7 +192,7 @@ func TestUsers_LastAdmin409(t *testing.T) {
 		"sil":        {"DELETE", "/api/users/admin", ``},
 	} {
 		w := e.do(r[0], r[1], jsonCT, r[2], ck)
-		if w.Code != 409 || !strings.Contains(w.Body.String(), "son yönetici") {
+		if w.Code != 409 || w.Body.String() != `{"error":"son etkin yönetici kaldırılamaz"}` {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
@@ -295,4 +295,30 @@ func TestChangePassword(t *testing.T) {
 		t.Errorf("password_changed_at: %v", u.PasswordChangedAt)
 	}
 	e.loginAs(t, "izle", "yeniparola123")
+}
+
+func TestChangePassword_RateLimited(t *testing.T) {
+	e := newEnv(t)
+	ck := e.loginAs(t, "izle", "dogru")
+	var code int
+	for i := 0; i < 7; i++ {
+		code = e.do("POST", "/api/auth/password", jsonCT, `{"old":"yanlis","new":"yeniparola123"}`, ck).Code
+	}
+	if code != 429 {
+		t.Fatalf("son = %d, want 429", code)
+	}
+}
+
+func TestPasswordMinCountsCharacters(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	// 9 karakter ama 18 bayt: reddedilmeli.
+	w := e.do("POST", "/api/users", jsonCT, `{"username":"turk","role":"izleyici","password":"şşşşşşşşş"}`, ck)
+	if w.Code != 400 {
+		t.Fatalf("9 karakter: %d %s", w.Code, w.Body)
+	}
+	w = e.do("POST", "/api/users", jsonCT, `{"username":"turk","role":"izleyici","password":"şşşşşşşşşş"}`, ck)
+	if w.Code != 201 {
+		t.Fatalf("10 karakter: %d %s", w.Code, w.Body)
+	}
 }

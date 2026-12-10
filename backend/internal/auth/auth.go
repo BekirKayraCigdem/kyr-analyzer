@@ -48,13 +48,14 @@ type session struct {
 
 // Auth eşzamanlı kullanım için güvenlidir.
 type Auth struct {
-	cfg   Config
-	now   func() time.Time
-	store UserStore
+	cfg         Config
+	now         func() time.Time
+	store       UserStore
+	afterVerify func() // test kancası: bcrypt ile yeniden doğrulama arasında çağrılır
+	dummy       []byte // bilinmeyen kullanıcıda da bcrypt maliyetini ödemek için sahte hash
 
 	mu       sync.Mutex
 	users    map[string]User
-	dummy    map[int][]byte         // bcrypt maliyeti -> sahte hash
 	sessions map[string]session     // token -> oturum
 	fails    map[string][]time.Time // IP -> pencere içindeki başarısız deneme zamanları
 }
@@ -72,12 +73,13 @@ func New(cfg Config, users UserStore, now func() time.Time) *Auth {
 	if cfg.BcryptCost == 0 {
 		cfg.BcryptCost = bcryptCost
 	}
+	dummy, _ := bcrypt.GenerateFromPassword([]byte("kyr-dummy"), cfg.BcryptCost)
 	return &Auth{
+		dummy:    dummy,
 		cfg:      cfg,
 		now:      now,
 		store:    users,
 		users:    map[string]User{},
-		dummy:    map[int][]byte{},
 		sessions: map[string]session{},
 		fails:    map[string][]time.Time{},
 	}
@@ -104,6 +106,12 @@ func (a *Auth) RefreshUsers(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	a.users = m
+	now := a.now()
+	for t, s := range a.sessions {
+		if !now.Before(s.exp) {
+			delete(a.sessions, t)
+		}
+	}
 	a.mu.Unlock()
 	return nil
 }
@@ -139,34 +147,6 @@ func (a *Auth) EnsureBootstrap(ctx context.Context, username, passwordHash strin
 		CreatedAt: now, PasswordChangedAt: now,
 	})
 	return err == nil, err
-}
-
-// Users önbellekteki kullanıcıların kopyasını döndürür.
-func (a *Auth) Users() []User {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([]User, 0, len(a.users))
-	for _, u := range a.users {
-		out = append(out, u)
-	}
-	return out
-}
-
-// dummyHash bilinmeyen kullanıcıda da bcrypt maliyetini ödemek için sahte hash verir. mu tutulmalı.
-func (a *Auth) dummyHash() []byte {
-	cost := a.cfg.BcryptCost
-	for _, u := range a.users {
-		if c, err := bcrypt.Cost([]byte(u.PasswordHash)); err == nil {
-			cost = c
-			break
-		}
-	}
-	h, ok := a.dummy[cost]
-	if !ok {
-		h, _ = bcrypt.GenerateFromPassword([]byte("kyr-dummy"), cost)
-		a.dummy[cost] = h
-	}
-	return h
 }
 
 // HashPassword parolayı bcrypt (cost 12) ile özetler.
@@ -207,7 +187,7 @@ func (a *Auth) Login(ctx context.Context, user, pass, clientIP string) (string, 
 	userOK := found && !u.Disabled
 	hash := []byte(u.PasswordHash)
 	if !userOK {
-		hash = a.dummyHash()
+		hash = a.dummy
 	}
 	a.mu.Unlock()
 
@@ -215,6 +195,17 @@ func (a *Auth) Login(ctx context.Context, user, pass, clientIP string) (string, 
 	if !userOK || !passOK {
 		return "", ErrInvalid
 	}
+	if a.afterVerify != nil {
+		a.afterVerify()
+	}
+	// bcrypt sürerken kullanıcı devre dışı bırakıldı, silindi ya da parolası değiştirildiyse oturum açma.
+	a.mu.Lock()
+	cur, still := a.users[user]
+	if !still || cur.Disabled || cur.PasswordHash != u.PasswordHash {
+		a.mu.Unlock()
+		return "", ErrInvalid
+	}
+	a.mu.Unlock()
 	token, err := a.newSession(user)
 	if err != nil {
 		return "", err
@@ -361,4 +352,24 @@ func ClientIP(r *http.Request) string {
 // CheckPassword parolanın bcrypt özetiyle eşleşip eşleşmediğini söyler.
 func CheckPassword(hash, pw string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil
+}
+
+// ReserveAttempt anahtar için (ör. "pw:kullanıcı") bir deneme hakkı ayırır; sınır aşıldıysa
+// ErrRateLimited döner. Başarılı işlemden sonra ClearAttempts çağrılmalıdır.
+func (a *Auth) ReserveAttempt(key string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.prune(a.now())
+	if len(a.fails[key]) >= maxFails {
+		return ErrRateLimited
+	}
+	a.fails[key] = append(a.fails[key], a.now())
+	return nil
+}
+
+// ClearAttempts anahtarın deneme sayacını sıfırlar.
+func (a *Auth) ClearAttempts(key string) {
+	a.mu.Lock()
+	delete(a.fails, key)
+	a.mu.Unlock()
 }

@@ -13,6 +13,7 @@ import (
 // UserStore users tablosunu yazıcı bağlantıyla okur ve yazar; auth.UserStore uygular.
 type UserStore struct {
 	conn driver.Conn
+	wmu  sync.Mutex // tüm yazımları (oku-değiştir-yaz dahil) sıralar
 	mu   sync.Mutex
 	last time.Time
 }
@@ -118,10 +119,16 @@ func (s *UserStore) insert(ctx context.Context, u auth.User, deleted bool) error
 }
 
 // PutUser kullanıcının tüm alanlarını yeni bir sürüm olarak yazar.
-func (s *UserStore) PutUser(ctx context.Context, u auth.User) error { return s.insert(ctx, u, false) }
+func (s *UserStore) PutUser(ctx context.Context, u auth.User) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	return s.insert(ctx, u, false)
+}
 
 // DeleteUser deleted=1 satırı yazar; mevcut alanlar korunur.
 func (s *UserStore) DeleteUser(ctx context.Context, username string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	rows, err := s.read(ctx, "WHERE username = ?", username)
 	if err != nil {
 		return err
@@ -134,6 +141,10 @@ func (s *UserStore) DeleteUser(ctx context.Context, username string) error {
 
 // TouchLogin son giriş zamanını, diğer alanları koruyarak yeni sürümle yazar.
 func (s *UserStore) TouchLogin(ctx context.Context, username string, at time.Time) error {
+	// Yazım kilidi altında güncel (FINAL) durumdan okunur; böylece eşzamanlı bir
+	// devre dışı bırakma/silme/parola sıfırlama geri alınmaz. Silinmiş ya da yoksa yazılmaz.
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	rows, err := s.read(ctx, "WHERE username = ?", username)
 	if err != nil {
 		return err

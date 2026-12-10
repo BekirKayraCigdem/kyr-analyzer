@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"unicode/utf8"
 
 	"kyr-analyzer/backend/internal/auth"
 )
@@ -39,7 +40,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func checkPassword(pw string) string {
 	switch {
-	case len(pw) < minPasswordLen:
+	case utf8.RuneCountInString(pw) < minPasswordLen:
 		return "parola en az 10 karakter olmalı"
 	case len(pw) > maxPasswordLen:
 		return "parola en çok 72 bayt olmalı"
@@ -115,7 +116,10 @@ func (s *server) usersCreate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.refresh(r)
+	if err := s.refresh(r); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	data := map[string]string{}
 	if generated {
 		data["password"] = pw
@@ -123,13 +127,11 @@ func (s *server) usersCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, envelope{Data: data})
 }
 
-// refresh yazımdan sonra auth önbelleğini yeniler; başarısızlık yalnız loglanır (30 sn döngüsü düzeltir).
-func (s *server) refresh(r *http.Request) {
+// refresh yazımdan sonra auth önbelleğini yeniler; hata çağıran tarafından 500 yapılır.
+func (s *server) refresh(r *http.Request) error {
 	ctx, cancel := s.ctx(r)
 	defer cancel()
-	if err := s.Auth.RefreshUsers(ctx); err != nil {
-		s.Log.Error("kullanıcı önbelleği yenilenemedi", "err", err)
-	}
+	return s.Auth.RefreshUsers(ctx)
 }
 
 // findUser hedef kullanıcıyı ve tüm listeyi döndürür; yoksa 404 yazar.
@@ -150,7 +152,7 @@ func (s *server) findUser(w http.ResponseWriter, r *http.Request, name string) (
 	return auth.User{}, nil, false
 }
 
-const lastAdminMsg = "son yönetici silinemez, devre dışı bırakılamaz veya rolü düşürülemez"
+const lastAdminMsg = "son etkin yönetici kaldırılamaz"
 
 func (s *server) usersPatch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -192,8 +194,11 @@ func (s *server) usersPatch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.refresh(r)
 	s.Auth.DropSessions(name)
+	if err := s.refresh(r); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -215,8 +220,11 @@ func (s *server) usersDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.refresh(r)
 	s.Auth.DropSessions(name)
+	if err := s.refresh(r); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -241,8 +249,11 @@ func (s *server) usersResetPassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.refresh(r)
 	s.Auth.DropSessions(name)
+	if err := s.refresh(r); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]string{"password": pw}})
 }
 
@@ -255,10 +266,16 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur, _ := auth.FromContext(r.Context())
+	key := "pw:" + cur.Username
+	if err := s.Auth.ReserveAttempt(key); err != nil {
+		writeError(w, http.StatusTooManyRequests, "çok fazla başarısız deneme, daha sonra tekrar deneyin")
+		return
+	}
 	if !auth.CheckPassword(cur.PasswordHash, body.Old) {
 		writeError(w, http.StatusBadRequest, "mevcut parola hatalı")
 		return
 	}
+	s.Auth.ClearAttempts(key)
 	if msg := checkPassword(body.New); msg != "" {
 		writeError(w, http.StatusBadRequest, msg)
 		return
@@ -282,8 +299,11 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.refresh(r)
 	s.Auth.DropSessions(cur.Username)
+	if err := s.refresh(r); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	token, err := s.Auth.NewSession(cur.Username)
 	if err != nil {
 		s.fail(w, r, err)

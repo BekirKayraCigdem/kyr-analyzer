@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -80,5 +81,78 @@ func TestUserStore_RoundTrip(t *testing.T) {
 	}
 	if l, _ = s.ListUsers(ctx); len(l) != 2 || l[0].PasswordHash != "$2a$h3" {
 		t.Fatalf("yeniden oluşturma: %+v", l)
+	}
+}
+
+// TestUserStore_TouchLoginNeverUndoesAdminWrites eşzamanlı TouchLogin'in devre dışı
+// bırakma ve silmeyi geri almadığını doğrular.
+func TestUserStore_TouchLoginNeverUndoesAdminWrites(t *testing.T) {
+	conn := newTestDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if _, err := Migrate(ctx, conn, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	s := NewUserStore(conn)
+	base := auth.User{Username: "ali", PasswordHash: "$2a$old", Role: auth.RoleAdmin, CreatedAt: time.Now()}
+	if err := s.PutUser(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = s.TouchLogin(ctx, "ali", time.Now())
+				}
+			}
+		}()
+	}
+	time.Sleep(200 * time.Millisecond)
+	reset := base
+	reset.Disabled, reset.PasswordHash = true, "$2a$new"
+	if err := s.PutUser(ctx, reset); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	close(stop)
+	wg.Wait()
+	l, err := s.ListUsers(ctx)
+	if err != nil || len(l) != 1 || !l[0].Disabled || l[0].PasswordHash != "$2a$new" {
+		t.Fatalf("devre dışı/parola geri alındı: %+v %v", l, err)
+	}
+
+	// Silme sonrası TouchLogin kullanıcıyı geri getirmez.
+	stop = make(chan struct{})
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = s.TouchLogin(ctx, "ali", time.Now())
+				}
+			}
+		}()
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := s.DeleteUser(ctx, "ali"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	close(stop)
+	wg.Wait()
+	if l, _ = s.ListUsers(ctx); len(l) != 0 {
+		t.Fatalf("silinen kullanıcı geri geldi: %+v", l)
 	}
 }

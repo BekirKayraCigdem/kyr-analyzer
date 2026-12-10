@@ -517,3 +517,64 @@ func TestLogin_UnknownUserStillRateLimited(t *testing.T) {
 		t.Fatalf("ErrRateLimited bekleniyordu: %v", err)
 	}
 }
+
+func TestLogin_DisabledDuringBcryptGetsNoSession(t *testing.T) {
+	a, _, fs := newTestStore(t, false)
+	a.afterVerify = func() {
+		u := fs.users["admin"]
+		u.Disabled = true
+		fs.users["admin"] = u
+		_ = a.RefreshUsers(bg)
+	}
+	if _, err := a.Login(bg, "admin", "dogru", "1.1.1.1"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("ErrInvalid bekleniyordu: %v", err)
+	}
+	a.mu.Lock()
+	n := len(a.sessions)
+	a.mu.Unlock()
+	if n != 0 {
+		t.Errorf("oturum açılmamalı, %d", n)
+	}
+}
+
+func TestLogin_PasswordResetDuringBcryptGetsNoSession(t *testing.T) {
+	a, _, fs := newTestStore(t, false)
+	a.afterVerify = func() {
+		u := fs.users["admin"]
+		u.PasswordHash = mustHash(t, "yeni")
+		fs.users["admin"] = u
+		_ = a.RefreshUsers(bg)
+	}
+	if _, err := a.Login(bg, "admin", "dogru", "1.1.1.1"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("ErrInvalid bekleniyordu: %v", err)
+	}
+}
+
+func TestRefreshUsers_PrunesExpiredSessions(t *testing.T) {
+	a, clk := newTest(t, false)
+	_, _ = a.Login(bg, "admin", "dogru", "1.1.1.1")
+	clk.advance(2 * time.Hour)
+	_ = a.RefreshUsers(bg)
+	a.mu.Lock()
+	n := len(a.sessions)
+	a.mu.Unlock()
+	if n != 0 {
+		t.Errorf("süresi dolan oturum silinmeli, kalan %d", n)
+	}
+}
+
+func TestReserveAttempt(t *testing.T) {
+	a, _ := newTest(t, false)
+	for i := 0; i < maxFails; i++ {
+		if err := a.ReserveAttempt("pw:x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.ReserveAttempt("pw:x"); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("ErrRateLimited bekleniyordu: %v", err)
+	}
+	a.ClearAttempts("pw:x")
+	if err := a.ReserveAttempt("pw:x"); err != nil {
+		t.Fatal(err)
+	}
+}
