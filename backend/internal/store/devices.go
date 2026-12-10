@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -13,20 +14,37 @@ type DeviceRow struct {
 	FirstSeen, LastSeen                 time.Time
 	Logs24h, Bytes24h                   uint64
 	EPS1h                               float64
+	// Note, Status (active|blocked), Origin (auto|manual) device_meta'dan gelir;
+	// KeyType "devid" veya "ip" ("ip:" önekli kayıt).
+	Note, Status, Origin, KeyType string
 }
 
 // Devices cihazları LastSeen azalan sırada listeler. Son 24 sa log/bayt
 // toplamı events_1h'den, son 60 dk hızı events_1m'den gelir; now argümandan
 // bağlanır (ClickHouse saatinden bağımsız). Log göndermeyen cihaz 0 alır.
 func (r *Reader) Devices(ctx context.Context, now time.Time) ([]DeviceRow, error) {
-	const sql = `SELECT d.devid, d.devname, d.source_ip, d.transport, d.first_seen, d.last_seen,
-  ifNull(h.logs, 0), ifNull(h.bytes, 0), ifNull(m.cnt, 0)
-FROM devices AS d FINAL
+	// devices ile device_meta devid'de FULL OUTER JOIN edilir: yalnız meta'daki (elle
+	// eklenmiş, henüz görülmemiş) kayıt sıfır istatistikle listelenir; boş olmayan
+	// meta devname'i collector'ınkini ezer. join_use_nulls=0: eksik taraf varsayılan
+	// değer verir, varlık devid != '' ile anlaşılır.
+	const sql = `SELECT b.devid, b.devname, b.source_ip, b.transport, b.first_seen, b.last_seen,
+  ifNull(h.logs, 0), ifNull(h.bytes, 0), ifNull(m.cnt, 0), b.note, b.status, b.origin
+FROM (
+  SELECT if(d.devid != '', d.devid, mt.devid) AS devid,
+         if(mt.devname != '', mt.devname, d.devname) AS devname,
+         if(d.devid != '', d.source_ip, mt.source_ip) AS source_ip,
+         d.transport AS transport, d.first_seen AS first_seen, d.last_seen AS last_seen,
+         mt.note AS note,
+         if(mt.devid != '', toString(mt.status), 'active') AS status,
+         if(mt.devid != '', toString(mt.origin), 'auto') AS origin
+  FROM (SELECT devid, devname, source_ip, transport, first_seen, last_seen FROM devices FINAL) AS d
+  FULL OUTER JOIN (SELECT devid, source_ip, devname, note, status, origin FROM device_meta FINAL) AS mt ON d.devid = mt.devid
+) AS b
 LEFT JOIN (SELECT devid, sum(cnt) AS logs, sum(sent_bytes + rcvd_bytes) AS bytes
-           FROM events_1h WHERE hour >= toDateTime(?, 'UTC') GROUP BY devid) AS h ON d.devid = h.devid
+           FROM events_1h WHERE hour >= toDateTime(?, 'UTC') GROUP BY devid) AS h ON b.devid = h.devid
 LEFT JOIN (SELECT devid, sum(cnt) AS cnt
-           FROM events_1m WHERE minute >= toDateTime(?, 'UTC') GROUP BY devid) AS m ON d.devid = m.devid
-ORDER BY d.last_seen DESC, d.devid`
+           FROM events_1m WHERE minute >= toDateTime(?, 'UTC') GROUP BY devid) AS m ON b.devid = m.devid
+ORDER BY b.last_seen DESC, b.devid`
 	rows, err := r.conn.Query(ctx, sql, now.Add(-24*time.Hour).Unix(), now.Add(-60*time.Minute).Unix())
 	if err != nil {
 		return nil, fmt.Errorf("cihaz listesi: %w", err)
@@ -37,10 +55,14 @@ ORDER BY d.last_seen DESC, d.devid`
 		var d DeviceRow
 		var ip netip.Addr
 		var cnt1m uint64
-		if err := rows.Scan(&d.Devid, &d.Devname, &ip, &d.Transport, &d.FirstSeen, &d.LastSeen, &d.Logs24h, &d.Bytes24h, &cnt1m); err != nil {
+		if err := rows.Scan(&d.Devid, &d.Devname, &ip, &d.Transport, &d.FirstSeen, &d.LastSeen, &d.Logs24h, &d.Bytes24h, &cnt1m, &d.Note, &d.Status, &d.Origin); err != nil {
 			return nil, fmt.Errorf("cihaz tarama: %w", err)
 		}
 		d.SourceIP = ipString(ip)
+		d.KeyType = "devid"
+		if strings.HasPrefix(d.Devid, "ip:") {
+			d.KeyType = "ip"
+		}
 		d.EPS1h = float64(cnt1m) / 3600
 		out = append(out, d)
 	}

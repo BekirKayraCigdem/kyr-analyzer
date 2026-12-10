@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
@@ -86,6 +88,10 @@ func (f *fakeStore) GetLog(ctx context.Context, id string) (map[string]any, bool
 func (f *fakeStore) Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error) {
 	return []store.DeviceRow{{Devid: "FG1", SourceIP: "10.0.0.1", LastSeen: fixedNow}}, f.wait(ctx)
 }
+func (f *fakeStore) UnknownSenders(ctx context.Context) ([]model.UnknownSender, error) {
+	return []model.UnknownSender{{Day: fixedNow, SourceIP: netip.MustParseAddr("10.9.9.9"), DevID: "FGX", DevName: "x",
+		Count: 7, FirstSeen: fixedNow.Add(-time.Hour), LastSeen: fixedNow, Sample: "date=..."}}, f.wait(ctx)
+}
 func (f *fakeStore) System(ctx context.Context, now time.Time) (store.SystemInfo, error) {
 	return store.SystemInfo{DiskTotal: 10, Tables: []store.TableSize{{Name: "logs", Rows: 4}},
 		Last1h: store.Counters{Filtered: 3, Rejected: 2}, Last24h: store.Counters{Filtered: 7, Rejected: 9}}, f.wait(ctx)
@@ -98,6 +104,7 @@ type env struct {
 	fs    *fakeStore
 	set   *fakeSettings
 	users *fakeUsers
+	dev   *fakeDevices
 	auth  *auth.Auth
 	ready bool
 }
@@ -110,7 +117,7 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers()}
+	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers(), dev: newFakeDevices()}
 	now := func() time.Time { return fixedNow }
 	for _, u := range []auth.User{
 		{Username: "admin", Role: auth.RoleAdmin},
@@ -128,6 +135,7 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 		Settings:     e.set,
 		Auth:         e.auth,
 		Users:        e.users,
+		Devices:      e.dev,
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },

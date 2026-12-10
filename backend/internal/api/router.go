@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
@@ -31,7 +34,18 @@ type Store interface {
 	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
 	System(ctx context.Context, now time.Time) (store.SystemInfo, error)
 	DiskTotal(ctx context.Context) (uint64, error)
+	UnknownSenders(ctx context.Context) ([]model.UnknownSender, error)
 }
+
+// DeviceAdmin cihaz yönetimi yazımlarıdır; *store.DeviceAdmin uygular.
+type DeviceAdmin interface {
+	Get(ctx context.Context, devid string) (store.DeviceMeta, bool, error)
+	Put(ctx context.Context, m store.DeviceMeta) error
+	Delete(ctx context.Context, devid string) error
+	Purge(ctx context.Context, devid string, sourceIP netip.Addr) error
+}
+
+var _ DeviceAdmin = (*store.DeviceAdmin)(nil)
 
 var _ Store = (*store.Reader)(nil)
 
@@ -41,6 +55,7 @@ type Options struct {
 	Settings     SettingsStore
 	Auth         *auth.Auth
 	Users        auth.UserStore
+	Devices      DeviceAdmin
 	Now          func() time.Time
 	Log          *slog.Logger
 	QueryTimeout time.Duration
@@ -50,6 +65,7 @@ type Options struct {
 type server struct {
 	Options
 	usersMu sync.Mutex // kullanıcı oku-değiştir-yaz işlemlerini sıralar
+	devMu   sync.Mutex // cihaz oku-değiştir-yaz işlemlerini sıralar
 }
 
 const maxBody = 4 << 10
@@ -110,6 +126,10 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/logs", hf(s.logs), authed)
 	route("GET", "/api/logs/{id}", hf(s.logByID), authed)
 	route("GET", "/api/devices", hf(s.devices), authed)
+	route("GET", "/api/devices/unknown", hf(s.devicesUnknown), authed)
+	route("POST", "/api/devices", hf(s.devicesCreate), adminOnly)
+	route("PATCH", "/api/devices/{devid}", hf(s.devicesPatch), adminOnly)
+	route("DELETE", "/api/devices/{devid}", hf(s.devicesDelete), adminOnly)
 	route("GET", "/api/system", hf(s.system), authed)
 	route("GET", "/api/settings/schema", hf(s.settingsSchema), authed)
 	route("GET", "/api/settings", hf(s.settingsGet), authed)
@@ -122,10 +142,21 @@ func NewRouter(o Options) http.Handler {
 	route("POST", "/api/users/{name}/reset-password", hf(s.usersResetPassword), adminOnly)
 	for _, path := range order {
 		allow := strings.Join(allowed[path], ", ")
-		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+		notAllowed := func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Allow", allow)
 			writeJSON(w, http.StatusMethodNotAllowed, errBody{"yöntem desteklenmiyor"})
-		})
+		}
+		if !strings.HasSuffix(path, "/unknown") {
+			mux.HandleFunc(path, notAllowed)
+			continue
+		}
+		// Yöntemsiz desen, aynı seviyedeki yöntemli {devid} desenleriyle çakışır;
+		// bu yol için kalan yöntemler tek tek kaydedilir.
+		for _, m := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+			if !slices.Contains(allowed[path], m) {
+				mux.HandleFunc(m+" "+path, notAllowed)
+			}
+		}
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errBody{"bulunamadı"})

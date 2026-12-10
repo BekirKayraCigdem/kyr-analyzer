@@ -106,7 +106,7 @@ func run(log *slog.Logger) error {
 	go a.Run(sigCtx)
 
 	handler := api.NewRouter(api.Options{
-		Store: store.NewReader(conn), Settings: settings.NewStore(wconn), Auth: a, Users: users, Now: time.Now, Log: log,
+		Store: store.NewReader(conn), Settings: settings.NewStore(wconn), Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn), Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})
 	srv := &http.Server{

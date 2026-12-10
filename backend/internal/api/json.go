@@ -105,13 +105,18 @@ type deviceJSON struct {
 	Logs24h   uint64  `json:"logs_24h"`
 	Bytes24h  uint64  `json:"bytes_24h"`
 	EPS1h     float64 `json:"eps_1h"`
+	Note      string  `json:"note"`
+	Status    string  `json:"status"`
+	Origin    string  `json:"origin"`
+	KeyType   string  `json:"key_type"`
 }
 
 func toDevices(in []store.DeviceRow) []deviceJSON {
 	out := make([]deviceJSON, 0, len(in))
 	for _, d := range in {
 		out = append(out, deviceJSON{d.Devid, d.Devname, d.SourceIP, d.Transport,
-			ms(d.FirstSeen), ms(d.LastSeen), d.Logs24h, d.Bytes24h, d.EPS1h})
+			ms(d.FirstSeen), ms(d.LastSeen), d.Logs24h, d.Bytes24h, d.EPS1h,
+			d.Note, d.Status, d.Origin, d.KeyType})
 	}
 	return out
 }

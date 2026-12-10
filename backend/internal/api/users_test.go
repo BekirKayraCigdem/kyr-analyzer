@@ -222,6 +222,9 @@ var writeRoutes = []struct{ Method, Path string }{
 	{"PATCH", "/api/users/x"},
 	{"DELETE", "/api/users/x"},
 	{"POST", "/api/users/x/reset-password"},
+	{"POST", "/api/devices"},
+	{"PATCH", "/api/devices/x"},
+	{"DELETE", "/api/devices/x"},
 }
 
 func TestViewerGets403OnEveryWrite(t *testing.T) {
