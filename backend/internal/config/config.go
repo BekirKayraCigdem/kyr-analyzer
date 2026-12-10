@@ -129,6 +129,9 @@ type APIConfig struct {
 	AgentDir          string // host ajanı dizini (status.json, requests/, jobs/, exports/)
 }
 
+// tlsEnabled KYR_TLS_MODE değerinin TLS sonlandırdığını (internal, acme) söyler.
+func tlsEnabled(mode string) bool { return mode == "internal" || mode == "acme" }
+
 // LoadAPI ortam değişkenlerinden APIConfig üretir; geçersiz değer, eksik
 // ClickHouse parolası veya eksik/bcrypt olmayan yönetici hash'i hatadır.
 func LoadAPI() (APIConfig, error) {
@@ -142,9 +145,10 @@ func LoadAPI() (APIConfig, error) {
 		AdminUser:          str("KYR_ADMIN_USER", "admin"),
 		AdminPasswordHash:  os.Getenv("KYR_ADMIN_PASSWORD_HASH"),
 		SessionTTL:         env.dur("KYR_SESSION_TTL", 168*time.Hour),
-		CookieSecure:       env.boolean("KYR_COOKIE_SECURE", false),
-		QueryTimeout:       env.dur("KYR_QUERY_TIMEOUT", 15*time.Second),
-		AgentDir:           str("KYR_AGENT_DIR", "/data/agent"),
+		// KYR_COOKIE_SECURE verilmişse ona uyulur; verilmemişse TLS açıkken (internal/acme) Secure.
+		CookieSecure: env.boolean("KYR_COOKIE_SECURE", tlsEnabled(os.Getenv("KYR_TLS_MODE"))),
+		QueryTimeout: env.dur("KYR_QUERY_TIMEOUT", 15*time.Second),
+		AgentDir:     str("KYR_AGENT_DIR", "/data/agent"),
 	}
 	if c.ClickHousePassword == "" {
 		env.errs = append(env.errs, errors.New("CLICKHOUSE_PASSWORD zorunlu"))

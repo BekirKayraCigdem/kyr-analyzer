@@ -90,6 +90,11 @@ services:
     image: kyr-web:local
     ports:
       - "${WEB_PORT:-80}:80"
+      - "${WEB_TLS_PORT:-443}:443"
+    environment:
+      KYR_TLS_MODE: ${KYR_TLS_MODE:-off}
+      KYR_TLS_DOMAIN: ${KYR_TLS_DOMAIN:-}
+      KYR_TLS_EMAIL: ${KYR_TLS_EMAIL:-}
     volumes:
       - ./data/caddy:/data
     depends_on:

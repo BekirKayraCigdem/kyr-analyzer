@@ -1,4 +1,4 @@
-:80 {
+(app) {
 	encode zstd gzip
 
 	header {
@@ -25,3 +25,5 @@
 		file_server
 	}
 }
+
+import /etc/caddy/modes/{$KYR_TLS_MODE:off}.caddy

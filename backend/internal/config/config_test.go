@@ -135,3 +135,30 @@ func TestLoadAPI_QueryTimeoutLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestCookieSecureDerivation(t *testing.T) {
+	t.Setenv("CLICKHOUSE_PASSWORD", "pw")
+	t.Setenv("KYR_ADMIN_PASSWORD_HASH", "$2a$12$x")
+	cases := []struct {
+		secure, mode string
+		want         bool
+	}{
+		{"", "", false},
+		{"", "off", false},
+		{"", "internal", true},
+		{"", "acme", true},
+		{"false", "acme", false},
+		{"true", "off", true},
+	}
+	for _, tc := range cases {
+		t.Setenv("KYR_COOKIE_SECURE", tc.secure)
+		t.Setenv("KYR_TLS_MODE", tc.mode)
+		c, err := LoadAPI()
+		if err != nil {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		if c.CookieSecure != tc.want {
+			t.Errorf("secure=%q mode=%q: CookieSecure=%v, beklenen %v", tc.secure, tc.mode, c.CookieSecure, tc.want)
+		}
+	}
+}

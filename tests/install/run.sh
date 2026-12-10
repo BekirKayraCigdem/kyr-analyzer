@@ -116,6 +116,34 @@ if [ "${1:-}" = "--inner" ]; then
   check "kirli agac die cikis 1" test "$rc" -eq 1
   check "die sonrasi da geri yukleme yazdirilir" grep -q "chown -h 1234:1234" <<<"$out"
 
+  # --- Task 10: HTTPS modlari ---
+  out=$(bash /repo/install.sh --dry-run --tls internal git@github.com:o/r.git 2>&1); rc=$?
+  ip1=$(hostname -I 2>/dev/null | awk '{print $1}')
+  check "tls-internal-default-domain cikis 0" test "$rc" -eq 0
+  check "tls-internal-default-domain: alan adi hostname -I ilk adresi" bash -c 'grep -q "KYR_TLS_DOMAIN=$2" <<<"$1" && [ -n "$2" ]' _ "$out" "$ip1"
+  check "tls-internal KYR_TLS_MODE yazilir" grep -q "KYR_TLS_MODE=internal" <<<"$out"
+  out=$(bash /repo/install.sh --dry-run --tls acme git@github.com:o/r.git 2>&1); rc=$?
+  check "tls-acme-requires-domain-email cikis 1" test "$rc" -eq 1
+  check "tls-acme-requires-domain-email mesaji" grep -q "acme için --domain ve --email gerekli" <<<"$out"
+  out=$(bash /repo/install.sh --dry-run --tls acme --domain kyr.test git@github.com:o/r.git 2>&1); rc=$?
+  check "acme email olmadan cikis 1" test "$rc" -eq 1
+  out=$(bash /repo/install.sh --dry-run --tls acme --domain kyr.test --email a@kyr.test git@github.com:o/r.git 2>&1); rc=$?
+  check "acme domain+email cikis 0" test "$rc" -eq 0
+  out=$(bash /repo/install.sh --dry-run --tls bogus git@github.com:o/r.git 2>&1); rc=$?
+  check "gecersiz tls modu cikis 1" test "$rc" -eq 1
+  # configure_env: TLS degiskenleri yalniz eksikse yazilir, mevcut deger korunur.
+  d=$(mktemp -d); cp /repo/.env.example "$d/.env.example"
+  ( # shellcheck disable=SC1091
+    source /repo/install.sh; export TLS_MODE=internal TLS_DOMAIN=kyr.test TLS_EMAIL=""; configure_env "$d" ) >/dev/null 2>&1
+  check "yeni .env'e tls degiskenleri yazildi" bash -c "grep -q '^KYR_TLS_MODE=internal\$' '$d/.env' && grep -q '^KYR_TLS_DOMAIN=kyr.test\$' '$d/.env' && grep -q '^KYR_TLS_EMAIL=\$' '$d/.env'"
+  ( # shellcheck disable=SC1091
+    source /repo/install.sh; export TLS_MODE=acme TLS_DOMAIN=baska.test TLS_EMAIL=x@y.z; configure_env "$d" ) >/dev/null 2>&1
+  check "mevcut tls degerleri ezilmedi" bash -c "grep -q '^KYR_TLS_MODE=internal\$' '$d/.env' && grep -q '^KYR_TLS_DOMAIN=kyr.test\$' '$d/.env' && [ \$(grep -c '^KYR_TLS_MODE=' '$d/.env') -eq 1 ]"
+  d=$(mktemp -d); printf 'CLICKHOUSE_PASSWORD=x\nSENTINEL=1\n' > "$d/.env"; cp /repo/.env.example "$d/.env.example"
+  ( # shellcheck disable=SC1091
+    source /repo/install.sh; configure_env "$d" ) >/dev/null 2>&1
+  check "eski .env'e eksik tls degiskenleri eklenir (off)" bash -c "grep -q '^KYR_TLS_MODE=off\$' '$d/.env' && grep -q '^SENTINEL=1\$' '$d/.env' && grep -q '^CLICKHOUSE_PASSWORD=x\$' '$d/.env'"
+
   exit "$fail"
 fi
 

@@ -3,6 +3,7 @@
 #
 # Kullanım:
 #   sudo bash install.sh git@github.com:<kullanici>/<repo>.git [--dry-run] [--no-docker-install]
+#                        [--tls off|internal|acme] [--domain <ad>] [--email <eposta>]
 #
 # Ortam değişkenleri:
 #   KYR_REPO                repo adresi ($1 yerine)
@@ -34,6 +35,9 @@ DOCKER_INSTALL=1
 REPO_URL=""
 CODENAME=""
 GENERATED_PASSWORD=""
+TLS_MODE=off
+TLS_DOMAIN=""
+TLS_EMAIL=""
 
 log()  { printf '%s\n' "$*"; }
 warn() { printf '%s\n' "$*" >&2; }
@@ -80,6 +84,9 @@ Kullanım: sudo bash install.sh git@github.com:<kullanici>/<repo>.git [seçenekl
 Seçenekler:
   --dry-run             Komutları çalıştırmadan yalnızca yazdırır
   --no-docker-install   Docker'ın kurulu olduğunu varsayar, kurmaz
+  --tls MOD             HTTPS modu: off (varsayılan), internal (Caddy iç CA), acme (Let's Encrypt)
+  --domain AD           internal/acme için alan adı (internal'da varsayılan: sunucunun ilk IP'si)
+  --email EPOSTA        acme için Let's Encrypt e-postası
   -h, --help            Bu yardım
 
 Ortam: KYR_REPO, KYR_DIR (varsayılan /opt/kyr-analyzer), KYR_ADMIN_PASSWORD
@@ -91,6 +98,9 @@ parse_args() {
     case "$1" in
       --dry-run) DRY_RUN=1 ;;
       --no-docker-install) DOCKER_INSTALL=0 ;;
+      --tls) [ $# -ge 2 ] || die "--tls için değer gerekli"; TLS_MODE=$2; shift ;;
+      --domain) [ $# -ge 2 ] || die "--domain için değer gerekli"; TLS_DOMAIN=$2; shift ;;
+      --email) [ $# -ge 2 ] || die "--email için değer gerekli"; TLS_EMAIL=$2; shift ;;
       -h|--help) usage; exit 0 ;;
       -*) usage >&2; die "bilinmeyen seçenek: $1" ;;
       *)
@@ -101,6 +111,41 @@ parse_args() {
     shift
   done
   [ -n "$REPO_URL" ] || REPO_URL="${KYR_REPO:-}"
+  validate_tls
+}
+
+# validate_tls: --tls/--domain/--email tutarlılığı; internal'da alan adı yoksa ilk IP.
+validate_tls() {
+  case "$TLS_MODE" in
+    off|internal|acme) ;;
+    *) die "geçersiz --tls değeri: '$TLS_MODE' (off, internal veya acme)" ;;
+  esac
+  if [ "$TLS_MODE" = acme ] && { [ -z "$TLS_DOMAIN" ] || [ -z "$TLS_EMAIL" ]; }; then
+    die "acme için --domain ve --email gerekli"
+  fi
+  if [ "$TLS_MODE" = internal ] && [ -z "$TLS_DOMAIN" ]; then
+    TLS_DOMAIN=$(hostname -I 2>/dev/null | awk '{print $1}')
+    [ -n "$TLS_DOMAIN" ] || die "sunucu IP'si bulunamadı; internal için --domain verin"
+  fi
+  [[ -z "$TLS_DOMAIN" || "$TLS_DOMAIN" =~ ^[A-Za-z0-9.:-]+$ ]] || die "geçersiz --domain: '$TLS_DOMAIN'"
+  [[ -z "$TLS_EMAIL" || "$TLS_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || die "geçersiz --email: '$TLS_EMAIL'"
+}
+
+# ensure_tls_env <.env>: KYR_TLS_MODE/DOMAIN/EMAIL yalnızca eksikse eklenir (mevcut değer ezilmez).
+ensure_tls_env() {
+  local envf=$1 key val
+  for key in KYR_TLS_MODE KYR_TLS_DOMAIN KYR_TLS_EMAIL; do
+    case $key in
+      KYR_TLS_MODE) val=$TLS_MODE ;;
+      KYR_TLS_DOMAIN) val=$TLS_DOMAIN ;;
+      *) val=$TLS_EMAIL ;;
+    esac
+    if [ "$DRY_RUN" -eq 1 ]; then
+      printf '  + .env'"'"'de yoksa eklenir: %s=%s\n' "$key" "$val"
+    elif ! grep -q "^$key=" "$envf"; then
+      printf '%s=%s\n' "$key" "$val" >> "$envf"
+    fi
+  done
 }
 
 # Adım 1: root + Ubuntu + repo adresi doğrulaması
@@ -382,11 +427,13 @@ configure_env() {
   local dir=${1:-$KYR_DIR}
   step 6 ".env yapılandırması"
   if [ -f "$dir/.env" ]; then
-    log ".env zaten var; dokunulmadı."
+    log ".env zaten var; mevcut değerlere dokunulmadı."
+    ensure_tls_env "$dir/.env"
     return 0
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '  + cp .env.example .env; CLICKHOUSE_PASSWORD rastgele (openssl rand -hex 16 eşdeğeri) atanır; chmod 600\n'
+    ensure_tls_env "$dir/.env"
     return 0
   fi
   if [ -n "$(ls -A "$dir/data/clickhouse" 2>/dev/null || true)" ]; then
@@ -396,6 +443,7 @@ configure_env() {
   pw=$(rand_hex 16)
   ( umask 077; sed "s/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=$pw/" "$dir/.env.example" > "$dir/.env" )
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then chown "$SUDO_USER": "$dir/.env"; fi
+  ensure_tls_env "$dir/.env"
   log ".env oluşturuldu (CLICKHOUSE_PASSWORD rastgele üretildi)."
 }
 
@@ -536,7 +584,15 @@ print_summary() {
   tcp=$(env_get "$envf" SYSLOG_TCP_PORT);          tcp=${tcp:-514}
   rel=$(env_get "$envf" SYSLOG_TCP_RELIABLE_PORT); rel=${rel:-601}
   log "Kurulum tamamlandı."
-  log "  Panel        : http://${ip:-<sunucu-ip>}:${web}"
+  local tls tlsdom tlsport
+  tls=$(env_get "$envf" KYR_TLS_MODE); tls=${tls:-off}
+  tlsdom=$(env_get "$envf" KYR_TLS_DOMAIN)
+  tlsport=$(env_get "$envf" WEB_TLS_PORT); tlsport=${tlsport:-443}
+  if [ "$tls" = off ]; then
+    log "  Panel        : http://${ip:-<sunucu-ip>}:${web}"
+  else
+    log "  Panel        : https://${tlsdom:-${ip:-<sunucu-ip>}}$([ "$tlsport" = 443 ] || printf ':%s' "$tlsport")  (TLS: $tls)"
+  fi
   log "  Kullanıcı    : $user"
   if [ -n "$GENERATED_PASSWORD" ]; then
     log "  Parola       : $GENERATED_PASSWORD   (rastgele üretildi; adım 7'de de gösterilmişti, kaydedin)"
