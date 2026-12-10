@@ -184,7 +184,7 @@ func TestSystemFields(t *testing.T) {
 	ck := e.login(t)
 	w := e.do("GET", "/api/system", "", "", ck)
 	d := decode(t, w)["data"].(map[string]any)
-	for k, want := range map[string]float64{"disk_cap": 0, "filtered_1h": 3, "filtered_24h": 7} {
+	for k, want := range map[string]float64{"disk_cap": 0, "filtered_1h": 3, "filtered_24h": 7, "rejected_1h": 2, "rejected_24h": 9} {
 		if v, ok := d[k]; !ok || v.(float64) != want {
 			t.Fatalf("%s: %v, want %v", k, d[k], want)
 		}

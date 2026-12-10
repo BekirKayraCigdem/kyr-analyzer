@@ -65,7 +65,7 @@ func TestNormalize_OK(t *testing.T) {
 
 func TestDefs(t *testing.T) {
 	want := []string{"retention.raw_days", "retention.disk_cap_gb", "profile", "compression.level",
-		"ingest.store_raw", "retention.minute_days", "retention.hour_days", "filters.rules"}
+		"ingest.store_raw", "retention.minute_days", "retention.hour_days", "filters.rules", "devices.accept_mode"}
 	ds := Defs()
 	if len(ds) != len(want) {
 		t.Fatalf("%d tanım", len(ds))

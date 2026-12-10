@@ -73,8 +73,8 @@ func TestSystem_WithData(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []model.Stats{
-		{Ts: now.Add(-30 * time.Second), Host: "h", Received: 10, Parsed: 9, Written: 9, Dropped: 1, Filtered: 3},
-		{Ts: now.Add(-2 * time.Hour), Host: "h", Received: 5, Parsed: 5, Written: 5, UDPKernelDrops: 2, Filtered: 4},
+		{Ts: now.Add(-30 * time.Second), Host: "h", Received: 10, Parsed: 9, Written: 9, Dropped: 1, Filtered: 3, Rejected: 2},
+		{Ts: now.Add(-2 * time.Hour), Host: "h", Received: 5, Parsed: 5, Written: 5, UDPKernelDrops: 2, Filtered: 4, Rejected: 5},
 	} {
 		if err := w.InsertStats(ctx, s); err != nil {
 			t.Fatal(err)
@@ -92,6 +92,9 @@ func TestSystem_WithData(t *testing.T) {
 	}
 	if si.Last1h.Filtered != 3 || si.Last24h.Filtered != 7 {
 		t.Fatalf("filtered: 1h=%d 24h=%d", si.Last1h.Filtered, si.Last24h.Filtered)
+	}
+	if si.Last1h.Rejected != 2 || si.Last24h.Rejected != 7 {
+		t.Fatalf("rejected: 1h=%d 24h=%d", si.Last1h.Rejected, si.Last24h.Rejected)
 	}
 	if si.Last24h.Received != 15 || si.Last24h.Parsed != 14 || si.Last24h.Written != 14 || si.Last24h.UDPKernelDrops != 2 {
 		t.Fatalf("Last24h %+v", si.Last24h)

@@ -132,13 +132,15 @@ func run(log *slog.Logger) error {
 	janitor := retention.NewJanitor(chStore, retention.SettingsCap(setStore), spool.Size, log)
 	janitor.RawDays = retention.SettingsRawDays(setStore)
 	go func() { defer func() { bgDone <- struct{}{} }(); applier.Run(bgCtx) }()
+	regDone := make(chan struct{})
+	go func() { defer close(regDone); registryLoop(bgCtx, log, writer, pipe) }()
 	go func() { defer func() { bgDone <- struct{}{} }(); janitor.Run(bgCtx) }()
 
 	statsCtx, statsCancel := context.WithCancel(context.Background())
 	statsDone := make(chan struct{})
 	go func() {
 		defer close(statsDone)
-		statsLoop(statsCtx, log, cfg, writer, counters, srv)
+		statsLoop(statsCtx, log, cfg, writer, counters, srv, pipe)
 	}()
 
 	<-sigCtx.Done()
@@ -156,6 +158,7 @@ func run(log *slog.Logger) error {
 	<-healthDone
 	<-bgDone
 	<-bgDone
+	<-regDone
 	log.Info("collector durdu")
 	return nil
 }
@@ -199,6 +202,59 @@ func ingestHooks(pipe *ingest.Pipeline) []settings.Hook {
 			pipe.SetOptions(o)
 			return nil
 		}},
+		{Key: "devices.accept_mode", Local: true, Apply: func(_ context.Context, v any) error {
+			m, ok := v.(string)
+			if !ok || (m != ingest.AcceptAuto && m != ingest.AcceptRegistered) {
+				return fmt.Errorf("geçersiz değer: %v", v)
+			}
+			pipe.SetAcceptMode(m)
+			return nil
+		}},
+	}
+}
+
+// registryInterval kabul kayıt defterinin yenileme aralığıdır.
+const registryInterval = 10 * time.Second
+
+// registryLoop kayıt defterini hemen ve sonra her registryInterval'de yükler.
+// Hatada önceki kayıt defteri korunur (ilk yüklemeden önce her şey kabul edilir).
+func registryLoop(ctx context.Context, log *slog.Logger, w *store.Writer, pipe *ingest.Pipeline) {
+	load := func() {
+		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		reg, err := w.LoadRegistry(lctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Warn("cihaz kayıt defteri yüklenemedi, önceki korunuyor", "err", err)
+			}
+			return
+		}
+		pipe.SetRegistry(reg)
+	}
+	load()
+	t := time.NewTicker(registryInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			load()
+		}
+	}
+}
+
+// drainUnknown biriken kayıtsız gönderici özetlerini yazar; hata sayaçları
+// etkilemez (reddedilen sayısı Rejected'da zaten tutulur), özet kaybolur.
+func drainUnknown(log *slog.Logger, w *store.Writer, pipe *ingest.Pipeline) {
+	us := pipe.DrainUnknown()
+	if len(us) == 0 {
+		return
+	}
+	ictx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := w.InsertUnknownSenders(ictx, us); err != nil {
+		log.Warn("kayıtsız göndericiler yazılamadı", "count", len(us), "err", err)
 	}
 }
 
@@ -284,7 +340,7 @@ func udpPort(addr string) (int, bool) {
 	return n, err == nil && n > 0
 }
 
-func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *store.Writer, c *ingest.Counters, srv *syslog.Server) {
+func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *store.Writer, c *ingest.Counters, srv *syslog.Server, pipe *ingest.Pipeline) {
 	host, _ := os.Hostname()
 	port, havePort := udpPort(cfg.UDPAddr)
 	if cfg.UDPAddr == "" {
@@ -311,6 +367,7 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 		prev.SpoolReplayed += d.SpoolReplayed
 		prev.Dropped += d.Dropped
 		prev.Filtered += d.Filtered
+		prev.Rejected += d.Rejected
 		tr := srv.Truncated()
 		d.Truncated, prevTrunc = tr-prevTrunc, tr
 		// Dinleyicinin kapanışta iletemediği mesajlar da dropped'a sayılır.
@@ -328,6 +385,7 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 			}
 		}
 		d.Host, d.Ts = host, time.Now().UTC()
+		drainUnknown(log, w, pipe)
 		// ctx iptal olmuş olabilir (son yazım): taze bağlam kullan.
 		ictx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

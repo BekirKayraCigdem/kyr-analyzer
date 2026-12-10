@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,6 +52,12 @@ type Pipeline struct {
 	c     *Counters
 	opts  atomic.Pointer[IngestOptions] // ayar döngüsü yazar, flush/replay okur
 
+	// Kabul kararı: yalnız canlı flush'ta uygulanır (spool aktarımında asla).
+	acceptMode atomic.Value // string
+	registry   atomic.Pointer[model.DeviceRegistry]
+	unkMu      sync.Mutex
+	unknown    map[unknownKey]*model.UnknownSender
+
 	devices map[string]model.Device
 	dirty   map[string]struct{}
 	seed    chan map[string]model.Device // kayıt defteri yalnız Run goroutine'ine aittir
@@ -94,11 +101,13 @@ func NewPipeline(cfg PipelineConfig, sink Sink, spool *Spool, c *Counters) *Pipe
 	p := &Pipeline{cfg: cfg, sink: sink, spool: spool, c: c,
 		devices: make(map[string]model.Device, len(cfg.Devices)),
 		dirty:   map[string]struct{}{},
+		unknown: map[unknownKey]*model.UnknownSender{},
 		seed:    make(chan map[string]model.Device, 4)}
 	for k, v := range cfg.Devices {
 		p.devices[k] = v
 	}
 	p.opts.Store(&IngestOptions{StoreRaw: true})
+	p.acceptMode.Store(AcceptAuto)
 	// İlk sağlık yazımı Run'dan önce olabilir: nabız kurulumda başlar.
 	p.beat.Store(time.Now().UnixMilli())
 	return p
@@ -264,6 +273,7 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan model.Message) error {
 func (p *Pipeline) flush(ctx context.Context, msgs []model.Message) {
 	logs := p.parse(msgs)
 	p.count(logs)
+	msgs, logs = p.acceptRows(msgs, logs)
 	p.trackDevices(logs)
 	// Canlı yolda filtrelenenler hemen sayılır; spool'a yazılmadıkları için
 	// tekrar sayılmazlar.
@@ -513,4 +523,98 @@ func (p *Pipeline) replayOne(ctx context.Context) bool {
 		return false
 	}
 	return true
+}
+
+type unknownKey struct {
+	day   time.Time
+	ip    netip.Addr
+	devid string
+}
+
+const (
+	unknownSampleLen = 200
+	maxUnknownKeys   = 10000
+)
+
+// SetAcceptMode kabul modunu ("auto" | "registered") atomik değiştirir.
+func (p *Pipeline) SetAcceptMode(mode string) { p.acceptMode.Store(mode) }
+
+// SetRegistry kabul kararında kullanılan kayıt defterini atomik değiştirir.
+func (p *Pipeline) SetRegistry(r *model.DeviceRegistry) { p.registry.Store(r) }
+
+// acceptRows reddedilen satırları ayıklar (Rejected sayar, bilinmeyen gönderici
+// olarak kaydeder); msgs logs ile hizalı tutulur. Yalnız canlı flush çağırır.
+func (p *Pipeline) acceptRows(msgs []model.Message, logs []model.Log) ([]model.Message, []model.Log) {
+	reg := p.registry.Load()
+	if reg == nil {
+		return msgs, logs
+	}
+	mode, _ := p.acceptMode.Load().(string)
+	keptM := msgs[:0:0]
+	keptL := logs[:0:0]
+	var rejected uint64
+	for i := range logs {
+		l := &logs[i]
+		if accept(mode, reg, l) {
+			keptM = append(keptM, msgs[i])
+			keptL = append(keptL, *l)
+			continue
+		}
+		rejected++
+		p.recordUnknown(l)
+	}
+	if rejected == 0 {
+		return msgs, logs
+	}
+	p.c.Rejected.Add(rejected)
+	return keptM, keptL
+}
+
+func (p *Pipeline) recordUnknown(l *model.Log) {
+	seen := l.ReceivedAt
+	if seen.IsZero() {
+		seen = l.Ts
+	}
+	seen = seen.UTC()
+	k := unknownKey{day: seen.Truncate(24 * time.Hour), ip: l.SourceIP.Unmap(), devid: l.DevID}
+	p.unkMu.Lock()
+	defer p.unkMu.Unlock()
+	u, ok := p.unknown[k]
+	if !ok {
+		if len(p.unknown) >= maxUnknownKeys {
+			return // sahte kaynaklı sel belleği şişirmesin; sayaç Rejected'da zaten var
+		}
+		sample := l.Raw
+		if len(sample) > unknownSampleLen {
+			sample = sample[:unknownSampleLen]
+		}
+		p.unknown[k] = &model.UnknownSender{Day: k.day, SourceIP: k.ip, DevID: l.DevID, DevName: l.DevName,
+			Count: 1, FirstSeen: seen, LastSeen: seen, Sample: sample}
+		return
+	}
+	u.Count++
+	if l.DevName != "" {
+		u.DevName = l.DevName
+	}
+	if seen.Before(u.FirstSeen) {
+		u.FirstSeen = seen
+	}
+	if seen.After(u.LastSeen) {
+		u.LastSeen = seen
+	}
+}
+
+// DrainUnknown biriken kayıtsız gönderici özetlerini verir ve sıfırlar.
+func (p *Pipeline) DrainUnknown() []model.UnknownSender {
+	p.unkMu.Lock()
+	defer p.unkMu.Unlock()
+	if len(p.unknown) == 0 {
+		return nil
+	}
+	out := make([]model.UnknownSender, 0, len(p.unknown))
+	for _, u := range p.unknown {
+		out = append(out, *u)
+	}
+	clear(p.unknown)
+	return out
 }

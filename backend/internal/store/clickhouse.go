@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -197,4 +198,99 @@ func (w *Writer) LoadDevices(ctx context.Context) (map[string]model.Device, erro
 		out[d.DevID] = d
 	}
 	return out, rows.Err()
+}
+
+// LoadRegistry kabul kararı için kayıtlı ve engelli cihazları okur.
+// Active: devices'taki her devid + device_meta'da status=active olanlar;
+// Blocked: device_meta status=blocked (engelli, Active'ten düşülür).
+// ActiveIPs: iki tablodaki aktif kayıtların kaynak IP'leri; BlockedIPs: yalnız
+// engelli "ip:" kayıtlarının IP'leri (devid'siz gönderici engeli).
+func (w *Writer) LoadRegistry(ctx context.Context) (*model.DeviceRegistry, error) {
+	reg := &model.DeviceRegistry{
+		Active: map[string]struct{}{}, Blocked: map[string]struct{}{},
+		ActiveIPs: map[netip.Addr]struct{}{}, BlockedIPs: map[netip.Addr]struct{}{},
+	}
+	devIPs := map[string]netip.Addr{}
+	rows, err := w.conn.Query(ctx, "SELECT devid, source_ip FROM devices FINAL")
+	if err != nil {
+		return nil, fmt.Errorf("kayıt defteri devices okuma: %w", err)
+	}
+	for rows.Next() {
+		var id string
+		var ip netip.Addr
+		if err := rows.Scan(&id, &ip); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("kayıt defteri devices tarama: %w", err)
+		}
+		reg.Active[id] = struct{}{}
+		if ip.IsValid() && !ip.IsUnspecified() {
+			devIPs[id] = fromV6(ip)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	mrows, err := w.conn.Query(ctx, "SELECT devid, source_ip, toString(status) FROM device_meta FINAL")
+	if err != nil {
+		return nil, fmt.Errorf("kayıt defteri device_meta okuma: %w", err)
+	}
+	defer mrows.Close()
+	for mrows.Next() {
+		var id, status string
+		var ip netip.Addr
+		if err := mrows.Scan(&id, &ip, &status); err != nil {
+			return nil, fmt.Errorf("kayıt defteri device_meta tarama: %w", err)
+		}
+		valid := ip.IsValid() && !ip.IsUnspecified()
+		switch status {
+		case "active":
+			reg.Active[id] = struct{}{}
+			if valid {
+				reg.ActiveIPs[fromV6(ip)] = struct{}{}
+			}
+		case "blocked":
+			reg.Blocked[id] = struct{}{}
+			if valid && strings.HasPrefix(id, "ip:") {
+				reg.BlockedIPs[fromV6(ip)] = struct{}{}
+			}
+		}
+	}
+	if err := mrows.Err(); err != nil {
+		return nil, err
+	}
+	// Engelli kayıt Active'ten düşer (engel kazanır); IP'ler de aynı kurala uyar.
+	for id := range reg.Blocked {
+		delete(reg.Active, id)
+	}
+	for id, ip := range devIPs {
+		if _, blocked := reg.Blocked[id]; !blocked {
+			reg.ActiveIPs[ip] = struct{}{}
+		}
+	}
+	return reg, nil
+}
+
+// InsertUnknownSenders kayıtsız gönderici özetlerini yazar; AggregatingMergeTree
+// aynı (day, source_ip, devid) anahtarını toplar.
+func (w *Writer) InsertUnknownSenders(ctx context.Context, us []model.UnknownSender) error {
+	if len(us) == 0 {
+		return nil
+	}
+	batch, err := w.conn.PrepareBatch(ctx, "INSERT INTO unknown_senders (day, source_ip, devid, devname, cnt, first_seen, last_seen, sample)")
+	if err != nil {
+		return fmt.Errorf("unknown_senders batch hazırlama: %w", err)
+	}
+	for _, u := range us {
+		if err := batch.Append(u.Day, toV6(u.SourceIP), u.DevID, u.DevName, u.Count, u.FirstSeen, u.LastSeen, u.Sample); err != nil {
+			_ = batch.Abort()
+			return fmt.Errorf("unknown_senders satırı: %w", err)
+		}
+	}
+	if err := batch.Send(); err != nil {
+		return fmt.Errorf("unknown_senders gönderme: %w", err)
+	}
+	return nil
 }

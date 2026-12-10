@@ -39,4 +39,8 @@ var defs = []Def{
 	{Key: "filters.rules", Module: "filters", Label: "Filtre kuralları",
 		Help: "Eşleşen loglar bilinçli olarak saklanmaz ve filtrelenen sayacında sayılır. Alanlardan en az biri dolu olmalı; en fazla 50 kural.",
 		Kind: KindRules, Default: []Rule{}, Advanced: true, Validate: validateRules},
+	{Key: "devices.accept_mode", Module: "devices", Label: "Cihaz kabul modu",
+		Help: "Yalnız kayıtlı cihazlar seçilirse kayıtsız göndericilerin logları saklanmaz; sayılır ve Cihazlar sayfasında listelenir.",
+		Kind: KindEnum, Default: "auto", Enum: []EnumOpt{
+			{"auto", "Herkesi kabul et"}, {"registered", "Yalnız kayıtlı cihazlar"}}},
 }

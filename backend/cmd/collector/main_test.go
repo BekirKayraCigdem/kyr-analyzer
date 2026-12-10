@@ -46,6 +46,12 @@ func TestIngestHooks(t *testing.T) {
 	if err := hooks[1].Apply(ctx, []settings.Rule{{Type: "traffic"}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := hooks[2].Apply(ctx, "registered"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hooks[2].Apply(ctx, "başka"); err == nil {
+		t.Fatal("geçersiz mod reddedilmeli")
+	}
 	o := pipe.Options()
 	if o.StoreRaw || len(o.Rules) != 1 || o.Rules[0].Type != "traffic" {
 		t.Fatalf("seçenekler: %+v", o)
