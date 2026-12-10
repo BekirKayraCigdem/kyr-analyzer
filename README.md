@@ -4,6 +4,16 @@ FortiGate syslog analizörü: Go collector syslog'u alır, ClickHouse'a yazar. D
 
 ## Kurulum
 
+Temiz bir Ubuntu 22.04/24.04 sunucuda tek komutla kurulum (repo özel GitHub reposudur; betiği `scp install.sh sunucu:` ile kopyalayın):
+
+```
+sudo bash install.sh git@github.com:<kullanici>/<repo>.git
+```
+
+Betik Docker'ı kurar, deploy key üretip (gerekirse GitHub'a eklemenizi isteyerek) repoyu klonlar, `.env` ve yönetici parolasını ayarlar, yığını başlatır ve conntrack zamanlayıcısını kurar. İdempotenttir: yeniden çalıştırmak yalnızca günceller. `--dry-run` komutları çalıştırmadan listeler, `--no-docker-install` Docker kurulumunu atlar. Test: `bash tests/install/run.sh`.
+
+### Elle kurulum
+
 ```
 cp .env.example .env        # CLICKHOUSE_PASSWORD'u değiştirin: openssl rand -hex 16
 mkdir -p data/{clickhouse,spool,caddy,logs}

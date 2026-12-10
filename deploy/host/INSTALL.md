@@ -2,6 +2,8 @@
 
 kyr-analyzer'ı yeni bir sunucuya kurmak için host hazırlığı. Komutlar `sudo` yetkili kullanıcıyla çalıştırılır.
 
+Bu adımların tamamı (Docker, sysctl, conntrack zamanlayıcısı, klonlama, `.env`, parola, başlatma) repo kökündeki `install.sh` ile otomatik yapılır: `sudo bash install.sh git@github.com:<kullanici>/<repo>.git` (bkz. README "Kurulum"). Aşağıdakiler elle kurulum içindir.
+
 ## 1. Docker CE + Compose plugin
 
 ```bash
