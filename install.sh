@@ -22,6 +22,8 @@ SSH_DIR="${KYR_SSH_DIR:-/root/.ssh}"
 DEPLOY_KEY="$SSH_DIR/kyr_deploy"
 SSH_ALIAS="github-kyr"
 DAEMON_JSON="${KYR_DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}"
+AGENT_ENV_FILE="${KYR_AGENT_ENV_FILE:-/etc/kyr-analyzer/agent.env}"
+API_UID=1000
 APT_OPTS=(-o DPkg::Lock::Timeout=300)
 # GitHub'ın yayımladığı ed25519 host anahtarı (ilk bağlantıda körü körüne güvenmemek için sabitlendi).
 # Kaynak: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
@@ -464,20 +466,52 @@ prepare_data_dirs() {
   run mkdir -p "$d/clickhouse" "$d/spool" "$d/caddy" "$d/logs" "$d/logs/clickhouse"
   run chown 101:101 "$d/clickhouse" "$d/logs/clickhouse"
   run chown 1000:1000 "$d/spool"
+  # Ajan dizini: requests/ yalnızca API'nin UID'ine yazılabilir; status.json, jobs/, exports/ ajanındır (root).
+  run mkdir -p "$d/agent/requests" "$d/agent/jobs" "$d/agent/exports"
+  run chmod 0755 "$d/agent" "$d/agent/requests" "$d/agent/jobs" "$d/agent/exports"
+  run chown "$API_UID:$API_UID" "$d/agent/requests"
 }
 
-# Adım 9: conntrack zamanlayıcısı (birim dosyası KYR_DIR'e göre uyarlanır)
+# agent.env yazar (mevcut olana dokunulmaz). Git kullanıcısı = klonun sahibi (root'a ait klonda root).
+write_agent_env() {
+  if [ -f "$AGENT_ENV_FILE" ]; then
+    log "$AGENT_ENV_FILE zaten var; dokunulmadı."
+    return 0
+  fi
+  local git_user=root
+  if [ "$DRY_RUN" -eq 0 ] && [ -d "$KYR_DIR" ]; then git_user=$(stat -c %U "$KYR_DIR"); fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '  + %s yazılır (KYR_DIR=%s, KYR_BRANCH=main, KYR_GIT_USER=klon sahibi, KYR_API_UID=%s)\n' "$AGENT_ENV_FILE" "$KYR_DIR" "$API_UID"
+    return 0
+  fi
+  install -d -m 0755 "$(dirname "$AGENT_ENV_FILE")"
+  sed -e "s#^KYR_DIR=.*#KYR_DIR=$KYR_DIR#" \
+      -e "s#^KYR_GIT_USER=.*#KYR_GIT_USER=$git_user#" \
+      -e "s#^KYR_API_UID=.*#KYR_API_UID=$API_UID#" \
+      "$KYR_DIR/deploy/host/agent.env.example" > "$AGENT_ENV_FILE"
+  chmod 0644 "$AGENT_ENV_FILE"
+  log "$AGENT_ENV_FILE yazıldı (git kullanıcısı: $git_user)."
+}
+
+# Adım 9: conntrack zamanlayıcısı ve host ajanı (birim dosyaları KYR_DIR'e göre uyarlanır)
 install_conntrack_timer() {
-  step 9 "conntrack temizleme zamanlayıcısı"
-  local src="$KYR_DIR/deploy/host"
+  step 9 "conntrack temizleme zamanlayıcısı ve host ajanı"
+  local src="$KYR_DIR/deploy/host" u
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '  + %s/kyr-conntrack-fix.{service,timer} -> /etc/systemd/system/ (yol: %s)\n' "$src" "$KYR_DIR"
+    printf '  + %s/kyr-agent{.service,.path} ve kyr-agent-check.{service,timer} -> /etc/systemd/system/ (<KYR_DIR> -> %s)\n' "$src" "$KYR_DIR"
   else
     sed "s#/opt/kyr-analyzer#$KYR_DIR#g" "$src/kyr-conntrack-fix.service" > /etc/systemd/system/kyr-conntrack-fix.service
     cp "$src/kyr-conntrack-fix.timer" /etc/systemd/system/kyr-conntrack-fix.timer
+    for u in kyr-agent.service kyr-agent.path kyr-agent-check.service kyr-agent-check.timer; do
+      sed "s#<KYR_DIR>#$KYR_DIR#g" "$src/$u" > "/etc/systemd/system/$u"
+    done
+    chmod +x "$src/kyr-agent.sh"
   fi
+  write_agent_env
   run systemctl daemon-reload
   run systemctl enable --now kyr-conntrack-fix.timer
+  run systemctl enable --now kyr-agent.path kyr-agent-check.timer
 }
 
 # Adım 10: build + up + conntrack temizliği

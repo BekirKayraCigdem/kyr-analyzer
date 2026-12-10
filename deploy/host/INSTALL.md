@@ -111,3 +111,40 @@ systemctl list-timers kyr-conntrack-fix.timer
 make ch Q="SELECT name FROM system.tables WHERE database='system' AND match(name, '_log(_[0-9]+)?$') ORDER BY name"
 make ch Q="DROP TABLE IF EXISTS system.query_log_0"   # her artık tablo için
 ```
+
+## 7. Host ajanı (panelden güncelleme ve yedek)
+
+Panelin "Güncelleme" sayfası ve "Yedekler" bölümü, host'ta çalışan `kyr-agent` ile konuşur: API `data/agent/requests/` dizinine istek dosyası yazar, `kyr-agent.path` birimi bunu görünce `kyr-agent.sh process` çalışır (güncelleme, denetim, yedek). `kyr-agent-check.timer` her 6 saatte bir yeni sürüm denetimi yapar ve ajanın canlı olduğunu `status.json`'a yazar. `install.sh` bunların hepsini kurar; mevcut bir sunucuda elle kurulum:
+
+```bash
+# 1) Yapılandırma (KYR_GIT_USER: depo sahibi; deploy anahtarı onun ~/.ssh dizininde olmalı)
+sudo install -d -m 0755 /etc/kyr-analyzer
+sudo install -m 0644 /opt/kyr-analyzer/deploy/host/agent.env.example /etc/kyr-analyzer/agent.env
+sudoedit /etc/kyr-analyzer/agent.env          # KYR_DIR ve KYR_GIT_USER'i düzeltin
+
+# 2) Paylaşılan dizin: requests/ API'nin UID'ine (compose api.user, bugün 1000) ait olmalı
+cd /opt/kyr-analyzer
+sudo mkdir -p data/agent/requests data/agent/jobs data/agent/exports
+sudo chmod 0755 data/agent data/agent/requests data/agent/jobs data/agent/exports
+sudo chown 1000:1000 data/agent/requests
+
+# 3) Birimler (<KYR_DIR> yer tutucusu depo yolu ile değiştirilir)
+for u in kyr-agent.service kyr-agent.path kyr-agent-check.service kyr-agent-check.timer; do
+  sed "s#<KYR_DIR>#/opt/kyr-analyzer#g" deploy/host/$u | sudo tee /etc/systemd/system/$u >/dev/null
+done
+sudo systemctl daemon-reload
+sudo systemctl enable --now kyr-agent.path kyr-agent-check.timer
+
+# 4) API'nin yeni compose ayarıyla (./data/agent:/data/agent) yeniden oluşturulması
+docker compose up -d --no-deps --force-recreate api
+```
+
+Doğrulama (ajan 2 dakika içinde `status.json` yazar; hemen denemek için `sudo systemctl start kyr-agent-check.service`):
+
+```bash
+systemctl list-timers kyr-agent-check.timer
+python3 -m json.tool data/agent/status.json | head -20
+journalctl -u kyr-agent.service -u kyr-agent-check.service -n 30
+```
+
+Ajan yalnızca sabit işleri (`check`, `update`, `backup`) çalıştırır; git komutlarını `KYR_GIT_USER` ile, `docker compose` ve `make backup`'ı root ile çalıştırır. İş günlükleri `data/agent/jobs/<id>.log` altındadır.

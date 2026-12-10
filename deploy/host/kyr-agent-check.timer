@@ -1,0 +1,9 @@
+[Unit]
+Description=kyr-analyzer: 6 saatte bir yeni surum denetimi
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target

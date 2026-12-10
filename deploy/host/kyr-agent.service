@@ -1,0 +1,8 @@
+[Unit]
+Description=kyr-analyzer: panel isteklerini isle (guncelleme, denetim, yedek)
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=<KYR_DIR>/deploy/host/kyr-agent.sh process

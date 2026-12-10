@@ -66,6 +66,10 @@ services:
     hostname: kyr-api
     user: "1000:1000"
     env_file: .env
+    environment:
+      KYR_AGENT_DIR: /data/agent
+    volumes:
+      - ./data/agent:/data/agent
     entrypoint: ["/api"]
     expose: ["8080"]
     depends_on:

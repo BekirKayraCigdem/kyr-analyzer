@@ -21,6 +21,14 @@ if [ "${1:-}" = "--inner" ]; then
     check "dry-run adim $n/11 listeli" grep -q "\[$n/11\]" <<<"$out"
   done
   check "dry-run hicbir sey kurmadi" bash -c '! command -v docker >/dev/null'
+  check "dry-run ajan birimleri listeli" grep -q "kyr-agent{.service,.path}" <<<"$out"
+  check "dry-run agent.env yazilir" grep -q "/etc/kyr-analyzer/agent.env yazılır" <<<"$out"
+  check "dry-run ajan zamanlayicilari etkinlestirilir" grep -q "systemctl enable --now kyr-agent.path kyr-agent-check.timer" <<<"$out"
+  check "dry-run data/agent/requests API UID'ine verilir" grep -q "chown 1000:1000 /opt/kyr-analyzer/data/agent/requests" <<<"$out"
+  check "dry-run data/agent dizinleri 0755" grep -q "chmod 0755 /opt/kyr-analyzer/data/agent /opt/kyr-analyzer/data/agent/requests" <<<"$out"
+  check "path birimi istek dizinini izler" bash -c 'grep -q "^PathChanged=<KYR_DIR>/data/agent/requests" /repo/deploy/host/kyr-agent.path && grep -q "^DirectoryNotEmpty=<KYR_DIR>/data/agent/requests" /repo/deploy/host/kyr-agent.path'
+  check "check zamanlayicisi 2dk/6sa" bash -c 'grep -q "^OnBootSec=2min" /repo/deploy/host/kyr-agent-check.timer && grep -q "^OnUnitActiveSec=6h" /repo/deploy/host/kyr-agent-check.timer'
+  check "ajan servisi oneshot process" bash -c 'grep -q "^Type=oneshot" /repo/deploy/host/kyr-agent.service && grep -q "^ExecStart=<KYR_DIR>/deploy/host/kyr-agent.sh process" /repo/deploy/host/kyr-agent.service'
 
   out=$(bash /repo/install.sh --dry-run https://x 2>&1); rc=$?
   check "kotu URL cikis 1" test "$rc" -eq 1

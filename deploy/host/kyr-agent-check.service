@@ -1,0 +1,8 @@
+[Unit]
+Description=kyr-analyzer: yeni surum denetimi ve ajan kalp atisi
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<KYR_DIR>/deploy/host/kyr-agent.sh check-timer
