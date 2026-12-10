@@ -7,6 +7,7 @@ import { useMe } from "../../app/useMe";
 import { Box } from "../../components/Box";
 import { CollectorHealth } from "./CollectorHealth";
 import { DiskStatus } from "./DiskStatus";
+import { BackupsTab } from "./BackupsTab";
 import { UsersPage } from "../users/UsersPage";
 import { SettingsForm } from "./SettingsForm";
 
@@ -56,7 +57,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
         </AdminOnly>
       </div>
       {active === "users" && <UsersPage />}
-      {active === "backups" && <p className="muted">Yedekler yakında.</p>}
+      {active === "backups" && <BackupsTab />}
       {active === "general" && (
         <>
       <Box title="Disk durumu" testId="disk-status" isLoading={sys.isLoading} error={sys.error} empty={!s}>

@@ -33,6 +33,12 @@ export async function apiGet<T>(path: string, params?: URLSearchParams): Promise
   return (await res.json()) as T;
 }
 
+// Düz metin yanıt (iş günlüğü).
+export async function apiGetText(path: string): Promise<string> {
+  const res = await request(path, { method: "GET" });
+  return await res.text();
+}
+
 // Gövde varsa ayrıştırılıp döner (201/200 yanıtları); 204 için undefined.
 export async function apiPost<T = undefined>(path: string, body?: unknown): Promise<T> {
   const res = await request(path, {

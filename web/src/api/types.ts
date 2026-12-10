@@ -126,3 +126,27 @@ export type UserRow = {
   created_at: number;
   last_login: number;
 };
+
+export type UpdateCommit = { hash: string; date: string | null; subject: string };
+export type UpdateJobName = "check" | "update" | "backup";
+export type UpdateJobRecord = {
+  id: string;
+  job: UpdateJobName;
+  ok: boolean;
+  started: string | null;
+  finished: string | null;
+  requested_by: string;
+  prev: string;
+  new: string;
+  error: string;
+};
+export type UpdateStatus = {
+  current: UpdateCommit;
+  remote: UpdateCommit;
+  behind: number;
+  commits: UpdateCommit[] | null;
+  last_check: { at: string | null; ok: boolean; error: string };
+  running: { job: UpdateJobName; id: string; started: string | null; requested_by: string } | null;
+  last_jobs: UpdateJobRecord[] | null;
+};
+export type BackupRow = { name: string; size: number; created: string };

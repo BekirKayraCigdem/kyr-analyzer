@@ -8,6 +8,7 @@ const ITEMS: [string, string][] = [
   ["/threats", "Tehditler"],
   ["/devices", "Cihazlar"],
   ["/settings", "Ayarlar"],
+  ["/update", "Güncelleme"],
 ];
 
 export function Sidebar() {

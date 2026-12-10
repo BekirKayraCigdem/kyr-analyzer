@@ -8,6 +8,7 @@ import { LogsPage } from "../features/logs/LogsPage";
 import { ThreatsPage } from "../features/threats/ThreatsPage";
 import { DevicesPage } from "../features/devices/DevicesPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
+import { UpdatePage } from "../features/update/UpdatePage";
 import { LoginPage } from "../features/login/LoginPage";
 import { AuthGate } from "./AuthGate";
 
@@ -44,6 +45,7 @@ export function AppRoutes() {
             <Route path="threats" element={<ThreatsPage />} />
             <Route path="devices" element={<DevicesPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="update" element={<UpdatePage />} />
             <Route path="settings/users" element={<SettingsPage initialTab="users" />} />
           </Route>
         </Route>
