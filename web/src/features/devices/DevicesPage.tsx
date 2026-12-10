@@ -1,7 +1,5 @@
 import { useMemo } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { apiGet } from "../../api/client";
 import type { Device, SeriesPoint } from "../../api/types";
 import { Box } from "../../components/Box";
 import type { ChartColors } from "../../components/Chart";
@@ -13,6 +11,8 @@ import { useNow } from "../../lib/useNow";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { buildSeries } from "../overview/EventsChart";
 import { DeviceTable } from "./DeviceTable";
+import { UdpWarning } from "./UdpWarning";
+import { useDevices } from "./useDevices";
 
 const NO_POINTS: SeriesPoint[] = [];
 const NO_DEVICES: Device[] = [];
@@ -21,14 +21,7 @@ export function DevicesPage() {
   const { filter } = useGlobalFilter();
   const navigate = useNavigate();
   const now = useNow(30_000);
-  // Cihaz listesi küresel filtreden bağımsızdır; aralık ne olursa olsun 60 sn'de bir yenilenir.
-  const devs = useQuery({
-    queryKey: ["devices"],
-    queryFn: () => apiGet<{ data: Device[] }>("/api/devices"),
-    refetchInterval: 60_000,
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
+  const devs = useDevices();
   const rows = devs.data?.data ?? NO_DEVICES;
 
   const ts = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { group: "devid" });
@@ -65,6 +58,7 @@ export function DevicesPage() {
   return (
     <section className="page overview">
       <h2>Cihazlar</h2>
+      <UdpWarning devices={rows} />
       <Box title="Cihazlar" testId="devices" isLoading={devs.isLoading} error={devs.error} empty={rows.length === 0} emptyText="Cihaz yok">
         <DeviceTable rows={rows} now={now} onSelect={select} />
       </Box>

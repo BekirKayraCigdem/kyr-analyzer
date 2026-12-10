@@ -106,6 +106,10 @@ button:disabled { opacity: 0.6; cursor: default; }
 .simple-table tr.clickable { cursor: pointer; }
 .simple-table tr.clickable:hover { background: var(--bg); }
 .badge-silent { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; color: var(--danger); border: 1px solid var(--danger); }
+.badge-warn { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; color: var(--warning); border: 1px solid var(--warning); }
+.udp-warning { margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--warning); border-left-width: 4px; border-radius: 6px; }
+.udp-warning p { margin: 6px 0; }
+.udp-warning pre { margin: 6px 0; padding: 8px 12px; overflow-x: auto; }
 
 .settings .danger { color: var(--danger); font-weight: 600; }
 .settings .field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }

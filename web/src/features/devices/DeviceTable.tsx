@@ -29,7 +29,10 @@ export function DeviceTable({ rows, now, onSelect }: { rows: Device[]; now: numb
             <td><strong>{d.devname || d.devid}</strong></td>
             <td>{d.devid}</td>
             <td>{d.source_ip}</td>
-            <td>{d.transport}</td>
+            <td>
+              {d.transport}
+              {d.transport === "udp" && <span className="badge-warn">UDP</span>}
+            </td>
             <td title={formatDateTime(d.first_seen)}>{formatAgo(d.first_seen, now)}</td>
             <td title={formatDateTime(d.last_seen)}>
               {formatAgo(d.last_seen, now)}
