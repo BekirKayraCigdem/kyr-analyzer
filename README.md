@@ -84,7 +84,7 @@ Bilinen sınır: planlı yeniden başlatmada en fazla 1 satır (ölçüm; kabul 
 Test verisi temizliği (yalnızca `FGTREPLAY%`):
 
 ```
-ALTER TABLE <logs|events_1m|events_1h|talkers_1h|apps_1h|countries_1h|threats_1h|devices> DELETE WHERE devid LIKE 'FGTREPLAY%' SETTINGS mutations_sync = 2
+ALTER TABLE <logs|events_1m|events_1h|talkers_1h|ips_1h|ips_1d|apps_1h|countries_1h|threats_1h|devices> DELETE WHERE devid LIKE 'FGTREPLAY%' SETTINGS mutations_sync = 2
 ```
 
 Sunucu yeniden başlatma testi kullanıcı onayı ile ayrıca yapılacaktır.
@@ -93,7 +93,7 @@ Not (istatistik): Canlı doğrulama (35 sn ClickHouse kesintisi, gerçek FortiGa
 
 ## Özet tablolar (rollup)
 
-`events_1m` (90 gün), `events_1h`, `talkers_1h`, `apps_1h`, `countries_1h`, `threats_1h` (730 gün) `logs`'tan materialized view ile beslenir (`type='unparsed'` hariç). `sent_bytes`/`rcvd_bytes` = kovadaki `sum(sentdelta)`/`sum(rcvddelta)`: FortiGate `sentbyte`/`rcvdbyte` oturumun o ana kadarki toplamıdır; uzun oturumlarda ara loglar (logid `0000000020`) ve kapanış aynı baytları tekrar taşıdığından satıra ait delta toplanır (delta yoksa toplamın tamamı o satıra aittir). `cnt` log satırı, `sessions` ara log olmayan satır sayısıdır. Ham `logs` üzerinde bayt toplamı da `sum(sentdelta)` ile alınmalıdır.
+`events_1m` (90 gün), `events_1h`, `talkers_1h`, `ips_1h`, `ips_1d`, `apps_1h`, `countries_1h`, `threats_1h` (730 gün) `logs`'tan materialized view ile beslenir (`type='unparsed'` hariç). Top srcip/dstip IP başına özetlerden okunur: 7 güne kadar `ips_1h`, daha uzun aralıklarda `ips_1d` (aralık UTC gün sınırına genişletilir, `meta.source` = `1d`). Bu tablolar her satırı `side='src'` (srcip) ve `side='dst'` (dstip) olarak iki kez sayar. `talkers_1h` (srcip, dstip çifti) beslenmeye devam eder ama top sorgularında okunmaz. `sent_bytes`/`rcvd_bytes` = kovadaki `sum(sentdelta)`/`sum(rcvddelta)`: FortiGate `sentbyte`/`rcvdbyte` oturumun o ana kadarki toplamıdır; uzun oturumlarda ara loglar (logid `0000000020`) ve kapanış aynı baytları tekrar taşıdığından satıra ait delta toplanır (delta yoksa toplamın tamamı o satıra aittir). `cnt` log satırı, `sessions` ara log olmayan satır sayısıdır. Ham `logs` üzerinde bayt toplamı da `sum(sentdelta)` ile alınmalıdır.
 
 `threats_1h` migration 0007 ile `dstip` kazandı (tablo yeniden kurulup ham `type='utm'` kayıtlarından dolduruldu). Uygulama sırasında MV bırakılıp yeniden kurulana kadar, yani backfill süresi boyunca (büyük `logs` tablosunda dakikalar sürebilir), gelen utm satırları özetten kaçabilir; son saat yeniden toplanarak kapatılmaz. Ham kaynak (`src=raw`) etkilenmez.
 

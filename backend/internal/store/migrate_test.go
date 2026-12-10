@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,5 +96,49 @@ func TestSplitStatements(t *testing.T) {
 	got := splitStatements("-- c\n;\nCREATE TABLE a (x Int8);\n\n-- yalnız yorum\n;\nSELECT 1;\n")
 	if len(got) != 2 || got[0] != "CREATE TABLE a (x Int8)" || got[1] != "SELECT 1" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// 0009 yapısı: takas (0007 deseni) ile yeniden kurulur, MV'ler en sonda yaratılır,
+// boşluk koşulu yoktur ve logs'u okuyan/gruplayan INSERT'ler bellek sınırı taşır.
+func TestMigration0009_Shape(t *testing.T) {
+	b, err := fs.ReadFile(migrations.FS, "0009_ip_rollups.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := splitStatements(string(b))
+	if len(stmts) < 4 {
+		t.Fatalf("ifade sayısı %d", len(stmts))
+	}
+	for _, s := range stmts[len(stmts)-4:] {
+		if !strings.HasPrefix(s, "CREATE MATERIALIZED VIEW") {
+			t.Errorf("son 4 ifade MV olmalı: %.60q", s)
+		}
+	}
+	var inserts, exchanges int
+	for _, s := range stmts {
+		if strings.Contains(s, "count() FROM ips_") {
+			t.Errorf("boşluk koşulu kalmış: %.80q", s)
+		}
+		if strings.HasPrefix(s, "EXCHANGE TABLES") {
+			exchanges++
+		}
+		if strings.HasPrefix(s, "INSERT") {
+			inserts++
+			if !strings.Contains(s, "_new") {
+				t.Errorf("INSERT ara tabloya gitmeli: %.80q", s)
+			}
+			for _, k := range []string{"max_bytes_before_external_group_by", "max_memory_usage"} {
+				if !strings.Contains(s, k) {
+					t.Errorf("INSERT %s içermiyor: %.80q", k, s)
+				}
+			}
+		}
+		if strings.HasPrefix(s, "CREATE MATERIALIZED VIEW") && !strings.Contains(s, "IF NOT EXISTS") {
+			t.Errorf("MV IF NOT EXISTS değil")
+		}
+	}
+	if inserts != 2 || exchanges != 2 {
+		t.Errorf("inserts=%d exchanges=%d, beklenen 2 ve 2 (1d, 1h'ten türetilir)", inserts, exchanges)
 	}
 }

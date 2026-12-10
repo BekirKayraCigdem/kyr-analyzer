@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -229,21 +230,33 @@ func DDLHooks(conn driver.Conn) []Hook {
 			}
 			return conn.Exec(ctx, fmt.Sprintf("ALTER TABLE events_1m MODIFY TTL minute + INTERVAL %d DAY", n))
 		}},
-		{Key: "retention.hour_days", Apply: func(ctx context.Context, v any) error {
+		// Local: _applied eşit olsa da süreç başına bir kez çalışır. Böylece
+		// yükseltmeyle gelen (migration varsayılanı 730 günlük) yeni özet
+		// tablolar da özelleştirilmiş değeri alır. Yalnız TTL'i farklı olan
+		// tablolar değiştirilir (gereksiz MODIFY TTL mutasyonu yok).
+		{Key: "retention.hour_days", Local: true, Apply: func(ctx context.Context, v any) error {
 			n, err := asDays(v, 1)
 			if err != nil {
 				return err
 			}
+			cur, err := tableTTLDays(ctx, conn)
+			if err != nil {
+				return err
+			}
 			var errs []error
-			for _, tb := range HourTables {
-				if err := conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s MODIFY TTL hour + INTERVAL %d DAY", tb, n)); err != nil {
+			alter := func(tb, col string) {
+				if d, ok := cur[tb]; ok && d == col+":"+strconv.FormatInt(n, 10) {
+					return
+				}
+				if err := conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s MODIFY TTL %s + INTERVAL %d DAY", tb, col, n)); err != nil {
 					errs = append(errs, fmt.Errorf("%s: %w", tb, err))
 				}
 			}
+			for _, tb := range HourTables {
+				alter(tb, "hour")
+			}
 			for _, tb := range DayTables {
-				if err := conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s MODIFY TTL day + INTERVAL %d DAY", tb, n)); err != nil {
-					errs = append(errs, fmt.Errorf("%s: %w", tb, err))
-				}
+				alter(tb, "day")
 			}
 			return errors.Join(errs...)
 		}},
@@ -255,6 +268,29 @@ func DDLHooks(conn driver.Conn) []Hook {
 			return applyCodec(ctx, conn, level)
 		}},
 	}
+}
+
+var ttlDays = regexp.MustCompile(`TTL (\w+) \+ toIntervalDay\((\d+)\)`)
+
+// tableTTLDays veritabanındaki tabloların "kolon:gün" biçiminde tablo düzeyi
+// TTL'ini döner (TTL'i olmayan veya biçimi farklı tablolar haritada yoktur).
+func tableTTLDays(ctx context.Context, conn driver.Conn) (map[string]string, error) {
+	rows, err := conn.Query(ctx, "SELECT name, engine_full FROM system.tables WHERE database = currentDatabase()")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, engine string
+		if err := rows.Scan(&name, &engine); err != nil {
+			return nil, err
+		}
+		if m := ttlDays.FindStringSubmatch(engine); m != nil {
+			out[name] = m[1] + ":" + m[2]
+		}
+	}
+	return out, rows.Err()
 }
 
 var zstdLevel = regexp.MustCompile(`^([1-9]|1[0-9]|2[0-2])$`) // ZSTD 1..22

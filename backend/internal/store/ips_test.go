@@ -197,16 +197,41 @@ func TestMigration0009_BackfillsIPRollups(t *testing.T) {
 		t.Errorf("ips_1d logs'ta olmayan gün içeriyor: %d", badDays)
 	}
 
-	// İdempotent: dosya yeniden çalıştırılınca backfill tekrar eklemez.
-	b, _ := fs.ReadFile(migrations.FS, "0009_ip_rollups.sql")
-	for _, s := range splitStatements(string(b)) {
-		if err := conn.Exec(ctx, s); err != nil {
-			t.Fatalf("tekrar: %v", err)
+	// Yeniden çalıştırma (kısmi hata sonrası tekrar): dosya tabloları baştan
+	// kurar, toplamlar ikiye katlanmaz.
+	runFile := func(when string) {
+		t.Helper()
+		b, _ := fs.ReadFile(migrations.FS, "0009_ip_rollups.sql")
+		for _, s := range splitStatements(string(b)) {
+			if err := conn.Exec(ctx, s); err != nil {
+				t.Fatalf("%s: %v", when, err)
+			}
 		}
 	}
+	runFile("tekrar")
 	checkIPTables(t, ctx, conn, "tekrar")
+	runFile("üçüncü")
+	checkIPTables(t, ctx, conn, "üçüncü")
 
 	// Canlı akış: MV'ler yeni satırı iki tabloya ve iki tarafa yazar.
 	insertLongSession(t, ctx, conn, time.Now().UTC().Add(-time.Hour).Truncate(time.Minute))
 	checkIPTables(t, ctx, conn, "canlı")
+
+	// Kısmi backfill + canlı satır: tablo yarım (yalnız MV'nin yazdığı satırlar)
+	// iken dosya tekrar çalışınca geçmiş eksiksiz kurulur.
+	for _, tb := range []string{"ips_1h", "ips_1d"} {
+		if err := conn.Exec(ctx, "TRUNCATE TABLE "+tb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertLongSession(t, ctx, conn, time.Now().UTC().Add(-30*time.Minute).Truncate(time.Minute))
+	runFile("kısmi sonrası")
+	checkIPTables(t, ctx, conn, "kısmi sonrası")
+
+	var left, mvs uint64
+	q1(t, ctx, conn, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name IN ('ips_1h_new', 'ips_1d_new')", &left)
+	q1(t, ctx, conn, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name LIKE 'ips_1%_mv'", &mvs)
+	if left != 0 || mvs != 4 {
+		t.Errorf("_new tablo=%d (0 beklenir), MV=%d (4 beklenir)", left, mvs)
+	}
 }

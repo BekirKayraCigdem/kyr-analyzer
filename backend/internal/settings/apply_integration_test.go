@@ -92,9 +92,39 @@ func TestHooks_RollupTTL(t *testing.T) {
 	if s := showCreate(t, conn, "ips_1d"); !strings.Contains(s, "TTL day + toIntervalDay(400)") {
 		t.Fatalf("ips_1d: %s", s)
 	}
-	// İdempotent: aynı değer tekrar uygulanabilir.
+	// Yükseltme: yeni tablolar 730 günle gelir (migration varsayılanı) ama
+	// _applied zaten 400'dür. Kanca Local olduğundan süreç başına bir kez çalışır
+	// ve yalnız TTL'i farklı olan tabloları değiştirir.
+	if !hookByKey(t, hooks, "retention.hour_days").Local {
+		t.Fatal("retention.hour_days Local olmalı (yükseltmede yeni tablolara uygulanır)")
+	}
+	mutations := func(tb string) uint64 {
+		var n uint64
+		if err := conn.QueryRow(ctx, "SELECT count() FROM system.mutations WHERE database = currentDatabase() AND table = ?", tb).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := mutations("events_1h")
+	if before == 0 {
+		t.Fatal("ilk MODIFY TTL mutasyon kaydı bırakmalıydı (ölçüt geçersiz)")
+	}
+	for _, q := range []string{"ALTER TABLE ips_1h MODIFY TTL hour + INTERVAL 730 DAY", "ALTER TABLE ips_1d MODIFY TTL day + INTERVAL 730 DAY"} {
+		if err := conn.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := hookByKey(t, hooks, "retention.hour_days").Apply(ctx, int64(400)); err != nil {
 		t.Fatalf("tekrar: %v", err)
+	}
+	if s := showCreate(t, conn, "ips_1h"); !strings.Contains(s, "TTL hour + toIntervalDay(400)") {
+		t.Fatalf("ips_1h yeniden uygulanmadı: %s", s)
+	}
+	if s := showCreate(t, conn, "ips_1d"); !strings.Contains(s, "TTL day + toIntervalDay(400)") {
+		t.Fatalf("ips_1d yeniden uygulanmadı: %s", s)
+	}
+	if after := mutations("events_1h"); after != before {
+		t.Errorf("TTL'i zaten doğru olan events_1h yeniden değiştirildi: mutasyon %d -> %d", before, after)
 	}
 }
 
