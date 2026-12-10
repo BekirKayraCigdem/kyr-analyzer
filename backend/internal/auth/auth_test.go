@@ -578,3 +578,28 @@ func TestReserveAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Reset sürerken (depo yazıldı, önbellek henüz yenilenmedi) eski parolayla açılan oturum,
+// handler sırası (yenile, sonra düşür) sonunda kullanılamaz olmalı.
+func TestLogin_SessionMintedDuringResetIsDropped(t *testing.T) {
+	a, clk, fs := newTestStore(t, false)
+	h := a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	a.afterVerify = func() {
+		clk.advance(time.Second)
+		u := fs.users["admin"]
+		u.PasswordHash, u.PasswordChangedAt = mustHash(t, "yeni"), clk.now()
+		fs.users["admin"] = u
+	}
+	tok, err := a.Login(bg, "admin", "dogru", "1.1.1.1")
+	if err != nil {
+		t.Fatalf("önbellek eskiyken giriş geçer: %v", err)
+	}
+	a.afterVerify = nil
+	if err := a.RefreshUsers(bg); err != nil {
+		t.Fatal(err)
+	}
+	a.DropSessions("admin")
+	if rec := serve(h, tok); rec.Code != 401 {
+		t.Fatalf("reset sonrası eski parola oturumu: %d", rec.Code)
+	}
+}

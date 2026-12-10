@@ -134,6 +134,15 @@ func (s *server) refresh(r *http.Request) error {
 	return s.Auth.RefreshUsers(ctx)
 }
 
+// refreshAndDrop önce önbelleği yeniler, sonra kullanıcının oturumlarını düşürür; böylece
+// arada açılan oturum da düşer ve yenilemeden sonra eski özetle giriş yapılamaz.
+// Yenileme başarısız olsa da oturumlar düşürülür.
+func (s *server) refreshAndDrop(r *http.Request, name string) error {
+	err := s.refresh(r)
+	s.Auth.DropSessions(name)
+	return err
+}
+
 // findUser hedef kullanıcıyı ve tüm listeyi döndürür; yoksa 404 yazar.
 func (s *server) findUser(w http.ResponseWriter, r *http.Request, name string) (auth.User, []auth.User, bool) {
 	ctx, cancel := s.ctx(r)
@@ -194,8 +203,7 @@ func (s *server) usersPatch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.Auth.DropSessions(name)
-	if err := s.refresh(r); err != nil {
+	if err := s.refreshAndDrop(r, name); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -220,8 +228,7 @@ func (s *server) usersDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.Auth.DropSessions(name)
-	if err := s.refresh(r); err != nil {
+	if err := s.refreshAndDrop(r, name); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -249,8 +256,7 @@ func (s *server) usersResetPassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.Auth.DropSessions(name)
-	if err := s.refresh(r); err != nil {
+	if err := s.refreshAndDrop(r, name); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -299,8 +305,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.Auth.DropSessions(cur.Username)
-	if err := s.refresh(r); err != nil {
+	if err := s.refreshAndDrop(r, cur.Username); err != nil {
 		s.fail(w, r, err)
 		return
 	}

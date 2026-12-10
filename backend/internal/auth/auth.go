@@ -199,20 +199,11 @@ func (a *Auth) Login(ctx context.Context, user, pass, clientIP string) (string, 
 		a.afterVerify()
 	}
 	// bcrypt sürerken kullanıcı devre dışı bırakıldı, silindi ya da parolası değiştirildiyse oturum açma.
-	a.mu.Lock()
-	cur, still := a.users[user]
-	if !still || cur.Disabled || cur.PasswordHash != u.PasswordHash {
-		a.mu.Unlock()
-		return "", ErrInvalid
-	}
-	a.mu.Unlock()
-	token, err := a.newSession(user)
+	// Yeniden doğrulama ve oturum üretimi tek kritik bölümde: araya DropSessions/RefreshUsers giremez.
+	token, err := a.revalidateAndIssue(user, u.PasswordHash, clientIP)
 	if err != nil {
 		return "", err
 	}
-	a.mu.Lock()
-	delete(a.fails, clientIP)
-	a.mu.Unlock()
 	at := a.now()
 	if err := a.store.TouchLogin(ctx, user, at); err != nil {
 		slog.Warn("son giriş zamanı yazılamadı", "user", user, "err", err)
@@ -224,6 +215,26 @@ func (a *Auth) Login(ctx context.Context, user, pass, clientIP string) (string, 
 		}
 		a.mu.Unlock()
 	}
+	return token, nil
+}
+
+// revalidateAndIssue önbellekteki kullanıcının hâlâ etkin ve aynı parola özetiyle durduğunu
+// doğrular ve aynı a.mu bölümünde oturum açar.
+func (a *Auth) revalidateAndIssue(user, hash, clientIP string) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(b)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	cur, ok := a.users[user]
+	if !ok || cur.Disabled || cur.PasswordHash != hash {
+		return "", ErrInvalid
+	}
+	now := a.now()
+	a.sessions[token] = session{username: user, issued: now, exp: now.Add(a.cfg.SessionTTL)}
+	delete(a.fails, clientIP)
 	return token, nil
 }
 

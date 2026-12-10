@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -13,8 +14,10 @@ import (
 )
 
 type fakeUsers struct {
-	mu sync.Mutex
-	m  map[string]auth.User
+	mu       sync.Mutex
+	m        map[string]auth.User
+	failList bool   // true iken ListUsers hata verir
+	onPut    func() // PutUser sonrası çağrılır
 }
 
 func newFakeUsers() *fakeUsers { return &fakeUsers{m: map[string]auth.User{}} }
@@ -22,6 +25,9 @@ func newFakeUsers() *fakeUsers { return &fakeUsers{m: map[string]auth.User{}} }
 func (f *fakeUsers) ListUsers(ctx context.Context) ([]auth.User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failList {
+		return nil, errors.New("liste okunamadı")
+	}
 	out := make([]auth.User, 0, len(f.m))
 	for _, u := range f.m {
 		out = append(out, u)
@@ -33,6 +39,9 @@ func (f *fakeUsers) PutUser(ctx context.Context, u auth.User) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.m[u.Username] = u
+	if f.onPut != nil {
+		f.onPut()
+	}
 	return nil
 }
 func (f *fakeUsers) DeleteUser(ctx context.Context, n string) error {
@@ -320,5 +329,23 @@ func TestPasswordMinCountsCharacters(t *testing.T) {
 	w = e.do("POST", "/api/users", jsonCT, `{"username":"turk","role":"izleyici","password":"şşşşşşşşşş"}`, ck)
 	if w.Code != 201 {
 		t.Fatalf("10 karakter: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestResetPassword_RefreshFailureStillDropsSessions(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	vck := e.loginAs(t, "izle", "dogru")
+	// Yazımdan sonra önbellek yenilemesi başarısız olsun.
+	e.users.onPut = func() { e.users.failList = true }
+	w := e.do("POST", "/api/users/izle/reset-password", "", "", ck)
+	e.users.mu.Lock()
+	e.users.failList, e.users.onPut = false, nil
+	e.users.mu.Unlock()
+	if w.Code != 500 {
+		t.Fatalf("reset = %d %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/auth/me", "", "", vck); w.Code != 401 {
+		t.Fatalf("oturum düşmeliydi: %d", w.Code)
 	}
 }
