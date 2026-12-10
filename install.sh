@@ -311,22 +311,22 @@ setup_repo_access() {
 # git@github.com:o/r.git -> git@github-kyr:o/r.git
 alias_url() { printf '%s' "${REPO_URL/@github.com:/@$SSH_ALIAS:}"; }
 
-# Klonun üst dizini root'a ait değilse (örn. canlı sunucuda kullanıcıya ait), root'un pull'u
-# .git ve izlenen dosyaların sahipliğini bozmasın diye sahibine geri verir. data/ ve .env
-# izlenmez (gitignore) ve hiçbir zaman chown edilmez.
+# Klonun üst dizini root'a ait değilse (örn. canlı sunucuda kullanıcıya ait), root'un git işlemleri
+# (başarılı ya da hatalı çıkış fark etmez) sahipliği bozmasın diye çıkışta sahibine geri verilir.
+# data/ ve .env budanır: hiçbir zaman chown edilmez (data/ altında servis bazlı sahipler var).
+CLONE_UID="" CLONE_GID=""
 restore_clone_ownership() {
-  local uid gid
-  uid=$(stat -c %u "$KYR_DIR") gid=$(stat -c %g "$KYR_DIR")
-  [ "$uid" -ne 0 ] || return 0
-  if [ "$DRY_RUN" -eq 1 ]; then
-    printf '  + (cd %q && chown -R %s:%s .git && git ls-files -z | xargs -0 -r chown -h %s:%s)\n' "$KYR_DIR" "$uid" "$gid" "$uid" "$gid"
-  else
-    (
-      cd "$KYR_DIR"
-      chown -R "$uid:$gid" .git
-      git -c safe.directory="$KYR_DIR" ls-files -z | xargs -0 -r chown -h "$uid:$gid"
-    )
-  fi
+  local rc=$?
+  trap - EXIT
+  run find "$KYR_DIR" -mindepth 1 \( -path "$KYR_DIR/data" -o -path "$KYR_DIR/.env" \) -prune \
+    -o -exec chown -h "$CLONE_UID:$CLONE_GID" '{}' + || true
+  exit "$rc"
+}
+
+register_ownership_trap() {
+  CLONE_UID=$(stat -c %u "$KYR_DIR") CLONE_GID=$(stat -c %g "$KYR_DIR")
+  [ "$CLONE_UID" -ne 0 ] || return 0
+  trap restore_clone_ownership EXIT
 }
 
 kgit() { git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" "$@"; }
@@ -343,6 +343,7 @@ clone_repo() {
     if [ "${current/@$SSH_ALIAS:/@github.com:}" != "$REPO_URL" ]; then
       die "$KYR_DIR başka bir repoya ait (origin: ${current:-yok}); dokunulmadı"
     fi
+    register_ownership_trap
     if [ -n "$(kgit status --porcelain)" ]; then
       die "$KYR_DIR içinde commit edilmemiş değişiklikler var; güncelleme yapılmadı. Değişiklikleri commit/stash edip betiği yeniden çalıştırın"
     fi
@@ -352,7 +353,6 @@ clone_repo() {
       run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" remote set-url origin "$url"
     fi
     run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" pull --ff-only
-    restore_clone_ownership
   elif [ -e "$KYR_DIR" ] && [ -n "$(ls -A "$KYR_DIR" 2>/dev/null || true)" ]; then
     die "$KYR_DIR boş değil ve bir git reposu değil; dokunulmadı"
   else

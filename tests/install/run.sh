@@ -94,11 +94,19 @@ if [ "${1:-}" = "--inner" ]; then
   git -C "$cl" config "branch.$br.remote" origin
   git -C "$cl" config "branch.$br.merge" "refs/heads/$br"
   out=$(KYR_DIR=$cl bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1)
-  check "root sahipli klonda chown yok" bash -c '! grep -q "chown -R" <<<"$1"' _ "$out"
+  check "root sahipli klonda tuzak yok" bash -c '! grep -q -- "-prune" <<<"$1"' _ "$out"
+  out=$(KYR_DIR=$cl/yok bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1)
+  check "yeni klonda tuzak yok" bash -c '! grep -q -- "-prune" <<<"$1"' _ "$out"
   chown 1234:1234 "$cl"
   out=$(KYR_DIR=$cl bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1)
-  check "kullanici sahipli klonda .git ve ls-files chown" grep -q "chown -R 1234:1234 .git && git ls-files -z | xargs -0 -r chown -h 1234:1234" <<<"$out"
-  check "data hicbir chown hedefi degil" bash -c '! grep -E "chown.*(data|\.env)" <<<"$1" | grep -v "chown 101:101\|chown 1000:1000" | grep -q .' _ "$out"
+  check "kullanici sahipli klonda find chown" grep -q "chown -h 1234:1234" <<<"$out"
+  check "data ve .env budanir" bash -c 'grep -q -- "-path $2/data -o -path $2/.env" <<<"$1" && grep -q -- "-prune" <<<"$1"' _ "$out" "$cl"
+  check "ls-files tabanli chown yok" bash -c '! grep -q "ls-files" <<<"$1"' _ "$out"
+  # kayittan sonra die (kirli agac) yine de geri yuklemeyi yazdirir
+  echo kirli > "$cl/f"; git -C "$cl" add f
+  out=$(KYR_DIR=$cl bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1); rc=$?
+  check "kirli agac die cikis 1" test "$rc" -eq 1
+  check "die sonrasi da geri yukleme yazdirilir" grep -q "chown -h 1234:1234" <<<"$out"
 
   exit "$fail"
 fi
