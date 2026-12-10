@@ -10,6 +10,7 @@ import { useNow } from "../../lib/useNow";
 
 export const JOB_LABEL: Record<string, string> = { check: "denetim", update: "güncelleme", backup: "yedek" };
 const POLL_MS = 2000;
+const SLOW_POLL_MS = 10_000;
 
 const ms = (iso: string | null | undefined) => {
   const t = iso ? Date.parse(iso) : NaN;
@@ -59,7 +60,14 @@ export function UpdatePage() {
     queryKey: ["update-status"],
     queryFn: () => apiGet<{ data: UpdateStatus }>("/api/update/status"),
     retry: false,
-    refetchInterval: () => (watchRef.current || runningRef.current ? POLL_MS : false),
+    // Dönen iş varken 2 sn; ağ/502 hatasında 2 sn (yeniden başlatma sürüyor olabilir);
+    // 503 ("ajan yok") ve diğer hatalarda 10 sn, böylece sonradan kurulan ajan kendiliğinden bulunur.
+    refetchInterval: (q) => {
+      if (watchRef.current || runningRef.current) return POLL_MS;
+      const e = q.state.error;
+      if (!e) return false;
+      return e instanceof ApiError && e.status !== 502 ? SLOW_POLL_MS : POLL_MS;
+    },
   });
   const s = st.data?.data;
   const running = s?.running ?? null;
@@ -78,7 +86,8 @@ export function UpdatePage() {
   const polling = !!activeId;
   const status = st.error instanceof ApiError ? st.error.status : 0;
   const noAgent = !s && status === 503 && !polling;
-  const reconnecting = polling && !!st.error;
+  const transient = !!st.error && (!(st.error instanceof ApiError) || status === 502);
+  const reconnecting = (polling && !!st.error) || (!s && transient);
 
   async function request(path: string, job: UpdateJobName) {
     setError("");
@@ -106,7 +115,8 @@ export function UpdatePage() {
           Güncelleme ajanı kurulu değil veya çalışmıyor. Kurulum: deploy/host/INSTALL.md
         </p>
       )}
-      {!s && !noAgent && st.error && !polling && <p className="box-error">{st.error.message}</p>}
+      {!s && !polling && reconnecting && <p role="status"><strong>Yeniden bağlanıyor…</strong></p>}
+      {!s && !noAgent && !reconnecting && st.error && !polling && <p className="box-error">{st.error.message}</p>}
       {!s && st.isLoading && <p className="muted">Yükleniyor…</p>}
       {error && (
         <p role="alert" className="form-error">

@@ -169,3 +169,52 @@ describe("BackupsTab", () => {
     expect(calls).toContain("POST /api/backups");
   });
 });
+
+describe("UpdatePage recovery", () => {
+  it("502 on first load then running status resumes the watch", async () => {
+    vi.useFakeTimers();
+    const id = "20261211-100000-xyz789";
+    let n = 0;
+    let logCalls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/auth/me") return me("yonetici");
+      if (url === "/api/update/status") {
+        if (n++ === 0) return err(502, "kötü ağ geçidi");
+        return ok(status({ running: { job: "update", id, started: iso(1000), requested_by: "u" } }));
+      }
+      if (url === `/api/update/jobs/${id}/log`) {
+        logCalls++;
+        return new Response("derleniyor…\n", { status: 200 });
+      }
+      return ok([]);
+    }));
+    wrap(<UpdatePage />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.getByText("Yeniden bağlanıyor…")).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(screen.queryByText("Yeniden bağlanıyor…")).toBeNull();
+    expect(screen.getByText(/güncelleme sürüyor/)).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(logCalls).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/derleniyor…/)).toBeInTheDocument();
+  });
+
+  it("503 no agent on first load then 200 removes the hint and shows buttons", async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/auth/me") return me("yonetici");
+      if (url === "/api/update/status") {
+        if (n++ === 0) return err(503, "Güncelleme ajanı kurulu değil veya çalışmıyor");
+        return ok(status());
+      }
+      return ok([]);
+    }));
+    wrap(<UpdatePage />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.getByText(/Kurulum: deploy\/host\/INSTALL\.md/)).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_100); });
+    expect(screen.queryByText(/Kurulum: deploy\/host\/INSTALL\.md/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Güncelle" })).toBeEnabled();
+  });
+});
