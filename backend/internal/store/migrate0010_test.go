@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -84,5 +85,16 @@ func TestMigrate0010_0011(t *testing.T) {
 	q1(t, ctx, conn, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name IN ('talkers_1h', 'talkers_1h_mv')", &n)
 	if n != 0 {
 		t.Errorf("talkers_1h veya MV hâlâ var: %d", n)
+	}
+}
+
+// 0011 büyük talkers_1h'ta max_table_size_to_drop sınırına takılmamalıdır.
+func TestMigration0011_DropIgnoresSizeLimit(t *testing.T) {
+	b, err := fs.ReadFile(migrations.FS, "0011_drop_talkers.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "DROP TABLE IF EXISTS talkers_1h SYNC SETTINGS max_table_size_to_drop = 0") {
+		t.Fatalf("DROP TABLE max_table_size_to_drop = 0 ile verilmeli:\n%s", b)
 	}
 }
