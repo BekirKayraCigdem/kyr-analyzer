@@ -97,7 +97,10 @@ func buildWhere(f query.Filter, src query.Source, stats bool) (string, []any, er
 		args = append(args, a...)
 	}
 	if f.Q != "" {
-		conds = append(conds, "(positionCaseInsensitive(raw, ?) > 0 OR positionCaseInsensitive(msg, ?) > 0)")
+		// UTF8 varyantı ş/Ş, ç/Ç, ğ/Ğ, ö/Ö, ü/Ü gibi harfleri katlar. Bilinen sınır:
+		// noktalı/noktasız I (İ, ı) ClickHouse 26.3'te katlanmaz; "İSTANBUL" ile
+		// "istanbul" (veya "ıstanbul" ile "ISTANBUL") eşleşmez.
+		conds = append(conds, "(positionCaseInsensitiveUTF8(raw, ?) > 0 OR positionCaseInsensitiveUTF8(msg, ?) > 0)")
 		args = append(args, f.Q, f.Q)
 	}
 	return strings.Join(conds, " AND "), args, nil

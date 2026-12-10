@@ -155,6 +155,37 @@ func TestSearchLogs_QAndFields(t *testing.T) {
 	}
 }
 
+func TestSearchLogs_QTurkishCase(t *testing.T) {
+	conn, ctx := migrated(t)
+	base := time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour)
+	l := model.Log{
+		Ts: base.Add(time.Minute), ReceivedAt: base.Add(time.Minute),
+		DevID: "FGTA", VD: "root", Type: "traffic", Subtype: "forward", Action: "deny",
+		SessionID: 1, Msg: "ŞUBE politika DENY", Raw: "devid=FGTA sid=tr",
+	}
+	if err := NewWriter(conn).InsertLogs(ctx, []model.Log{l}); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(conn)
+	f := query.Filter{From: base, To: base.Add(time.Hour)}
+	for _, c := range []struct {
+		q    string
+		want int
+	}{
+		{"şube", 1}, {"ŞUBE", 1}, {"deny", 1}, {"xyz", 0},
+	} {
+		g := f
+		g.Q = c.q
+		p, err := r.SearchLogs(ctx, LogQuery{Filter: g, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Rows) != c.want {
+			t.Errorf("Q=%q: %d satır, want %d", c.q, len(p.Rows), c.want)
+		}
+	}
+}
+
 func TestSearchLogs_Columns(t *testing.T) {
 	conn, ctx := migrated(t)
 	_, f := seedLogSearch(t, conn)
