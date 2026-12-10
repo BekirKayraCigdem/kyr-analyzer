@@ -76,7 +76,7 @@ describe("viewer", () => {
       if (url === "/api/auth/me") return ok({ username: "göz", role: "izleyici" });
       if (url === "/api/settings/schema") return ok({ defs: [{ key: "retention.raw_days", module: "retention", label: "Ham log saklama süresi", help: "", kind: "int", default: 0, advanced: false, enum: [], min: 0, max: 3650, unit: "gün" }], presets: {} });
       if (url === "/api/settings") return ok({ values: { "retention.raw_days": 0 }, applied: {} });
-      if (url.startsWith("/api/system")) return ok({ disk_total: 1, disk_free: 1, tables: [], ratio: 1, oldest_log: 0, daily_growth: 0, days_left: 0, collector_last: 0, collector_alive: true, last_1h: {}, last_24h: {}, disk_cap: 0, filtered_1h: 0, filtered_24h: 0 });
+      if (url.startsWith("/api/system")) return ok({ disk_total: 1, disk_free: 1, tables: [], ratio: 1, oldest_log: 0, daily_growth: 0, days_left: 0, collector_last: 0, collector_alive: true, last_1h: {}, last_24h: {}, disk_cap: 0, filtered_1h: 0, filtered_24h: 0, rejected_1h: 0, rejected_24h: 0 });
       return ok([]);
     }));
     wrap(<SettingsPage />);

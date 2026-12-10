@@ -41,15 +41,15 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/threats/top` | Tehdit (`type='utm'`) top-N |
 | `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı |
 | `GET /api/devices`, `GET /api/system` | Cihazlar ve sistem durumu |
-| `GET /api/devices/unknown` | Kayıtsız (reddedilen) göndericiler: `ip`, `devid`, `devname`, `count`, `first_seen`, `last_seen`, `sample` |
+| `GET /api/devices/unknown` | Kayıtsız (reddedilen) göndericiler (herkes): `source_ip`, `devid`, `devname`, `count`, `first_seen`, `last_seen`, `sample` |
 | `POST /api/devices` | Cihaz ekler (`devid` veya `source_ip`, `devname`, `note`, `status`); `201`, aynı anahtar varsa `409`. Yalnız `yonetici` |
 | `PATCH /api/devices/{devid}` | Ad, not ve durum (`active`/`blocked`) değiştirir; `204`, yoksa `404`. Yalnız `yonetici` |
 | `DELETE /api/devices/{devid}` | Kaydı siler (`204`); `?purge=1&confirm=<devid>` geçmiş veriyi de siler (`202`, onay yoksa `400`). Yalnız `yonetici` |
 | `POST /api/auth/password` | Oturumdaki kullanıcının parolasını değiştirir (`{"old","new"}`, en az 10 karakter); `204`. Herkes |
-| `GET /api/users`, `POST /api/users` | Kullanıcı listesi ve ekleme (`{"username","role","password"}`; `201`, var olana `409`). Yalnız `yonetici` |
-| `PATCH /api/users/{name}` | Rol (`yonetici`/`izleyici`) veya `disabled` değiştirir; son etkin yöneticide `409`. Yalnız `yonetici` |
-| `DELETE /api/users/{name}` | Kullanıcıyı siler; son etkin yöneticide `409`. Yalnız `yonetici` |
-| `POST /api/users/{name}/reset-password` | Rastgele yeni parola üretir ve bir kez döndürür; kullanıcının oturumları düşer. Yalnız `yonetici` |
+| `GET /api/users`, `POST /api/users` | Kullanıcı listesi ve ekleme (`{"username","role","password"}`; `password` isteğe bağlıdır, boşsa sunucu üretir ve yanıtta `{"password"}` döner, verilirse 10-72 bayt; `201`, var olana `409`). Yalnız `yonetici` |
+| `PATCH /api/users/{name}` | Rol (`yonetici`/`izleyici`) veya `disabled` değiştirir; yoksa `404`, son etkin yöneticide `409`. Yalnız `yonetici` |
+| `DELETE /api/users/{name}` | Kullanıcıyı siler; yoksa `404`, son etkin yöneticide `409`. Yalnız `yonetici` |
+| `POST /api/users/{name}/reset-password` | Rastgele yeni parola üretir ve bir kez döndürür; kullanıcının oturumları düşer; kullanıcı yoksa `404`. Yalnız `yonetici` |
 | `GET /api/update/status` | Kurulu ve uzak sürüm, aradaki commit'ler, çalışan iş, son işler (ajan `status.json`); ajan yoksa `503`. Herkes |
 | `POST /api/update/check` | Sürüm denetimi işi ister; `202`, meşgulse `409`, ajan yoksa `503`. Yalnız `yonetici` |
 | `POST /api/update/apply` | Güncelleme işi ister; `202`, meşgulse `409`, ajan yoksa `503`. Yalnız `yonetici` |
@@ -57,10 +57,10 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/backups` | `data/agent/exports/` altındaki yedekler. Yalnız `yonetici` |
 | `POST /api/backups` | Yedek işi ister; `202`, meşgulse `409`, ajan yoksa `503`. Yalnız `yonetici` |
 | `GET /api/backups/{name}` | Yedek zip'ini indirir (ad `kyr-YYYYMMDD-HHMMSS.zip`; geçersizse `400`). Yalnız `yonetici` |
-| `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) |
-| `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
+| `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
+| `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`) (`GET` herkes); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
 
-`/api/system` alanları: `disk_total`, `disk_free`, `disk_cap` (`retention.disk_cap_gb` ayarından, bayt), `tables`, `ratio`, `oldest_log`, `daily_growth`, `days_left` (günlük büyümeye göre diskin dolmasına kalan tahmini gün), `collector_last`, `collector_alive`, `last_1h` / `last_24h` (collector sayaçları) ve `filtered_1h` / `filtered_24h` (`filters.rules` kurallarına takılıp bilinçli saklanmayan satırlar). `retention.disk_cap_gb` 1 GB ile disk toplamı arasında verilebilir.
+`/api/system` alanları: `disk_total`, `disk_free`, `disk_cap` (`retention.disk_cap_gb` ayarından, bayt), `tables`, `ratio`, `oldest_log`, `daily_growth`, `days_left` (günlük büyümeye göre diskin dolmasına kalan tahmini gün), `collector_last`, `collector_alive`, `last_1h` / `last_24h` (collector sayaçları) ve `filtered_1h` / `filtered_24h` (`filters.rules` kurallarına takılıp bilinçli saklanmayan satırlar) ve `rejected_1h` / `rejected_24h` (cihaz kabul kuralı nedeniyle reddedilen satırlar). `retention.disk_cap_gb` 1 GB ile disk toplamı arasında verilebilir.
 
 ### Sorgu parametreleri
 
@@ -95,7 +95,7 @@ make admin-password      # parolayı sorar; KYR_ADMIN_PASSWORD_HASH'i .env'e tek
 make up
 ```
 
-`.env`'de hash tek tırnak içinde olmalıdır (`$` compose'ta yorumlanmasın). Kullanıcı adı `KYR_ADMIN_USER` (varsayılan `admin`). `.env` yöneticisi yalnızca ilk açılışta, kullanıcı tablosunda silinmemiş kullanıcı yokken oluşturulur; sonrasında `.env`'deki değerler yok sayılır ve kullanıcılar panelden yönetilir (bkz. [Kullanıcılar ve roller](#kullanıcılar-ve-roller)). Oturumlar bellektedir: `api` yeniden başlarsa yeniden giriş gerekir. İsteğe bağlı: `KYR_SESSION_TTL`, `KYR_COOKIE_SECURE`, `KYR_QUERY_TIMEOUT`. `KYR_COOKIE_SECURE` verilmezse `KYR_TLS_MODE` `internal` veya `acme` iken `true`, `off` iken `false` sayılır.
+`.env`'de hash tek tırnak içinde olmalıdır (`$` compose'ta yorumlanmasın). Kullanıcı adı `KYR_ADMIN_USER` (varsayılan `admin`). `.env` yöneticisi yalnızca ilk açılışta, kullanıcı tablosunda silinmemiş kullanıcı yokken oluşturulur; sonrasında kullanıcılar panelden yönetilir ve `.env`'deki kullanıcı adı ve parola yeni kullanıcı oluşturmaz. Ancak `KYR_ADMIN_PASSWORD_HASH` her açılışta geçerli bir bcrypt hash'i olarak tanımlı kalmalıdır (boşsa ya da bcrypt değilse `api` başlamaz; `reset-password` komutu da buna ihtiyaç duyar), bu yüzden silmeyin (bkz. [Kullanıcılar ve roller](#kullanıcılar-ve-roller)). Oturumlar bellektedir: `api` yeniden başlarsa yeniden giriş gerekir. İsteğe bağlı: `KYR_SESSION_TTL`, `KYR_COOKIE_SECURE`, `KYR_QUERY_TIMEOUT`. `KYR_COOKIE_SECURE` verilmezse `KYR_TLS_MODE` `internal` veya `acme` iken `true`, `off` iken `false` sayılır.
 
 ```
 curl -c cookies -H 'Content-Type: application/json' \
@@ -132,9 +132,9 @@ Kabul modu (Ayarlar, `devices.accept_mode`) yeniden başlatma gerektirmeden uygu
 | Kayıtlı, `blocked` | reddedilir | reddedilir |
 | Kayıtsız | saklanır, cihaz kendiliğinden kaydolur (`origin=auto`) | reddedilir, kayıtsız göndericilere yazılır |
 
-Eşleşme: `devid`'i kayıtlı olan log hangi IP'den gelirse gelsin eşleşir (HA çiftleri, NAT). `devid`'i boş olan log (ayrıştırılamayan ya da FortiGate dışı) yalnızca kaynak IP'si kayıtlı ve `active` ise kabul edilir. Sınır: `auto` modunda engellenmiş bir FortiGate `devid`'inden gelen ve `devid`'i okunamayan (bozuk) satır yine kabul edilir, çünkü engelli IP eşleşmesi yalnızca `ip:` kayıtlarına uygulanır.
+Eşleşme: `devid`'i kayıtlı olan log hangi IP'den gelirse gelsin eşleşir (HA çiftleri, NAT). `registered` modunda `devid`'i boş olan log (ayrıştırılamayan ya da FortiGate dışı) yalnızca kaynak IP'si kayıtlı ve `active` ise kabul edilir; `auto` modunda ise IP'si engelli bir kayda denk gelmedikçe kabul edilir. Sınır: `auto` modunda engellenmiş bir FortiGate `devid`'inden gelen ve `devid`'i okunamayan (bozuk) satır yine kabul edilir, çünkü engelli IP eşleşmesi yalnızca `ip:` kayıtlarına uygulanır.
 
-Reddedilen her satır `collector_stats.rejected` sayacına eklenir (Ayarlar'daki toplayıcı sağlığında "reddedilen" olarak görünür) ve `(IP, devid, ad)` başına sayılarak "Kayıtsız göndericiler" tablosuna yazılır (30 gün saklanır). Tabloda IP, devid, ad, son görülme, sayı ve örnek mesaj bulunur; "Ekle" cihazı `active` olarak kaydeder, "Engelle" `blocked` olarak kaydeder. `auto` modunda bu liste yalnızca engellenmiş cihazların reddedilen loglarını gösterir. "Yalnız kayıtlı cihazlar" moduna geçerken kayıtlı cihaz yoksa panel uyarır ve onay ister.
+Reddedilen her satır `collector_stats.rejected` sayacına eklenir (Ayarlar'daki toplayıcı sağlığında "reddedilen" olarak görünür) ve (gün, IP, devid) başına sayılarak "Kayıtsız göndericiler" tablosuna yazılır (30 gün saklanır). Tabloda IP, devid, ad, son görülme, sayı ve örnek mesaj bulunur; "Ekle" cihazı `active` olarak kaydeder, "Engelle" `blocked` olarak kaydeder. `auto` modunda bu liste yalnızca engellenmiş cihazların reddedilen loglarını gösterir. "Yalnız kayıtlı cihazlar" moduna geçerken kayıtlı cihaz yoksa panel uyarır ve onay ister.
 
 Silerken iki seçenek vardır:
 
@@ -145,7 +145,7 @@ Silerken iki seçenek vardır:
 
 İki rol vardır: `yonetici` (her şey) ve `izleyici` (yalnız okuma). Ayarlar > Kullanıcılar sekmesinde (yalnız `yonetici`) kullanıcı eklenir, rolü değiştirilir, devre dışı bırakılır, parolası sıfırlanır (yeni parola bir kez gösterilir) ve silinir. Kullanıcı adı `^[a-z0-9._-]{3,32}$`, parola en az 10 karakterdir. Silme, devre dışı bırakma, rol değişikliği ve parola sıfırlama o kullanıcının oturumlarını hemen düşürür. Son etkin `yonetici` silinemez, devre dışı bırakılamaz ve rolü düşürülemez (`409`). Giriş sınırlayıcısı (5 deneme / 15 dk / IP) aynen sürer.
 
-`.env`'deki `KYR_ADMIN_USER` / `KYR_ADMIN_PASSWORD_HASH` yalnızca ilk açılışta, kullanıcı tablosu boşken bir `yonetici` oluşturmak için kullanılır; sonra yok sayılır. Parolasını unutan için (yalnız sunucu erişimi olan yapabilir):
+`.env`'deki `KYR_ADMIN_USER` / `KYR_ADMIN_PASSWORD_HASH` yalnızca ilk açılışta, kullanıcı tablosu boşken bir `yonetici` oluşturmak için kullanılır. Değişkenler yine de `.env`'de kalmalı ve `KYR_ADMIN_PASSWORD_HASH` geçerli bir bcrypt hash'i olmalıdır; aksi halde `api` ve `reset-password` komutu başlamaz. Parolasını unutan için (yalnız sunucu erişimi olan yapabilir):
 
 ```
 docker compose exec api /api reset-password <kullanıcı>
@@ -170,11 +170,13 @@ Ajan yapılandırması `/etc/kyr-analyzer/agent.env` dosyasındadır (`KYR_DIR`,
 sudo install -d -m 0755 /etc/kyr-analyzer
 sudo install -m 0644 deploy/host/agent.env.example /etc/kyr-analyzer/agent.env
 sudoedit /etc/kyr-analyzer/agent.env      # KYR_DIR ve KYR_GIT_USER (depo sahibi) düzeltilir
-mkdir -p data/agent/{requests,jobs,exports}
+cd /opt/kyr-analyzer
+sudo mkdir -p data/agent/requests data/agent/jobs data/agent/exports
 sudo chown 1000:1000 data/agent/requests  # api konteyneri başlamadan önce
-# kyr-agent{.service,.path} ve kyr-agent-check.{service,timer} birimlerini kopyalayın (adımlar: deploy/host/INSTALL.md bölüm 7)
+# Birimleri <KYR_DIR> yer tutucusunu depo yoluyla değiştirerek /etc/systemd/system'e kopyalayın (sed komutu: deploy/host/INSTALL.md bölüm 7, adım 3)
 sudo systemctl daemon-reload
 sudo systemctl enable --now kyr-agent.path kyr-agent-check.timer
+docker compose up -d --no-deps --force-recreate api   # api'yi data/agent bağlamasıyla yeniden oluşturur
 sudo systemctl start kyr-agent-check.service     # bir kez çalıştırıp status.json'u doğrulayın
 ```
 
@@ -206,7 +208,7 @@ Docker healthcheck'i collector için şu durumlarda `unhealthy` der: spool'da ve
 
 `make backup`, `make backups`, `make restore NAME=... CONFIRM=yes`; yedekler `data/clickhouse/backups/` altındadır (okumak için sudo gerekir). Ayrıntı ve geri yükleme: [docs/backup.md](docs/backup.md).
 
-Panelden: Ayarlar > Yedekler sekmesi (yalnız `yonetici`) "Şimdi yedek al" ile ajana `backup` işi verir (`make backup KEEP=7`), oluşan zip'i `data/agent/exports/` altına kopyalar (en yeni 7 tutulur) ve listeler; "İndir" zip'i tarayıcıya verir. Yedek tüm veriyi içerir, bu yüzden yalnız `yonetici` indirebilir. Geri yükleme panelden yapılmaz, komut satırındadır (`make restore`, bkz. [docs/backup.md](docs/backup.md)).
+Panelden: Ayarlar > Yedekler sekmesi (yalnız `yonetici`) "Şimdi yedek al" ile ajana `backup` işi verir (`make backup KEEP=7`), oluşan zip'i `data/agent/exports/` altına kopyalar (en yeni `KYR_KEEP_EXPORTS`, varsayılan 7, tutulur) ve listeler; "İndir" zip'i tarayıcıya verir. Yedek tüm veriyi içerir, bu yüzden yalnız `yonetici` indirebilir. Geri yükleme panelden yapılmaz, komut satırındadır (`make restore`, bkz. [docs/backup.md](docs/backup.md)).
 
 ### HTTPS
 
@@ -215,10 +217,10 @@ Panelden: Ayarlar > Yedekler sekmesi (yalnız `yonetici`) "Şimdi yedek al" ile 
 | Mod | Davranış |
 |---|---|
 | `off` (varsayılan) | `:80` üzerinde HTTP, bugünkü gibi |
-| `internal` | Caddy kendi iç CA'sıyla (`tls internal`) 443'te HTTPS sunar; `KYR_TLS_DOMAIN` (IP de olabilir) ve 80 → 443 yönlendirmesi gerekir. Tarayıcı ilk girişte uyarır |
+| `internal` | Caddy kendi iç CA'sıyla (`tls internal`) 443'te HTTPS sunar; `KYR_TLS_DOMAIN` (IP de olabilir; `install.sh --domain` verilmezse sunucunun ilk IP'si kullanılır) ve 80 → 443 yönlendirmesi gerekir. Tarayıcı ilk girişte uyarır |
 | `acme` | `KYR_TLS_DOMAIN` ve `KYR_TLS_EMAIL` ile Let's Encrypt; alan adı bu sunucuya çözülmeli, 80 ve 443 dışarıdan erişilebilir olmalı |
 
-Compose 443'ü `WEB_TLS_PORT` (varsayılan 443) ile yayınlar. Sınır: `internal` ve `acme` modunda 80 → 443 yönlendirmesi özel bir `WEB_TLS_PORT` değerini taşımaz (yönlendirme `https://<alan>/...` adresine gider, 443'e). Özel TLS portu kullanıyorsanız adresi elle `https://<alan>:<port>` yazın.
+Compose 443'ü `WEB_TLS_PORT` (varsayılan 443) ile yayınlar. Sınır: `internal` ve `acme` modunda 80 → 443 yönlendirmesi özel bir `WEB_TLS_PORT` değerini taşımaz (yönlendirme `https://<alan>/...` adresine gider, 443'e). Özel TLS portu kullanıyorsanız adresi elle `https://<alan>:<port>` yazın. `acme` modunda `WEB_TLS_PORT` varsayılan 443 kalmalıdır; Let's Encrypt doğrulaması dışarıdan 443'e erişir.
 
 TLS açıkken oturum çerezi `Secure` olur (`KYR_COOKIE_SECURE` verilmemişse `internal`/`acme` için `true`). Kendi ters vekil sunucunuzun (TLS sonlandırıcı) arkasında çalışıyorsanız `KYR_TLS_MODE=off` ve `KYR_COOKIE_SECURE=true` kullanın.
 

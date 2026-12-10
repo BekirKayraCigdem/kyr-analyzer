@@ -17,7 +17,7 @@ ana makinede `data/clickhouse/backups/` olarak görünür. Ek bir volume gerekme
 
 ## Panelden yedek
 
-Host ajanı kuruluysa (`deploy/host/INSTALL.md` bölüm 7) Ayarlar > Yedekler sekmesinden (yalnız `yonetici`) "Şimdi yedek al" ajana `make backup KEEP=7` çalıştırtır ve oluşan zip'i `data/agent/exports/` altına kopyalar (en yeni 7 tutulur). "İndir" (`GET /api/backups/{name}`) zip'i tarayıcıya verir; yedek tüm veriyi içerdiğinden yalnız `yonetici` indirebilir. Geri yükleme panelden yapılmaz; aşağıdaki `make restore` komut satırında kalır.
+Host ajanı kuruluysa (`deploy/host/INSTALL.md` bölüm 7) Ayarlar > Yedekler sekmesinden (yalnız `yonetici`) "Şimdi yedek al" ajana `make backup KEEP=7` çalıştırtır ve oluşan zip'i `data/agent/exports/` altına kopyalar (en yeni `KYR_KEEP_EXPORTS` tanesi, varsayılan 7, tutulur). "İndir" (`GET /api/backups/{name}`) zip'i tarayıcıya verir; yedek tüm veriyi içerdiğinden yalnız `yonetici` indirebilir. Geri yükleme panelden yapılmaz; aşağıdaki `make restore` komut satırında kalır.
 
 ## Hedefler
 

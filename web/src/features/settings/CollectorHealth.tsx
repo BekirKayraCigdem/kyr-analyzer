@@ -1,7 +1,7 @@
 import type { Counters, SystemInfo } from "../../api/types";
 import { formatCount } from "../../lib/format";
 
-type Row = { id: string; label: string; get: (c: Counters, filtered: number) => number };
+type Row = { id: string; label: string; get: (c: Counters, filtered: number, rejected: number) => number };
 const ROWS: Row[] = [
   { id: "received", label: "Alınan", get: (c) => c.received },
   { id: "written", label: "Yazılan", get: (c) => c.written },
@@ -9,6 +9,7 @@ const ROWS: Row[] = [
   { id: "dropped", label: "Düşen", get: (c) => c.dropped },
   { id: "parse_errors", label: "Ayrıştırılamayan", get: (c) => c.parse_errors },
   { id: "filtered", label: "Filtrelenen", get: (_, f) => f },
+  { id: "rejected", label: "Reddedilen", get: (_, __, r) => r },
   { id: "udp", label: "UDP çekirdek düşmesi", get: (c) => c.udp_kernel_drops },
 ];
 
@@ -25,7 +26,8 @@ export function CollectorHealth({ sys }: { sys: SystemInfo }) {
       <tbody>
         {ROWS.map((r) => {
           const cell = (period: "1h" | "24h") => {
-            const n = r.get(period === "1h" ? sys.last_1h : sys.last_24h, period === "1h" ? sys.filtered_1h : sys.filtered_24h);
+            const h = period === "1h";
+            const n = r.get(h ? sys.last_1h : sys.last_24h, h ? sys.filtered_1h : sys.filtered_24h, h ? sys.rejected_1h : sys.rejected_24h);
             return (
               <td data-testid={`${r.id}-${period}`} className={r.id === "dropped" && n > 0 ? "danger" : undefined}>
                 {formatCount(n)}

@@ -93,6 +93,8 @@ export type SystemInfo = {
   disk_cap: number;
   filtered_1h: number;
   filtered_24h: number;
+  rejected_1h: number;
+  rejected_24h: number;
 };
 
 export type LogRow = Record<string, unknown>;

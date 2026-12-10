@@ -2,7 +2,7 @@
 
 kyr-analyzer'ı yeni bir sunucuya kurmak için host hazırlığı. Komutlar `sudo` yetkili kullanıcıyla çalıştırılır.
 
-Bu adımların tamamı (Docker, sysctl, conntrack zamanlayıcısı, klonlama, `.env`, parola, başlatma) repo kökündeki `install.sh` ile otomatik yapılır: `sudo bash install.sh git@github.com:<kullanici>/<repo>.git` (bkz. README "Kurulum"); betik `userland-proxy: false` eklemek gerekirse Docker daemon'ını yeniden başlatır ve bu, sunucudaki tüm konteynerleri yeniden başlatır. Aşağıdakiler elle kurulum içindir.
+Bu adımların tamamı (Docker, sysctl, conntrack zamanlayıcısı, host ajanı, klonlama, `.env`, parola, isteğe bağlı HTTPS (`--tls internal|acme --domain ... --email ...`), başlatma) repo kökündeki `install.sh` ile otomatik yapılır: `sudo bash install.sh git@github.com:<kullanici>/<repo>.git` (bkz. README "Kurulum"); betik `userland-proxy: false` eklemek gerekirse Docker daemon'ını yeniden başlatır ve bu, sunucudaki tüm konteynerleri yeniden başlatır. Aşağıdakiler elle kurulum içindir.
 
 İşletim (güncelleme, sorun giderme) için README "İşletim" bölümüne, yedekleme için `docs/backup.md`'ye bakın.
 
@@ -66,6 +66,7 @@ Not: Docker'ın yayınladığı portlar (514/udp, 514/tcp, 601/tcp) iptables'ta 
 ```bash
 sudo ufw allow 22/tcp
 sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp   # yalnızca KYR_TLS_MODE=internal/acme ise
 sudo ufw allow 514/udp
 sudo ufw allow 514/tcp
 sudo ufw allow 601/tcp

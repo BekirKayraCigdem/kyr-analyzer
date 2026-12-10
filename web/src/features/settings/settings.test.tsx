@@ -23,7 +23,7 @@ const ctr = { received: 10, parsed: 9, parse_errors: 1, truncated: 0, written: 9
 const system = (o: object = {}) => ({
   disk_total: 1e12, disk_free: 5e11, disk_cap: 3e11, tables: [{ name: "logs", rows: 1, compressed: 1000, uncompressed: 5000, on_disk: 1000 }],
   ratio: 5, oldest_log: 1_765_289_109_000, daily_growth: 1e9, days_left: 40, collector_last: 0, collector_alive: true,
-  last_1h: ctr, last_24h: { ...ctr, dropped: 0 }, filtered_1h: 7, filtered_24h: 70, ...o,
+  last_1h: ctr, last_24h: { ...ctr, dropped: 0 }, filtered_1h: 7, filtered_24h: 70, rejected_1h: 5, rejected_24h: 50, ...o,
 });
 const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
 
@@ -257,6 +257,14 @@ describe("Ayarlar", () => {
     expect(within(h).getByText("Filtrelenen")).toBeInTheDocument();
     expect(within(h).getByTestId("dropped-1h")).toHaveClass("danger");
     expect(within(h).getByTestId("dropped-24h")).not.toHaveClass("danger");
+  });
+
+  it("reddedilen sayacını gösterir", async () => {
+    setup();
+    const h = await screen.findByTestId("collector-health");
+    expect(within(h).getByText("Reddedilen")).toBeInTheDocument();
+    expect(within(h).getByTestId("rejected-1h")).toHaveTextContent("5");
+    expect(within(h).getByTestId("rejected-24h")).toHaveTextContent("50");
   });
 
   it("sorgu hatasında formdaki düzenlemeler korunur", async () => {
