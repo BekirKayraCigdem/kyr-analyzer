@@ -87,8 +87,8 @@ func TestInsertUnknownSenders(t *testing.T) {
 	var cnt uint64
 	var first, last time.Time
 	var sample string
-	q1(t, ctx, conn, `SELECT sum(cnt), min(first_seen), max(last_seen), anyLast(sample) FROM unknown_senders`, &cnt, &first, &last, &sample)
-	if cnt != 7 || !first.Equal(now.Add(-2*time.Hour)) || !last.Equal(now) || sample == "" {
+	q1(t, ctx, conn, `SELECT sum(cnt), min(first_seen), max(last_seen), any(sample) FROM unknown_senders FINAL`, &cnt, &first, &last, &sample)
+	if cnt != 7 || !first.Equal(now.Add(-2*time.Hour)) || !last.Equal(now) || sample != "s2" {
 		t.Fatalf("cnt=%d first=%v last=%v sample=%q", cnt, first, last, sample)
 	}
 }

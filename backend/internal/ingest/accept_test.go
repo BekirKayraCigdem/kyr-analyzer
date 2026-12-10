@@ -2,6 +2,8 @@ package ingest
 
 import (
 	"net/netip"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -145,4 +147,108 @@ func TestDrainUnknown_Aggregates(t *testing.T) {
 	if len(p.DrainUnknown()) != 0 {
 		t.Fatal("drain sonrası boş olmalı")
 	}
+}
+
+func TestAcceptRows_NoCopyWhenAllAccepted(t *testing.T) {
+	p, _, c, _ := newAcceptPipe(t, "registered")
+	msgs := []model.Message{fgMsg("A", 1), fgMsg("A", 2)}
+	logs := p.parse(msgs)
+	gm, gl := p.acceptRows(msgs, logs)
+	if &gm[0] != &msgs[0] || &gl[0] != &logs[0] || len(gl) != 2 {
+		t.Fatal("hiç red yokken girdi dilimleri kopyasız dönmeli")
+	}
+	if c.Rejected.Load() != 0 {
+		t.Fatal("red sayılmamalı")
+	}
+	allocs := testing.AllocsPerRun(100, func() { p.acceptRows(msgs, logs) })
+	if allocs != 0 {
+		t.Fatalf("tüm-kabul yolu %v alloc yaptı", allocs)
+	}
+}
+
+func TestAcceptRows_AlignmentAfterReject(t *testing.T) {
+	p, _, _, _ := newAcceptPipe(t, "registered")
+	msgs := []model.Message{fgMsg("A", 1), fgMsg("Z", 2), fgMsg("A", 3), fgMsg("B", 4), fgMsg("A", 5)}
+	gm, gl := p.acceptRows(msgs, p.parse(msgs))
+	if len(gm) != 3 || len(gl) != 3 {
+		t.Fatalf("len m=%d l=%d", len(gm), len(gl))
+	}
+	for i := range gm {
+		if string(gm[i].Data) != string(msgs[[]int{0, 2, 4}[i]].Data) || gl[i].DevID != "A" {
+			t.Fatalf("hizasız: %d", i)
+		}
+	}
+}
+
+// Sink düşünce yalnız kabul edilen ham mesajlar spool'a gider.
+func TestPipeline_SinkFailSpoolsOnlyAccepted(t *testing.T) {
+	p, s, _, sp := newAcceptPipe(t, "registered")
+	s.failN = 1
+	p.flush(t.Context(), []model.Message{fgMsg("Z", 1), fgMsg("A", 2), fgMsg("B", 3), fgMsg("A", 4)})
+	_, msgs, ok, err := sp.Oldest()
+	if err != nil || !ok {
+		t.Fatalf("spool: ok=%v err=%v", ok, err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("spool %d mesaj, 2 bekleniyordu", len(msgs))
+	}
+	for _, m := range msgs {
+		if !strings.Contains(string(m.Data), `devid="A"`) {
+			t.Fatalf("reddedilen mesaj spool'da: %s", m.Data)
+		}
+	}
+}
+
+func TestRestoreUnknown_MergesAndCaps(t *testing.T) {
+	p, _, _, _ := newAcceptPipe(t, "registered")
+	p.flush(t.Context(), []model.Message{fgMsg("Z", 1)})
+	first := p.DrainUnknown()
+	p.flush(t.Context(), []model.Message{fgMsg("Z", 2)}) // drain sırasında yeni veri
+	p.RestoreUnknown(first)
+	u := p.DrainUnknown()
+	if len(u) != 1 || u[0].Count != 2 {
+		t.Fatalf("geri katma toplamalı: %+v", u)
+	}
+	// üst sınır: geri katılan fazla anahtar düşer
+	many := make([]model.UnknownSender, 0, maxUnknownKeys+5)
+	for i := 0; i < maxUnknownKeys+5; i++ {
+		many = append(many, model.UnknownSender{Day: u[0].Day, SourceIP: netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}),
+			DevID: "X", Count: 1, FirstSeen: u[0].FirstSeen, LastSeen: u[0].LastSeen})
+	}
+	p.RestoreUnknown(many)
+	if got := len(p.DrainUnknown()); got != maxUnknownKeys {
+		t.Fatalf("sınır: %d", got)
+	}
+	if p.unkOverflow != 0 {
+		t.Fatal("drain taşma sayacını sıfırlamalı")
+	}
+}
+
+func TestPipeline_AcceptConcurrent(t *testing.T) {
+	p, _, _, _ := newAcceptPipe(t, "registered")
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, f := range []func(){
+		func() { p.SetRegistry(testReg()) },
+		func() { p.SetAcceptMode("auto"); p.SetAcceptMode("registered") },
+		func() { p.RestoreUnknown(p.DrainUnknown()) },
+	} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					f()
+				}
+			}
+		}()
+	}
+	for i := 0; i < 200; i++ {
+		p.flush(t.Context(), []model.Message{fgMsg("A", i), fgMsg("Z", i), fgMsg("B", i)})
+	}
+	close(stop)
+	wg.Wait()
 }

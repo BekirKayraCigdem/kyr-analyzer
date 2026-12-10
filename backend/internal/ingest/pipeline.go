@@ -53,10 +53,11 @@ type Pipeline struct {
 	opts  atomic.Pointer[IngestOptions] // ayar döngüsü yazar, flush/replay okur
 
 	// Kabul kararı: yalnız canlı flush'ta uygulanır (spool aktarımında asla).
-	acceptMode atomic.Value // string
-	registry   atomic.Pointer[model.DeviceRegistry]
-	unkMu      sync.Mutex
-	unknown    map[unknownKey]*model.UnknownSender
+	acceptMode  atomic.Value // string
+	registry    atomic.Pointer[model.DeviceRegistry]
+	unkMu       sync.Mutex
+	unknown     map[unknownKey]*model.UnknownSender
+	unkOverflow uint64
 
 	devices map[string]model.Device
 	dirty   map[string]struct{}
@@ -539,26 +540,39 @@ const (
 // SetAcceptMode kabul modunu ("auto" | "registered") atomik değiştirir.
 func (p *Pipeline) SetAcceptMode(mode string) { p.acceptMode.Store(mode) }
 
+// AcceptMode güncel kabul modunu döner.
+func (p *Pipeline) AcceptMode() string { m, _ := p.acceptMode.Load().(string); return m }
+
 // SetRegistry kabul kararında kullanılan kayıt defterini atomik değiştirir.
 func (p *Pipeline) SetRegistry(r *model.DeviceRegistry) { p.registry.Store(r) }
 
 // acceptRows reddedilen satırları ayıklar (Rejected sayar, bilinmeyen gönderici
 // olarak kaydeder); msgs logs ile hizalı tutulur. Yalnız canlı flush çağırır.
+// Hiçbir satır reddedilmezse girdi dilimleri aynen (kopyasız) döner; kopya ilk
+// reddedilen satırda oluşturulur.
 func (p *Pipeline) acceptRows(msgs []model.Message, logs []model.Log) ([]model.Message, []model.Log) {
 	reg := p.registry.Load()
 	if reg == nil {
 		return msgs, logs
 	}
 	mode, _ := p.acceptMode.Load().(string)
-	keptM := msgs[:0:0]
-	keptL := logs[:0:0]
+	var keptM []model.Message
+	var keptL []model.Log
 	var rejected uint64
 	for i := range logs {
 		l := &logs[i]
 		if accept(mode, reg, l) {
-			keptM = append(keptM, msgs[i])
-			keptL = append(keptL, *l)
+			if rejected > 0 {
+				keptM = append(keptM, msgs[i])
+				keptL = append(keptL, *l)
+			}
 			continue
+		}
+		if rejected == 0 {
+			keptM = make([]model.Message, i, len(logs))
+			keptL = make([]model.Log, i, len(logs))
+			copy(keptM, msgs[:i])
+			copy(keptL, logs[:i])
 		}
 		rejected++
 		p.recordUnknown(l)
@@ -576,38 +590,58 @@ func (p *Pipeline) recordUnknown(l *model.Log) {
 		seen = l.Ts
 	}
 	seen = seen.UTC()
-	k := unknownKey{day: seen.Truncate(24 * time.Hour), ip: l.SourceIP.Unmap(), devid: l.DevID}
+	sample := l.Raw
+	if len(sample) > unknownSampleLen {
+		sample = sample[:unknownSampleLen]
+	}
+	p.mergeUnknown(model.UnknownSender{Day: seen.Truncate(24 * time.Hour), SourceIP: l.SourceIP.Unmap(),
+		DevID: l.DevID, DevName: l.DevName, Count: 1, FirstSeen: seen, LastSeen: seen, Sample: sample})
+}
+
+// mergeUnknown özeti (day, ip, devid) anahtarına katar; üst sınır aşılırsa
+// yeni anahtar düşer ve taşma sayılır.
+func (p *Pipeline) mergeUnknown(n model.UnknownSender) {
+	k := unknownKey{day: n.Day, ip: n.SourceIP, devid: n.DevID}
 	p.unkMu.Lock()
 	defer p.unkMu.Unlock()
 	u, ok := p.unknown[k]
 	if !ok {
 		if len(p.unknown) >= maxUnknownKeys {
-			return // sahte kaynaklı sel belleği şişirmesin; sayaç Rejected'da zaten var
+			p.unkOverflow++ // sahte kaynaklı sel belleği şişirmesin; sayaç Rejected'da zaten var
+			return
 		}
-		sample := l.Raw
-		if len(sample) > unknownSampleLen {
-			sample = sample[:unknownSampleLen]
-		}
-		p.unknown[k] = &model.UnknownSender{Day: k.day, SourceIP: k.ip, DevID: l.DevID, DevName: l.DevName,
-			Count: 1, FirstSeen: seen, LastSeen: seen, Sample: sample}
+		c := n
+		p.unknown[k] = &c
 		return
 	}
-	u.Count++
-	if l.DevName != "" {
-		u.DevName = l.DevName
+	u.Count += n.Count
+	if n.DevName != "" {
+		u.DevName = n.DevName
 	}
-	if seen.Before(u.FirstSeen) {
-		u.FirstSeen = seen
+	if n.FirstSeen.Before(u.FirstSeen) {
+		u.FirstSeen = n.FirstSeen
 	}
-	if seen.After(u.LastSeen) {
-		u.LastSeen = seen
+	if n.LastSeen.After(u.LastSeen) {
+		u.LastSeen = n.LastSeen
+	}
+}
+
+// RestoreUnknown yazılamayan özetleri geri katar; sonraki DrainUnknown yeniden dener.
+func (p *Pipeline) RestoreUnknown(us []model.UnknownSender) {
+	for _, u := range us {
+		p.mergeUnknown(u)
 	}
 }
 
 // DrainUnknown biriken kayıtsız gönderici özetlerini verir ve sıfırlar.
+// Üst sınır nedeniyle düşen gönderici olduysa drain başına bir kez uyarır.
 func (p *Pipeline) DrainUnknown() []model.UnknownSender {
 	p.unkMu.Lock()
 	defer p.unkMu.Unlock()
+	if p.unkOverflow > 0 {
+		slog.Warn("kayıtsız gönderici üst sınırı aşıldı, bazı göndericiler listelenmedi", "dusen", p.unkOverflow, "sinir", maxUnknownKeys)
+		p.unkOverflow = 0
+	}
 	if len(p.unknown) == 0 {
 		return nil
 	}

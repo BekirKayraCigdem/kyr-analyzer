@@ -219,16 +219,24 @@ const registryInterval = 10 * time.Second
 // registryLoop kayıt defterini hemen ve sonra her registryInterval'de yükler.
 // Hatada önceki kayıt defteri korunur (ilk yüklemeden önce her şey kabul edilir).
 func registryLoop(ctx context.Context, log *slog.Logger, w *store.Writer, pipe *ingest.Pipeline) {
+	fails := 0
 	load := func() {
 		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		reg, err := w.LoadRegistry(lctx)
 		if err != nil {
 			if ctx.Err() == nil {
+				fails++
 				log.Warn("cihaz kayıt defteri yüklenemedi, önceki korunuyor", "err", err)
+				// Kabul listesi modunda süregelen hata sessizce herkesi kabul etmek
+				// demektir: 6 ardışık hatadan (~1 dk) sonra dakikada bir uyar.
+				if mode := pipe.AcceptMode(); mode == ingest.AcceptRegistered && fails >= 6 && (fails-6)%6 == 0 {
+					log.Error("kabul modu 'yalnız kayıtlı cihazlar' ama kayıt defteri yüklenemiyor; kayıt defteri eski/boş olduğundan istenmeyen göndericiler kabul ediliyor olabilir", "ardisik_hata", fails)
+				}
 			}
 			return
 		}
+		fails = 0
 		pipe.SetRegistry(reg)
 	}
 	load()
@@ -245,7 +253,7 @@ func registryLoop(ctx context.Context, log *slog.Logger, w *store.Writer, pipe *
 }
 
 // drainUnknown biriken kayıtsız gönderici özetlerini yazar; hata sayaçları
-// etkilemez (reddedilen sayısı Rejected'da zaten tutulur), özet kaybolur.
+// etkilemez; başarısız özetler pipeline'a geri katılır ve yeniden denenir.
 func drainUnknown(log *slog.Logger, w *store.Writer, pipe *ingest.Pipeline) {
 	us := pipe.DrainUnknown()
 	if len(us) == 0 {
@@ -254,7 +262,8 @@ func drainUnknown(log *slog.Logger, w *store.Writer, pipe *ingest.Pipeline) {
 	ictx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := w.InsertUnknownSenders(ictx, us); err != nil {
-		log.Warn("kayıtsız göndericiler yazılamadı", "count", len(us), "err", err)
+		pipe.RestoreUnknown(us)
+		log.Warn("kayıtsız göndericiler yazılamadı, sonraki turda yeniden denenecek", "count", len(us), "err", err)
 	}
 }
 
