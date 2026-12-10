@@ -10,16 +10,20 @@ Temiz bir Ubuntu 22.04/24.04 sunucuda tek komutla kurulum (repo özel GitHub rep
 sudo bash install.sh git@github.com:<kullanici>/<repo>.git
 ```
 
-Betik Docker'ı kurar (cihazların gerçek kaynak IP'sini görmek için `userland-proxy: false` eklemesi gerekirse Docker daemon'ını yeniden başlatır; bu, sunucudaki tüm konteynerleri yeniden başlatır), deploy key üretip (gerekirse GitHub'a eklemenizi isteyerek) repoyu klonlar, `.env` ve yönetici parolasını ayarlar, yığını başlatır ve conntrack zamanlayıcısını kurar. İdempotenttir: yeniden çalıştırmak yalnızca günceller. `--dry-run` komutları çalıştırmadan listeler, `--no-docker-install` Docker kurulumunu atlar. Test: `bash tests/install/run.sh`.
+Betik Docker'ı kurar (cihazların gerçek kaynak IP'sini görmek için `userland-proxy: false` eklemesi gerekirse Docker daemon'ını yeniden başlatır; bu, sunucudaki tüm konteynerleri yeniden başlatır), deploy key üretip (gerekirse GitHub'a eklemenizi isteyerek) repoyu klonlar, `.env` ve yönetici parolasını ayarlar, yığını başlatır ve conntrack zamanlayıcısını kurar. İdempotenttir: yeniden çalıştırmak yalnızca günceller. `--dry-run` komutları çalıştırmadan listeler, `--no-docker-install` Docker kurulumunu atlar, `--tls off|internal|acme` ile `--domain <ad>` ve `--email <eposta>` HTTPS modunu seçer (bkz. [HTTPS](#https)). Betik ayrıca panelden güncelleme ve yedek için host ajanını (`kyr-agent`) kurar ve etkinleştirir (bkz. [Güncelleme](#güncelleme-panelden)). Test: `bash tests/install/run.sh`.
 
 ### Elle kurulum
 
 ```
 cp .env.example .env        # CLICKHOUSE_PASSWORD'u değiştirin: openssl rand -hex 16
 mkdir -p data/{clickhouse,spool,caddy,logs}
+mkdir -p data/agent/{requests,jobs,exports}
+sudo chown 1000:1000 data/agent/requests     # API konteynerinin UID'i; api başlamadan önce yapın
 make up
 make ch Q="SELECT version(), currentDatabase()"
 ```
+
+Panelden güncelleme ve yedek için host ajanının da elle kurulması gerekir: [deploy/host/INSTALL.md](deploy/host/INSTALL.md) bölüm 7. Önemli: `data/agent/requests` dizini api konteyneri başlamadan önce UID 1000'e ait olmalıdır; yoksa Docker onu root'a ait oluşturur ve panel iş kuyruğa yazamaz. Kurulumdan sonra bir kez `sudo systemctl start kyr-agent-check.service` çalıştırıp `data/agent/status.json` dosyasının oluştuğunu doğrulayın.
 
 ## Make hedefleri
 
@@ -37,8 +41,24 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/threats/top` | Tehdit (`type='utm'`) top-N |
 | `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı |
 | `GET /api/devices`, `GET /api/system` | Cihazlar ve sistem durumu |
+| `GET /api/devices/unknown` | Kayıtsız (reddedilen) göndericiler: `ip`, `devid`, `devname`, `count`, `first_seen`, `last_seen`, `sample` |
+| `POST /api/devices` | Cihaz ekler (`devid` veya `source_ip`, `devname`, `note`, `status`); `201`, aynı anahtar varsa `409`. Yalnız `yonetici` |
+| `PATCH /api/devices/{devid}` | Ad, not ve durum (`active`/`blocked`) değiştirir; `204`, yoksa `404`. Yalnız `yonetici` |
+| `DELETE /api/devices/{devid}` | Kaydı siler (`204`); `?purge=1&confirm=<devid>` geçmiş veriyi de siler (`202`, onay yoksa `400`). Yalnız `yonetici` |
+| `POST /api/auth/password` | Oturumdaki kullanıcının parolasını değiştirir (`{"old","new"}`, en az 10 karakter); `204`. Herkes |
+| `GET /api/users`, `POST /api/users` | Kullanıcı listesi ve ekleme (`{"username","role","password"}`; `201`, var olana `409`). Yalnız `yonetici` |
+| `PATCH /api/users/{name}` | Rol (`yonetici`/`izleyici`) veya `disabled` değiştirir; son etkin yöneticide `409`. Yalnız `yonetici` |
+| `DELETE /api/users/{name}` | Kullanıcıyı siler; son etkin yöneticide `409`. Yalnız `yonetici` |
+| `POST /api/users/{name}/reset-password` | Rastgele yeni parola üretir ve bir kez döndürür; kullanıcının oturumları düşer. Yalnız `yonetici` |
+| `GET /api/update/status` | Kurulu ve uzak sürüm, aradaki commit'ler, çalışan iş, son işler (ajan `status.json`); ajan yoksa `503`. Herkes |
+| `POST /api/update/check` | Sürüm denetimi işi ister; `202`, meşgulse `409`, ajan yoksa `503`. Yalnız `yonetici` |
+| `POST /api/update/apply` | Güncelleme işi ister; `202`, meşgulse `409`, ajan yoksa `503`. Yalnız `yonetici` |
+| `GET /api/update/jobs/{id}/log` | İş günlüğünün son 64 KB'ı (düz metin). Herkes |
+| `GET /api/backups` | `data/agent/exports/` altındaki yedekler. Yalnız `yonetici` |
+| `POST /api/backups` | Yedek işi ister; `202`, meşgulse `409`, ajan yoksa `503`. Yalnız `yonetici` |
+| `GET /api/backups/{name}` | Yedek zip'ini indirir (ad `kyr-YYYYMMDD-HHMMSS.zip`; geçersizse `400`). Yalnız `yonetici` |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) |
-| `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`); `PUT` gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
+| `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
 
 `/api/system` alanları: `disk_total`, `disk_free`, `disk_cap` (`retention.disk_cap_gb` ayarından, bayt), `tables`, `ratio`, `oldest_log`, `daily_growth`, `days_left` (günlük büyümeye göre diskin dolmasına kalan tahmini gün), `collector_last`, `collector_alive`, `last_1h` / `last_24h` (collector sayaçları) ve `filtered_1h` / `filtered_24h` (`filters.rules` kurallarına takılıp bilinçli saklanmayan satırlar). `retention.disk_cap_gb` 1 GB ile disk toplamı arasında verilebilir.
 
@@ -62,7 +82,7 @@ Aşağıdaki parametreler `backend/internal/query` ve `backend/internal/api` kod
 
 `stats/timeseries` adımı (`meta.step`, ms) istemciden alınmaz; sunucu aralığa göre en çok 360 nokta verecek en küçük adımı seçer (10 sn, 1 dk, 5 dk, 15 dk, 1 sa, 6 sa, 24 sa; kaynağın alt sınırı uygulanır). 360 günü aşan aralıklarda 24 sa adımı geçerli olur ve nokta sayısı 731'e kadar çıkabilir. Zaman aşımında `504` ("sorgu zaman aşımına uğradı") döner; bellek sınırı aşılırsa `504` ("sorgu çok büyük, aralığı daraltın"). Zaman aşımı `KYR_QUERY_TIMEOUT` ile ayarlanır (varsayılan 15 sn, üst sınır 55 sn altında olmalı).
 
-Health ve login dışındaki her uç nokta oturum ister (yoksa `401`).
+Health ve login dışındaki her uç nokta oturum ister (yoksa `401`). İki rol vardır: `yonetici` her şeyi yapar; `izleyici` yalnız okuma uçlarını kullanır (istatistik, log, cihaz listesi, ayarları ve güncelleme durumunu görme, kendi parolasını değiştirme). Tabloda "Yalnız `yonetici`" yazan uçlar `izleyici` için `403` döner; yedek indirme de buna dahildir (yedek tüm veriyi içerir).
 
 **`meta.source`**: yanıtın hangi tablodan okunduğunu gösterir: `raw` (ham `logs`), `1m` (`events_1m`), `1h` (saatlik özet tabloları), `1d` (günlük IP özeti `ips_1d`, yalnızca top srcip/dstip). Rollup kaynaklarında aralık kova sınırlarına hizalanır; `meta.from`/`meta.to` fiilen sorgulanan aralıktır.
 
@@ -75,7 +95,7 @@ make admin-password      # parolayı sorar; KYR_ADMIN_PASSWORD_HASH'i .env'e tek
 make up
 ```
 
-`.env`'de hash tek tırnak içinde olmalıdır (`$` compose'ta yorumlanmasın). Kullanıcı adı `KYR_ADMIN_USER` (varsayılan `admin`). Oturumlar bellektedir: `api` yeniden başlarsa yeniden giriş gerekir. İsteğe bağlı: `KYR_SESSION_TTL`, `KYR_COOKIE_SECURE=true` (HTTPS arkasında), `KYR_QUERY_TIMEOUT`.
+`.env`'de hash tek tırnak içinde olmalıdır (`$` compose'ta yorumlanmasın). Kullanıcı adı `KYR_ADMIN_USER` (varsayılan `admin`). `.env` yöneticisi yalnızca ilk açılışta, kullanıcı tablosunda silinmemiş kullanıcı yokken oluşturulur; sonrasında `.env`'deki değerler yok sayılır ve kullanıcılar panelden yönetilir (bkz. [Kullanıcılar ve roller](#kullanıcılar-ve-roller)). Oturumlar bellektedir: `api` yeniden başlarsa yeniden giriş gerekir. İsteğe bağlı: `KYR_SESSION_TTL`, `KYR_COOKIE_SECURE`, `KYR_QUERY_TIMEOUT`. `KYR_COOKIE_SECURE` verilmezse `KYR_TLS_MODE` `internal` veya `acme` iken `true`, `off` iken `false` sayılır.
 
 ```
 curl -c cookies -H 'Content-Type: application/json' \
@@ -87,19 +107,80 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 
 ## Panel
 
-`web` servisi 5 sayfalık bir arayüz sunar (oturum açılır, her sayfada zaman aralığı seçilir):
+`web` servisi 6 sayfalık bir arayüz sunar (oturum açılır, her sayfada zaman aralığı seçilir):
 
 - **Genel Bakış**: özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri.
 - **Log Gezgini**: filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama.
 - **Tehditler**: `type='utm'` kayıtlarından imza, kaynak/hedef IP ve önem derecesine göre top-N.
-- **Cihazlar**: FortiGate listesi, son log zamanı, aktarım türü (TCP/UDP) ve durum.
-- **Ayarlar**: saklama süreleri, disk üst sınırı, profil, sıkıştırma, ham mesaj saklama ve filtre kuralları; collector sağlık sayaçları (alınan/yazılan/spool/düşen/filtrelenen) ve disk durumu. Değişiklikler `PUT /api/settings` ile uygulanır.
+- **Cihazlar**: FortiGate listesi, son log zamanı, aktarım türü (TCP/UDP) ve durum; cihaz ekleme/düzenleme/engelleme/silme, kabul modu ve kayıtsız göndericiler (bkz. [Cihazlar](#cihazlar)).
+- **Güncelleme**: kurulu ve son sürüm, yeni commit listesi, "Denetle" ve "Güncelle" düğmeleri, son işlemler (bkz. [Güncelleme](#güncelleme-panelden)).
+- **Ayarlar**: saklama süreleri, disk üst sınırı, profil, sıkıştırma, ham mesaj saklama, filtre kuralları ve cihaz kabul modu; collector sağlık sayaçları (alınan/yazılan/spool/düşen/filtrelenen/reddedilen) ve disk durumu. Değişiklikler `PUT /api/settings` ile uygulanır. `yonetici` için ayrıca **Kullanıcılar** ve **Yedekler** sekmeleri vardır. Sağ üst menüde herkes için "Parolamı değiştir" bulunur.
+
+`izleyici` rolü yazma düğmelerini görmez; asıl denetim API'dedir.
 
 **UDP uyarısı**: UDP ile log gönderen bir cihaz varsa Cihazlar ve Genel Bakış sayfalarında uyarı gösterilir (UDP'de teslim onayı yoktur, kayıp tespit edilemez); TCP'ye geçilmesi önerilir.
 
+## Cihazlar
+
+Cihazlar sayfasından cihaz eklenir, ad ve not düzenlenir, cihaz engellenir veya silinir. Kayıt anahtarı FortiGate `devid`'idir; `devid`'i olmayan göndericiler (FortiGate dışı ya da ayrıştırılamayan) kaynak IP ile kaydedilir (`devid` = `ip:<IP>`). Elle eklemede `devid` veya kaynak IP'den en az biri verilir; aynı anahtar varsa `409` döner.
+
+Kabul modu (Ayarlar, `devices.accept_mode`) yeniden başlatma gerektirmeden uygulanır; collector cihaz durumlarını en geç 10 sn'de yeniler, yani engellenen cihazın logları bu süre sonra reddedilir.
+
+| Durum | `auto` ("Herkesi kabul et", varsayılan) | `registered` ("Yalnız kayıtlı cihazlar") |
+|---|---|---|
+| Kayıtlı, `active` | saklanır | saklanır |
+| Kayıtlı, `blocked` | reddedilir | reddedilir |
+| Kayıtsız | saklanır, cihaz kendiliğinden kaydolur (`origin=auto`) | reddedilir, kayıtsız göndericilere yazılır |
+
+Eşleşme: `devid`'i kayıtlı olan log hangi IP'den gelirse gelsin eşleşir (HA çiftleri, NAT). `devid`'i boş olan log (ayrıştırılamayan ya da FortiGate dışı) yalnızca kaynak IP'si kayıtlı ve `active` ise kabul edilir. Sınır: `auto` modunda engellenmiş bir FortiGate `devid`'inden gelen ve `devid`'i okunamayan (bozuk) satır yine kabul edilir, çünkü engelli IP eşleşmesi yalnızca `ip:` kayıtlarına uygulanır.
+
+Reddedilen her satır `collector_stats.rejected` sayacına eklenir (Ayarlar'daki toplayıcı sağlığında "reddedilen" olarak görünür) ve `(IP, devid, ad)` başına sayılarak "Kayıtsız göndericiler" tablosuna yazılır (30 gün saklanır). Tabloda IP, devid, ad, son görülme, sayı ve örnek mesaj bulunur; "Ekle" cihazı `active` olarak kaydeder, "Engelle" `blocked` olarak kaydeder. `auto` modunda bu liste yalnızca engellenmiş cihazların reddedilen loglarını gösterir. "Yalnız kayıtlı cihazlar" moduna geçerken kayıtlı cihaz yoksa panel uyarır ve onay ister.
+
+Silerken iki seçenek vardır:
+
+- **Yalnız kaydı sil**: geçmiş loglar kalır. `auto` modunda cihaz log göndermeye devam ederse yeniden kaydolur; kalıcı çözüm cihazı engellemektir.
+- **Kaydı ve tüm geçmiş verisini sil**: cihaz kimliğini yazarak onaylanır; `logs` ve tüm özet tablolarından o `devid` silinir (arka planda, `202`). IP anahtarlı kayıtta silme yalnızca `logs` için ve `source_ip` ile yapılır (özetlerde kaynak IP yoktur).
+
+## Kullanıcılar ve roller
+
+İki rol vardır: `yonetici` (her şey) ve `izleyici` (yalnız okuma). Ayarlar > Kullanıcılar sekmesinde (yalnız `yonetici`) kullanıcı eklenir, rolü değiştirilir, devre dışı bırakılır, parolası sıfırlanır (yeni parola bir kez gösterilir) ve silinir. Kullanıcı adı `^[a-z0-9._-]{3,32}$`, parola en az 10 karakterdir. Silme, devre dışı bırakma, rol değişikliği ve parola sıfırlama o kullanıcının oturumlarını hemen düşürür. Son etkin `yonetici` silinemez, devre dışı bırakılamaz ve rolü düşürülemez (`409`). Giriş sınırlayıcısı (5 deneme / 15 dk / IP) aynen sürer.
+
+`.env`'deki `KYR_ADMIN_USER` / `KYR_ADMIN_PASSWORD_HASH` yalnızca ilk açılışta, kullanıcı tablosu boşken bir `yonetici` oluşturmak için kullanılır; sonra yok sayılır. Parolasını unutan için (yalnız sunucu erişimi olan yapabilir):
+
+```
+docker compose exec api /api reset-password <kullanıcı>
+```
+
+Komut yeni rastgele parolayı yazdırır; eski oturumlar en geç 30 sn içinde düşer.
+
 ## İşletim
 
-### Güncelleme (çalışan sunucuda)
+### Güncelleme (panelden)
+
+Güncelleme sayfası host üzerinde çalışan `kyr-agent` ile konuşur. API yalnızca `data/agent/requests/` dizinine istek dosyası yazar (API konteynerine Docker soketi veya sudo verilmez); `kyr-agent.path` birimi isteği görünce `kyr-agent.sh` root olarak sabit bir iş listesinden birini çalıştırır: `check` (`git fetch`, kurulu ve uzak sürüm, aradaki en çok 50 commit), `update`, `backup`. Durum `data/agent/status.json`'a, iş günlükleri `data/agent/jobs/<id>.log`'a yazılır (son 20 tutulur). Aynı anda tek iş çalışır; meşgulken gelen istek `409` döner. `kyr-agent-check.timer` her 6 saatte bir denetim yapar ve ajanın canlı olduğunu işaretler; `status.json` yoksa ya da kalp atışı 7 saatten eskiyse sayfa "Güncelleme ajanı kurulu değil veya çalışmıyor" der ve düğmeler devre dışı kalır.
+
+`update` işi: izlenen dosyalarda değişiklik yoksa ve dal ileri sarılabiliyorsa `git pull --ff-only`, `docker compose build api collector web`, sonra aşağıdaki sırayla yeniden oluşturma (collector `--wait`, conntrack temizliği, api `--wait`, web `--wait`). İzlenmeyen (untracked) dosyalar güncellemeyi engellemez; yalnızca izlenen dosyalardaki değişiklik engeller. Güncelleme yalnızca yapılandırılmış dalın (`main`) ucuna ve yalnızca ileri sarma ile yapılır; sürüm seçme ve geri alma yoktur. Güncelleme sırasında panel yaklaşık 1-3 dk erişilemez; sayfa "yeniden bağlanıyor" gösterip durumu sürdürür.
+
+- **Derleme başarısız olursa**: çalışan konteynerlere dokunulmaz, ağaç önceki commit'e `git reset --hard` ile döner (izlenmeyen dosyalara dokunulmaz), iş "başarısız" biter ve hata günlüğe yazılır.
+- **Sağlık beklemesi başarısız olursa**: iş "başarısız" biter, yeni kod ve uygulanmış migration'lar yerinde kalır, otomatik geri alma yapılmaz (migration'lar geriye uyumludur, eski API yeni şemada çalışabilir). Günlük önceki commit'i gösterir; `docker compose logs collector` ile bakıp `docker compose up -d` ile devam edin.
+
+Ajan yapılandırması `/etc/kyr-analyzer/agent.env` dosyasındadır (`KYR_DIR`, `KYR_BRANCH`, `KYR_GIT_USER`, `KYR_API_UID`, `KYR_KEEP_JOBS`, `KYR_KEEP_EXPORTS`). Git komutları `KYR_GIT_USER` (depo sahibi) ile, `docker compose` ve `make backup` root ile çalışır. `install.sh` ajanı kurar; mevcut bir sunucuda elle kurulum:
+
+```
+sudo install -d -m 0755 /etc/kyr-analyzer
+sudo install -m 0644 deploy/host/agent.env.example /etc/kyr-analyzer/agent.env
+sudoedit /etc/kyr-analyzer/agent.env      # KYR_DIR ve KYR_GIT_USER (depo sahibi) düzeltilir
+mkdir -p data/agent/{requests,jobs,exports}
+sudo chown 1000:1000 data/agent/requests  # api konteyneri başlamadan önce
+# kyr-agent{.service,.path} ve kyr-agent-check.{service,timer} birimlerini kopyalayın (adımlar: deploy/host/INSTALL.md bölüm 7)
+sudo systemctl daemon-reload
+sudo systemctl enable --now kyr-agent.path kyr-agent-check.timer
+sudo systemctl start kyr-agent-check.service     # bir kez çalıştırıp status.json'u doğrulayın
+```
+
+`data/agent/requests` UID 1000'e (compose'taki `api.user`) ait olmalıdır. Mevcut bir sunucuda bunu api konteyneri yeni compose ayarıyla başlamadan önce yapın; aksi halde Docker dizini root'a ait oluşturur ve panel iş kuyruğa yazamaz. Ayrıntılar ve doğrulama: [deploy/host/INSTALL.md](deploy/host/INSTALL.md).
+
+### Güncelleme (elle, çalışan sunucuda)
 
 Kullanıcıya ait bir ağaçta önce `git pull --ff-only` çalıştırılır. `install.sh` ile kurulmuş (root'a ait) bir ağaçta ise `sudo bash install.sh <repo>` yeniden çalıştırılır (deploy anahtarı root'un `~/.ssh` dizinindedir; düz `git pull` orada başarısız olur) ya da `sudo git -C /opt/kyr-analyzer pull --ff-only` ve ardından aşağıdaki derleme ve yeniden oluşturma adımları uygulanır. Sonra:
 
@@ -125,6 +206,28 @@ Docker healthcheck'i collector için şu durumlarda `unhealthy` der: spool'da ve
 
 `make backup`, `make backups`, `make restore NAME=... CONFIRM=yes`; yedekler `data/clickhouse/backups/` altındadır (okumak için sudo gerekir). Ayrıntı ve geri yükleme: [docs/backup.md](docs/backup.md).
 
+Panelden: Ayarlar > Yedekler sekmesi (yalnız `yonetici`) "Şimdi yedek al" ile ajana `backup` işi verir (`make backup KEEP=7`), oluşan zip'i `data/agent/exports/` altına kopyalar (en yeni 7 tutulur) ve listeler; "İndir" zip'i tarayıcıya verir. Yedek tüm veriyi içerir, bu yüzden yalnız `yonetici` indirebilir. Geri yükleme panelden yapılmaz, komut satırındadır (`make restore`, bkz. [docs/backup.md](docs/backup.md)).
+
+### HTTPS
+
+`.env`'deki `KYR_TLS_MODE` ile seçilir (`install.sh --tls ...` bunu yazar). `web` imajı tek Caddyfile ile üç modu destekler; mod yapılandırması `web/caddy/modes/` altındadır.
+
+| Mod | Davranış |
+|---|---|
+| `off` (varsayılan) | `:80` üzerinde HTTP, bugünkü gibi |
+| `internal` | Caddy kendi iç CA'sıyla (`tls internal`) 443'te HTTPS sunar; `KYR_TLS_DOMAIN` (IP de olabilir) ve 80 → 443 yönlendirmesi gerekir. Tarayıcı ilk girişte uyarır |
+| `acme` | `KYR_TLS_DOMAIN` ve `KYR_TLS_EMAIL` ile Let's Encrypt; alan adı bu sunucuya çözülmeli, 80 ve 443 dışarıdan erişilebilir olmalı |
+
+Compose 443'ü `WEB_TLS_PORT` (varsayılan 443) ile yayınlar. Sınır: `internal` ve `acme` modunda 80 → 443 yönlendirmesi özel bir `WEB_TLS_PORT` değerini taşımaz (yönlendirme `https://<alan>/...` adresine gider, 443'e). Özel TLS portu kullanıyorsanız adresi elle `https://<alan>:<port>` yazın.
+
+TLS açıkken oturum çerezi `Secure` olur (`KYR_COOKIE_SECURE` verilmemişse `internal`/`acme` için `true`). Kendi ters vekil sunucunuzun (TLS sonlandırıcı) arkasında çalışıyorsanız `KYR_TLS_MODE=off` ve `KYR_COOKIE_SECURE=true` kullanın.
+
+`internal` modunda tarayıcı uyarısını gidermek için Caddy'nin iç kök sertifikasını alıp istemcilerde güvenilir kök olarak ekleyin:
+
+```
+docker compose exec web cat /data/caddy/pki/authorities/local/root.crt > kyr-root.crt
+```
+
 ### Sorun giderme
 
 - **Log gelmiyor**: `make ps` ile collector'ın `healthy` olduğunu, `make ch Q="SELECT * FROM collector_stats ORDER BY ts DESC LIMIT 5"` ile `received` sayacını kontrol edin. `received` 0 ise: FortiGate'te syslog hedef IP/port/protokolü (`docs/fortigate-setup.md`), sunucuda `userland-proxy=false` ve bayat conntrack kaydı (`sudo conntrack -D -p udp --dport 514`; zamanlayıcı kurulu mu: `systemctl status kyr-conntrack-fix.timer`) en sık nedenlerdir. UDP kaynağı gateway IP'si görünüyorsa userland-proxy açıktır.
@@ -133,8 +236,8 @@ Docker healthcheck'i collector için şu durumlarda `unhealthy` der: spool'da ve
 
 ## Dizinler
 
-- `data/` kalıcı veri (git dışı): `clickhouse`, `spool`, `caddy`, `logs`
-- `deploy/` servis yapılandırmaları
+- `data/` kalıcı veri (git dışı): `clickhouse`, `spool`, `caddy`, `logs`, `agent` (ajan istekleri, durum, iş günlükleri, indirilebilir yedekler)
+- `deploy/` servis yapılandırmaları (`deploy/host/`: host ajanı ve systemd birimleri)
 - `docs/` tasarım ve planlar
 
 `.env` git'e girmez.
@@ -161,6 +264,20 @@ make ch Q="SELECT count() FROM logs WHERE devid='FGTREPLAY0000001'"
 
 Bilinen sınır: planlı yeniden başlatmada en fazla 1 satır (ölçüm; kabul eşiği %0,1); collector'ın okuduğu her mesaj yazıldı, fark göndericinin bağlantı koparken yazdığı satırdır. Kapanışta dinleyiciler yeni bağlantı kabul etmez, canlı TCP bağlantılarına 1 sn okuma süresi verilir (çekirdek tamponu boşalır) ve okunmuş mesajlar pipeline'a 5 sn'ye kadar beklenerek iletilir; iletilemeyen mesaj `collector_stats.dropped`'a sayılır. Syslog TCP'de uygulama seviyesinde onay yoktur: göndericinin soket tamponunda kalıp sunucuya ulaşmayan baytlar ölçülemez. Replay yazamadığı satırı `sent`'e saymaz, 1 sn aralıkla yeniden bağlanıp sonraki satırla devam eder.
 
+### Faz 7 doğrulaması
+
+Sonuçlar canlı doğrulamadan sonra doldurulacaktır.
+
+| Test | Beklenen | Sonuç |
+|---|---|---|
+| Ajan kurulumu (`kyr-agent.path`, `kyr-agent-check.timer`, `data/agent/requests` sahipliği) ve `status.json` | ajan 2 dk içinde `status.json` yazar | kullanıcı onayı / canlı doğrulama bekliyor |
+| Panelden "Denetle" | kurulu/uzak sürüm ve commit listesi görünür | kullanıcı onayı / canlı doğrulama bekliyor |
+| GitHub'a küçük commit itip panelden "Güncelle", 1000 EPS TCP yükü altında | güncelleme başarılı, gönderilen = sayılan (kayıpsız) | kullanıcı onayı / canlı doğrulama bekliyor |
+| `registered` moduna geçiş | 192.168.1.254 reddedilir, Kayıtsız göndericiler'de görünür, `rejected` artar | kullanıcı onayı / canlı doğrulama bekliyor |
+| `auto` moduna dönüş | loglar yeniden saklanır | kullanıcı onayı / canlı doğrulama bekliyor |
+| Panelden yedek alma ve indirme | zip `data/agent/exports/` altında, indirilir | kullanıcı onayı / canlı doğrulama bekliyor |
+| `KYR_TLS_MODE=internal` ile giriş | HTTPS üzerinden giriş, `Secure` çerez | kullanıcı onayı / canlı doğrulama bekliyor |
+
 ### Faz 6 ölçümleri (2026-12-10)
 
 **Yük ve dayanıklılık** (tek sunucu, Docker, canlı yığın; `tools/replay` ile):
@@ -180,24 +297,24 @@ Bilinen sınır: planlı yeniden başlatmada en fazla 1 satır (ölçüm; kabul 
 
 | Koşu | Sonuç | Top srcip/dstip p95 |
 |---|---|---|
-| 5b öncesi (`talkers_1h`'dan top) | 16/18 geçti | 24 sa dstip 331 ms (hedef 300) KALDI; 30 gün dstip 2876 ms (hedef 2000) KALDI; 30 gün srcip 1883 ms (sınırda) |
+| 5b öncesi (eski srcip/dstip çifti özetinden top) | 16/18 geçti | 24 sa dstip 331 ms (hedef 300) KALDI; 30 gün dstip 2876 ms (hedef 2000) KALDI; 30 gün srcip 1883 ms (sınırda) |
 | 5b sonrası (`ips_1h` / `ips_1d`, migration 0009) | 16/18 geçti | 24 sa srcip 260 ms; 24 sa dstip 494 ms KALDI; 30 gün srcip 679 ms; 30 gün dstip 2216 ms KALDI |
 
 Diğer 14 senaryo her iki koşuda geçti: özet ≤ 44 ms, zaman serisi ≤ 115 ms, log ilk sayfa ≤ 450 ms, `q` araması 714-795 ms. 5b ile 30 gün srcip 1883 ms'den 679 ms'ye indi.
 
-Bilinen sınır: top dstip 24 sa (yaklaşık 0,5 sn) ve 30 gün (yaklaşık 2,2 sn) hedefi aşar. Nedeni: sentetik veride hedef IP'ler 50 bin adreslik düzgün rastgele dağılımdır, her (saat, IP) anahtarı neredeyse benzersizdir; `ips_1h` dst tarafı günde 2,77 M satır (eski `talkers_1h` 3,0 M), yani özet satır sayısını neredeyse hiç küçültmez. Bu en kötü durumdur; gerçek trafikte hedefler yoğun biçimde yinelenir ve özet çok daha küçük olur, ancak çok yüksek kardinaliteli gerçek trafikte 30 günlük top dstip yaklaşık 2 sn civarında kalabilir.
+Bilinen sınır: top dstip 24 sa (yaklaşık 0,5 sn) ve 30 gün (yaklaşık 2,2 sn) hedefi aşar. Nedeni: sentetik veride hedef IP'ler 50 bin adreslik düzgün rastgele dağılımdır, her (saat, IP) anahtarı neredeyse benzersizdir; `ips_1h` dst tarafı günde 2,77 M satır (eski çift özeti 3,0 M), yani özet satır sayısını neredeyse hiç küçültmez. Bu en kötü durumdur; gerçek trafikte hedefler yoğun biçimde yinelenir ve özet çok daha küçük olur, ancak çok yüksek kardinaliteli gerçek trafikte 30 günlük top dstip yaklaşık 2 sn civarında kalabilir.
 
 Test verisi temizliği (yalnızca `FGTREPLAY%`):
 
 ```
-ALTER TABLE <logs|events_1m|events_1h|talkers_1h|ips_1h|ips_1d|apps_1h|countries_1h|threats_1h|devices> DELETE WHERE devid LIKE 'FGTREPLAY%' SETTINGS mutations_sync = 2
+ALTER TABLE <logs|events_1m|events_1h|ips_1h|ips_1d|apps_1h|countries_1h|threats_1h|devices> DELETE WHERE devid LIKE 'FGTREPLAY%' SETTINGS mutations_sync = 2
 ```
 
 Not (istatistik, geçmiş canlı doğrulama): Canlı doğrulama (35 sn ClickHouse kesintisi, gerçek FortiGate trafiği): `collector_stats` toplam `received` = 28, aynı pencerede `logs` satırı = 28 (`received_at` aralığı).
 
 ## Özet tablolar (rollup)
 
-`events_1m` (90 gün), `events_1h`, `talkers_1h`, `ips_1h`, `ips_1d`, `apps_1h`, `countries_1h`, `threats_1h` (730 gün) `logs`'tan materialized view ile beslenir (`type='unparsed'` hariç). Top srcip/dstip IP başına özetlerden okunur: 7 güne kadar `ips_1h`, daha uzun aralıklarda `ips_1d` (aralık UTC gün sınırına genişletilir, `meta.source` = `1d`). Bu tablolar her satırı `side='src'` (srcip) ve `side='dst'` (dstip) olarak iki kez sayar. `talkers_1h` (srcip, dstip çifti) beslenmeye devam eder ama top sorgularında okunmaz. `sent_bytes`/`rcvd_bytes` = kovadaki `sum(sentdelta)`/`sum(rcvddelta)`: FortiGate `sentbyte`/`rcvdbyte` oturumun o ana kadarki toplamıdır; uzun oturumlarda ara loglar (logid `0000000020`) ve kapanış aynı baytları tekrar taşıdığından satıra ait delta toplanır (delta yoksa toplamın tamamı o satıra aittir). `cnt` log satırı, `sessions` ara log olmayan satır sayısıdır. Ham `logs` üzerinde bayt toplamı da `sum(sentdelta)` ile alınmalıdır.
+`events_1m` (90 gün), `events_1h`, `ips_1h`, `ips_1d`, `apps_1h`, `countries_1h`, `threats_1h` (730 gün) `logs`'tan materialized view ile beslenir (`type='unparsed'` hariç). Top srcip/dstip IP başına özetlerden okunur: 7 güne kadar `ips_1h`, daha uzun aralıklarda `ips_1d` (aralık UTC gün sınırına genişletilir, `meta.source` = `1d`). Bu tablolar her satırı `side='src'` (srcip) ve `side='dst'` (dstip) olarak iki kez sayar. Eski srcip/dstip çifti özeti kaldırılmıştır (migration 0011). `sent_bytes`/`rcvd_bytes` = kovadaki `sum(sentdelta)`/`sum(rcvddelta)`: FortiGate `sentbyte`/`rcvdbyte` oturumun o ana kadarki toplamıdır; uzun oturumlarda ara loglar (logid `0000000020`) ve kapanış aynı baytları tekrar taşıdığından satıra ait delta toplanır (delta yoksa toplamın tamamı o satıra aittir). `cnt` log satırı, `sessions` ara log olmayan satır sayısıdır. Ham `logs` üzerinde bayt toplamı da `sum(sentdelta)` ile alınmalıdır.
 
 `threats_1h` migration 0007 ile `dstip` kazandı (tablo yeniden kurulup ham `type='utm'` kayıtlarından dolduruldu). Uygulama sırasında MV bırakılıp yeniden kurulana kadar, yani backfill süresi boyunca (büyük `logs` tablosunda dakikalar sürebilir), gelen utm satırları özetten kaçabilir; son saat yeniden toplanarak kapatılmaz. Ham kaynak (`src=raw`) etkilenmez.
 

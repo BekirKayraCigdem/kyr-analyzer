@@ -122,7 +122,9 @@ sudo install -d -m 0755 /etc/kyr-analyzer
 sudo install -m 0644 /opt/kyr-analyzer/deploy/host/agent.env.example /etc/kyr-analyzer/agent.env
 sudoedit /etc/kyr-analyzer/agent.env          # KYR_DIR ve KYR_GIT_USER'i düzeltin
 
-# 2) Paylaşılan dizin: requests/ API'nin UID'ine (compose api.user, bugün 1000) ait olmalı
+# 2) Paylaşılan dizin: requests/ API'nin UID'ine (compose api.user, bugün 1000) ait olmalı.
+#    Bunu api konteyneri yeni compose ayarıyla başlamadan ÖNCE yapın; yoksa Docker dizini
+#    root'a ait oluşturur ve panel iş kuyruğa yazamaz (düzeltme: sudo chown 1000:1000 data/agent/requests).
 cd /opt/kyr-analyzer
 sudo mkdir -p data/agent/requests data/agent/jobs data/agent/exports
 sudo chmod 0755 data/agent data/agent/requests data/agent/jobs data/agent/exports
@@ -139,7 +141,7 @@ sudo systemctl enable --now kyr-agent.path kyr-agent-check.timer
 docker compose up -d --no-deps --force-recreate api
 ```
 
-Doğrulama (ajan 2 dakika içinde `status.json` yazar; hemen denemek için `sudo systemctl start kyr-agent-check.service`):
+Kurulumdan sonra bir kez `sudo systemctl start kyr-agent-check.service` çalıştırın; `status.json` oluşmalı (aksi halde ajan en geç 2 dakika içinde yazar). Doğrulama:
 
 ```bash
 systemctl list-timers kyr-agent-check.timer
