@@ -203,3 +203,23 @@ func TestDevicesUnknownMethodNotAllowed(t *testing.T) {
 		}
 	}
 }
+
+func TestDevicesCreateStatus(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	w := e.do("POST", "/api/devices", jsonCT, `{"devid":"B1","status":"blocked"}`, ck)
+	if w.Code != 201 || e.dev.meta["B1"].Status != "blocked" {
+		t.Fatalf("blocked: %d %s %+v", w.Code, w.Body, e.dev.meta["B1"])
+	}
+	w = e.do("POST", "/api/devices", jsonCT, `{"devid":"B2","status":"active"}`, ck)
+	if w.Code != 201 || e.dev.meta["B2"].Status != "active" {
+		t.Fatalf("active: %d %s", w.Code, w.Body)
+	}
+	w = e.do("POST", "/api/devices", jsonCT, `{"devid":"B3","status":"x"}`, ck)
+	if w.Code != 400 || decode(t, w)["error"] != "durum active veya blocked olmalı" {
+		t.Fatalf("bad: %d %s", w.Code, w.Body)
+	}
+	if _, ok := e.dev.meta["B3"]; ok {
+		t.Fatal("bad status must not create")
+	}
+}

@@ -61,8 +61,18 @@ func (s *server) devicesCreate(w http.ResponseWriter, r *http.Request) {
 		SourceIP string `json:"source_ip"`
 		DevName  string `json:"devname"`
 		Note     string `json:"note"`
+		Status   string `json:"status"`
 	}
 	if !decodeJSON(w, r, &body) {
+		return
+	}
+	status := body.Status
+	switch status {
+	case "":
+		status = "active"
+	case "active", "blocked":
+	default:
+		writeError(w, http.StatusBadRequest, "durum active veya blocked olmalı")
 		return
 	}
 	devid, ipStr := strings.TrimSpace(body.DevID), strings.TrimSpace(body.SourceIP)
@@ -100,7 +110,7 @@ func (s *server) devicesCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "cihaz zaten kayıtlı")
 		return
 	}
-	m := store.DeviceMeta{DevID: devid, SourceIP: ip, DevName: body.DevName, Note: body.Note, Status: "active", Origin: "manual"}
+	m := store.DeviceMeta{DevID: devid, SourceIP: ip, DevName: body.DevName, Note: body.Note, Status: status, Origin: "manual"}
 	if err := s.Devices.Put(ctx, m); err != nil {
 		s.fail(w, r, err)
 		return

@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -141,13 +141,16 @@ describe("UDP uyarısı", () => {
 
 type Call = { url: string; method: string; body?: unknown };
 
-function setupAdmin(opts: { role?: string; devices?: unknown[]; unknown?: unknown[]; mode?: string } = {}) {
+function setupAdmin(opts: { role?: string; devices?: unknown[]; unknown?: unknown[]; mode?: string; onWrite?: (c: Call) => Response | undefined } = {}) {
   const calls: Call[] = [];
   const devices = opts.devices ?? [{ ...dev("A", 1000), devid: "fw-A", devname: "fw-A" }];
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     if (method !== "GET") {
-      calls.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const call = { url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined };
+      calls.push(call);
+      const custom = opts.onWrite?.(call);
+      if (custom) return custom;
       if (method === "POST") return new Response(JSON.stringify({ data: { devid: "ip:10.1.1.1" } }), { status: 201 });
       return new Response(null, { status: method === "DELETE" && u.includes("purge") ? 202 : 204 });
     }
@@ -227,11 +230,86 @@ describe("Cihaz yönetimi", () => {
   });
 
   it("viewer sees no write buttons", async () => {
-    setupAdmin({ role: "izleyici", unknown: [{ source_ip: "10.2.2.2", devid: "", devname: "", count: 1, first_seen: 1, last_seen: 2, sample: "" }] });
-    await screen.findByText("fw-A", { selector: "td strong" });
+    const unknown = [{ source_ip: "10.2.2.2", devid: "", devname: "", count: 1, first_seen: 1, last_seen: 2, sample: "" }];
+    const names = ["Cihaz ekle", "Düzenle", "Engelle", "Sil", "Ekle"];
+    // Pozitif kontrol: yönetici aynı sayfada düğmeleri görür.
+    setupAdmin({ unknown });
     await screen.findByText("10.2.2.2");
-    for (const n of ["Cihaz ekle", "Düzenle", "Engelle", "Engeli kaldır", "Sil", "Ekle"]) {
-      expect(screen.queryByRole("button", { name: n })).toBeNull();
-    }
+    for (const n of names) expect(screen.getAllByRole("button", { name: n }).length).toBeGreaterThan(0);
+    cleanup();
+    setupAdmin({ role: "izleyici", unknown });
+    await screen.findByText("10.2.2.2");
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/auth/me", expect.anything()));
+    // me yanıtı işlenene dek bekle: kabul modu seçimi izleyicide kapalı kalır, ama rol çözüldüğünde yönetici düğmeleri yok.
+    await new Promise((r) => setTimeout(r, 50));
+    for (const n of [...names, "Engeli kaldır"]) expect(screen.queryByRole("button", { name: n })).toBeNull();
+    expect(screen.getByLabelText("Kabul modu")).toBeDisabled();
+  });
+
+  it("Engelle tek istekte status blocked ile ekler", async () => {
+    const calls = setupAdmin({ unknown: [{ source_ip: "10.3.3.3", devid: "", devname: "x", count: 2, first_seen: 1, last_seen: 2, sample: "" }] });
+    fireEvent.click(await within(await screen.findByTestId("unknown-senders")).findByRole("button", { name: "Engelle" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "POST", url: "/api/devices", body: { source_ip: "10.3.3.3", devname: "x", status: "blocked" } });
+  });
+
+  it("Engelle 409 alırsa mevcut kaydı PATCH ile engeller", async () => {
+    const calls = setupAdmin({
+      unknown: [{ source_ip: "10.3.3.3", devid: "", devname: "", count: 2, first_seen: 1, last_seen: 2, sample: "" }],
+      onWrite: (c) => (c.method === "POST" ? new Response(JSON.stringify({ error: "cihaz zaten kayıtlı" }), { status: 409 }) : undefined),
+    });
+    fireEvent.click(await within(await screen.findByTestId("unknown-senders")).findByRole("button", { name: "Engelle" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")).toBeTruthy());
+    expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ url: "/api/devices/ip%3A10.3.3.3", body: { status: "blocked" } });
+  });
+
+  it("Engelle başarısız olursa göndericiyi adlandıran iletiyi gösterir", async () => {
+    setupAdmin({
+      unknown: [{ source_ip: "10.3.3.3", devid: "FGT9", devname: "", count: 2, first_seen: 1, last_seen: 2, sample: "" }],
+      onWrite: () => new Response(JSON.stringify({ error: "iç hata" }), { status: 500 }),
+    });
+    fireEvent.click(await within(await screen.findByTestId("unknown-senders")).findByRole("button", { name: "Engelle" }));
+    expect(await screen.findByText("FGT9 engellenemedi: iç hata")).toBeInTheDocument();
+  });
+
+  it("satırdaki Engelle/Engeli kaldır durumu PATCH ile değiştirir", async () => {
+    const calls = setupAdmin({ devices: [{ ...dev("A", 1000), devid: "A", status: "active" }, { ...dev("B", 1000), devid: "B", status: "blocked" }] });
+    const rowOf = async (id: string) => (await screen.findAllByText(id, { selector: "td:nth-child(2)" }))[0].closest("tr")!;
+    fireEvent.click(within(await rowOf("A")).getByRole("button", { name: "Engelle" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "PATCH", url: "/api/devices/A", body: { status: "blocked" } });
+    fireEvent.click(within(await rowOf("B")).getByRole("button", { name: "Engeli kaldır" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({ method: "PATCH", url: "/api/devices/B", body: { status: "active" } });
+  });
+
+  it("silme penceresindeki Engelle kısayolu PATCH atar", async () => {
+    const calls = setupAdmin({ mode: "auto" });
+    fireEvent.click(await screen.findByRole("button", { name: "Sil" }));
+    const dlg = await screen.findByRole("dialog", { name: "Cihazı sil" });
+    await within(dlg).findByText(/yeniden kaydolur/);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Engelle" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "PATCH", url: "/api/devices/fw-A", body: { status: "blocked" } });
+  });
+
+  it("düzenleme devname ve note'u PATCH eder", async () => {
+    const calls = setupAdmin();
+    fireEvent.click(await screen.findByRole("button", { name: "Düzenle" }));
+    const dlg = await screen.findByRole("dialog", { name: "Cihazı düzenle" });
+    fireEvent.change(within(dlg).getByLabelText("Ad"), { target: { value: "yeni" } });
+    fireEvent.change(within(dlg).getByLabelText("Not"), { target: { value: "not1" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "PATCH", url: "/api/devices/fw-A", body: { devname: "yeni", note: "not1" } });
+  });
+
+  it("purge'süz silme sorgu parametresiz DELETE atar", async () => {
+    const calls = setupAdmin();
+    fireEvent.click(await screen.findByRole("button", { name: "Sil" }));
+    const dlg = await screen.findByRole("dialog", { name: "Cihazı sil" });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Sil" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "DELETE", url: "/api/devices/fw-A" });
   });
 });

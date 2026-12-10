@@ -17,12 +17,21 @@ export function UnknownSenders() {
 
   async function add(u: UnknownSender, blocked: boolean) {
     setError("");
+    const who = keyOf(u);
+    const base = u.devid ? { devid: u.devid, devname: u.devname } : { source_ip: u.source_ip, devname: u.devname };
     try {
-      const body = u.devid ? { devid: u.devid, devname: u.devname } : { source_ip: u.source_ip, devname: u.devname };
-      const r = await apiPost<{ data: { devid: string } }>("/api/devices", body);
-      if (blocked) await apiPatch(devicePath(r?.data?.devid ?? keyOf(u)), { status: "blocked" });
+      await apiPost("/api/devices", blocked ? { ...base, status: "blocked" } : base);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "işlem başarısız");
+      if (blocked && e instanceof ApiError && e.status === 409) {
+        // Zaten kayıtlı: kaydı engelli yap.
+        try {
+          await apiPatch(devicePath(u.devid || `ip:${u.source_ip}`), { status: "blocked" });
+        } catch (e2) {
+          setError(`${who} engellenemedi: ${e2 instanceof ApiError ? e2.message : "işlem başarısız"}`);
+        }
+      } else {
+        setError(`${who} ${blocked ? "engellenemedi" : "eklenemedi"}: ${e instanceof ApiError ? e.message : "işlem başarısız"}`);
+      }
     }
     await qc.invalidateQueries({ queryKey: ["devices"] });
     await qc.invalidateQueries({ queryKey: ["devices-unknown"] });
