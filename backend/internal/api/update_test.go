@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ import (
 
 func (e *env) writeAgentStatus(t *testing.T, running string) {
 	t.Helper()
-	body := `{"agent_version":1,"agent_heartbeat":"` + fixedNow.Format(time.RFC3339) + `","current":{"hash":"abc","date":null,"subject":""},
+	body := `{"agent_version":"1","agent_heartbeat":"` + fixedNow.Format(time.RFC3339) + `","current":{"hash":"abc","date":null,"subject":""},
 "remote":{"hash":"","date":null,"subject":""},"behind":3,"commits":[],"last_check":{"at":null,"ok":false,"error":""},
 "running":` + running + `,"last_jobs":[]}`
 	if err := os.WriteFile(filepath.Join(e.agentDir, "status.json"), []byte(body), 0o644); err != nil {
@@ -116,5 +117,30 @@ func TestBackupsAPI_ListAndDownload(t *testing.T) {
 	}
 	if w := e.do("GET", "/api/backups/kyr-20200101-000000.zip", "", "", ck); w.Code != http.StatusNotFound {
 		t.Errorf("yok: %d", w.Code)
+	}
+}
+
+// deadlineRecorder SetWriteDeadline çağrılarını kaydeder (ResponseController için).
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
+	d.deadlines = append(d.deadlines, t)
+	return nil
+}
+
+func TestBackupDownload_ClearsWriteDeadline(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	name := "kyr-20261210-120000.zip"
+	_ = os.WriteFile(filepath.Join(e.agentDir, "exports", name), []byte("PKzip"), 0o644)
+	r := httptest.NewRequest("GET", "/api/backups/"+name, nil)
+	r.AddCookie(ck)
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	e.h.ServeHTTP(w, r)
+	if w.Code != 200 || len(w.deadlines) != 1 || !w.deadlines[0].IsZero() {
+		t.Errorf("deadline: %d %v", w.Code, w.deadlines)
 	}
 }

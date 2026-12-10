@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	"kyr-analyzer/backend/internal/agent"
 	"kyr-analyzer/backend/internal/auth"
@@ -114,6 +115,8 @@ func (s *server) backupDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	// Büyük yedek yavaş bağlantıda sunucunun 60 sn WriteTimeout'una takılmasın.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	http.ServeContent(w, r, name, fi.ModTime(), f)

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -28,7 +30,7 @@ func newClient(t *testing.T) *Client {
 
 func writeStatus(t *testing.T, c *Client, heartbeat time.Time, running string) {
 	t.Helper()
-	body := `{"agent_version":1,"agent_heartbeat":"` + heartbeat.Format(time.RFC3339) + `",
+	body := `{"agent_version":"1","agent_heartbeat":"` + heartbeat.Format(time.RFC3339) + `",
 "current":{"hash":"abc","date":"2026-12-09T10:00:00Z","subject":"s"},
 "remote":{"hash":"","date":null,"subject":""},"behind":2,
 "commits":[{"hash":"def","date":null,"subject":"x"}],
@@ -182,5 +184,78 @@ func TestJobLog_Tail64K(t *testing.T) {
 	}
 	if _, err := c.JobLog("20261210-110002-abc123"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("yok: %v", err)
+	}
+}
+
+// TestStatus_RealAgentOutput status.json'u ajan betiğinin gömülü python yazıcısıyla üretir
+// ve Status() ile okur (elle yazılmış fixture tür uyumsuzluğunu gizler).
+func TestStatus_RealAgentOutput(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 yok")
+	}
+	sh, err := os.ReadFile("../../../deploy/host/kyr-agent.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)read -r -d '' STATUS_PY <<'PY'\n(.*?)\nPY\n`).FindSubmatch(sh)
+	if m == nil {
+		t.Fatal("STATUS_PY bulunamadı")
+	}
+	c := newClient(t)
+	c.Now = time.Now
+	path := filepath.Join(c.Dir, "status.json")
+	run := func(stdin string, args ...string) {
+		t.Helper()
+		a := append([]string{"-I", "-c", string(m[1]), path, "20", "1"}, args...)
+		cmd := exec.Command("python3", a...)
+		cmd.Stdin = strings.NewReader(stdin)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("python: %v %s", err, out)
+		}
+	}
+	run("aaa111|2026-12-10T10:00:00+03:00|bir\nbbb222|bozuk-tarih|iki\n", "check", "1", "", "2",
+		"ccc333|2026-12-10T09:00:00+00:00|cur", "ddd444|2026-12-10T11:00:00+00:00|rem")
+	run("", "job", "20261210-110000-abc123", "update", "1", "2026-12-10T11:00:00Z", "2026-12-10T11:01:00Z", "admin", "p1", "n1", "")
+	run("", "running", "backup", "20261210-120000-abc123", "2026-12-10T12:00:00Z", "admin")
+	st, err := c.Status()
+	if err != nil {
+		t.Fatalf("gerçek status.json okunamadı: %v", err)
+	}
+	if st.AgentVersion != "1" || st.Behind != 2 || st.Current.Hash != "ccc333" || st.Current.Date == nil ||
+		len(st.Commits) != 2 || st.Commits[1].Date != nil || !st.LastCheck.OK || st.LastCheck.At == nil ||
+		st.Running == nil || st.Running.Job != "backup" || st.Running.Started == nil ||
+		len(st.LastJobs) != 1 || !st.LastJobs[0].OK || st.LastJobs[0].Finished == nil || st.LastJobs[0].New != "n1" {
+		t.Errorf("status: %+v", st)
+	}
+	// Boş (hiç check yapılmamış) durum: null tarihler, running null.
+	_ = os.Remove(path)
+	run("", "heartbeat")
+	if st, err = c.Status(); err != nil || st.Running != nil || st.Current.Date != nil || st.LastCheck.At != nil {
+		t.Errorf("boş durum: %+v %v", st, err)
+	}
+}
+
+func TestOpen_RefusesSymlinkAndFifo(t *testing.T) {
+	c := newClient(t)
+	_ = os.WriteFile(filepath.Join(c.Dir, "secret"), []byte("x"), 0o644)
+	if err := os.Symlink("../secret", filepath.Join(c.Dir, "exports", "kyr-20261210-120000.zip")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.OpenBackup("kyr-20261210-120000.zip"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("symlink yedek: %v", err)
+	}
+	id := "20261210-110000-abc123"
+	if err := os.Symlink("../secret", filepath.Join(c.Dir, "jobs", id+".log")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.JobLog(id); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("symlink log: %v", err)
+	}
+	id2 := "20261210-110001-abc123"
+	if err := syscall.Mkfifo(filepath.Join(c.Dir, "jobs", id2+".log"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.JobLog(id2); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("fifo log: %v", err)
 	}
 }

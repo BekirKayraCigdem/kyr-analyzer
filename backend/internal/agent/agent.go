@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -80,7 +81,7 @@ type JobRecord struct {
 
 // Status status.json içeriğidir.
 type Status struct {
-	AgentVersion   int         `json:"agent_version"`
+	AgentVersion   string      `json:"agent_version"` // ajan sürümü metin yazar ("1")
 	AgentHeartbeat time.Time   `json:"agent_heartbeat"`
 	Current        Commit      `json:"current"`
 	Remote         Commit      `json:"remote"`
@@ -181,15 +182,11 @@ func (c *Client) JobLog(id string) ([]byte, error) {
 	if !idRe.MatchString(id) {
 		return nil, ErrBadName
 	}
-	f, err := os.Open(filepath.Join(c.Dir, "jobs", id+".log"))
+	f, fi, err := openRegular(filepath.Join(c.Dir, "jobs", id+".log"))
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
 	if fi.Size() > logTail {
 		if _, err := f.Seek(-logTail, io.SeekEnd); err != nil {
 			return nil, err
@@ -232,8 +229,16 @@ func (c *Client) OpenBackup(name string) (*os.File, os.FileInfo, error) {
 	if !backupRe.MatchString(name) || filepath.Base(name) != name {
 		return nil, nil, ErrBadName
 	}
-	f, err := os.Open(filepath.Join(c.Dir, "exports", filepath.Base(name)))
+	return openRegular(filepath.Join(c.Dir, "exports", filepath.Base(name)))
+}
+
+// openRegular yalnızca düzenli dosyayı açar: symlink izlenmez, FIFO vb. açılırken bloklamaz.
+func openRegular(path string) (*os.File, os.FileInfo, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
+		if errors.Is(err, syscall.ELOOP) {
+			err = os.ErrNotExist
+		}
 		return nil, nil, err
 	}
 	fi, err := f.Stat()
