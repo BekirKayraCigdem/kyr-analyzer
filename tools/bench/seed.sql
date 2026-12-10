@@ -135,5 +135,5 @@ FROM
     )
 )
 SETTINGS max_memory_usage = 1610612736, max_insert_threads = 1, max_threads = 2,
-    max_block_size = 65536, max_insert_block_size = 262144,
-    min_insert_block_size_rows = 262144, min_insert_block_size_bytes = 268435456
+    max_block_size = 65536, max_insert_block_size = 65536,
+    min_insert_block_size_rows = 65536, min_insert_block_size_bytes = 67108864
