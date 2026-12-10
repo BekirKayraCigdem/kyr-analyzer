@@ -10,7 +10,7 @@ Temiz bir Ubuntu 22.04/24.04 sunucuda tek komutla kurulum (repo özel GitHub rep
 sudo bash install.sh git@github.com:<kullanici>/<repo>.git
 ```
 
-Betik Docker'ı kurar, deploy key üretip (gerekirse GitHub'a eklemenizi isteyerek) repoyu klonlar, `.env` ve yönetici parolasını ayarlar, yığını başlatır ve conntrack zamanlayıcısını kurar. İdempotenttir: yeniden çalıştırmak yalnızca günceller. `--dry-run` komutları çalıştırmadan listeler, `--no-docker-install` Docker kurulumunu atlar. Test: `bash tests/install/run.sh`.
+Betik Docker'ı kurar (cihazların gerçek kaynak IP'sini görmek için `userland-proxy: false` eklemesi gerekirse Docker daemon'ını yeniden başlatır; bu, sunucudaki tüm konteynerleri yeniden başlatır), deploy key üretip (gerekirse GitHub'a eklemenizi isteyerek) repoyu klonlar, `.env` ve yönetici parolasını ayarlar, yığını başlatır ve conntrack zamanlayıcısını kurar. İdempotenttir: yeniden çalıştırmak yalnızca günceller. `--dry-run` komutları çalıştırmadan listeler, `--no-docker-install` Docker kurulumunu atlar. Test: `bash tests/install/run.sh`.
 
 ### Elle kurulum
 
@@ -50,7 +50,7 @@ Aşağıdaki parametreler `backend/internal/query` ve `backend/internal/api` kod
 |---|---|---|
 | `from`, `to` | tümü (filtre) | Unix ms (yalnızca rakam) veya RFC 3339. `to` boşsa şimdi (en çok 1 dk ilerisi), `from` boşsa `to`'dan 1 sa önce. `from < to` olmalı, aralık en çok 731 gün; `to` hariçtir |
 | `devid` | filtre | Tekrarlanabilir (`devid=A&devid=B`); değerler kendi aralarında OR |
-| `vd`, `type`, `action` | filtre | Tekrarlanabilir; aynı kural. `type` veya `action` rollup'ta olmayan bir değerse ham tablo okunur |
+| `vd`, `type`, `action` | filtre | Tekrarlanabilir; aynı kural. Ham tabloya geçiş değere değil tabloya bağlıdır: `type` filtresi, `type` kolonu olmayan bir rollup'ta ham tabloyu zorlar; `action` ham tabloyu zorlamaz |
 | `f=<alan>[!]:<değer>` | filtre | Alan filtresi, tekrarlanabilir. Alan adının sonuna `!` eklenirse olumsuz (`f=srcip!:10.0.0.1`). Aynı alan ve aynı yön için değerler OR, farklı koşullar AND. IP alanları (`srcip`, `dstip`, `transip`, `source_ip`) IP veya CIDR, sayısal alanlar (`policyid`, `srcport`, `dstport`, `trans_port`, `proto`, `sessionid`) tam sayı kabul eder. Diğer alanlar: `action type logid subtype level policyname service srcintf dstintf srcintfrole dstintfrole srccountry dstcountry app appcat user hostname url attack severity virus crlevel trandisp` |
 | `q` | filtre | Serbest metin arama, en çok 256 karakter. UTF-8 büyük/küçük harf duyarsızdır (Türkçe `İ`/`ı` hariç) |
 | `limit` | `logs`: 1-500 (varsayılan 100); `stats/top`, `threats/top`: 1-100 (varsayılan 10) | Satır sayısı |
@@ -60,7 +60,7 @@ Aşağıdaki parametreler `backend/internal/query` ve `backend/internal/api` kod
 | `metric` | `stats/top` | `logs` (varsayılan), `sessions`, `bytes` |
 | `group` | `stats/timeseries` | Seriyi böler: `action`, `type` veya `devid` (boşsa tek seri) |
 
-`stats/timeseries` adımı (`meta.step`, ms) istemciden alınmaz; sunucu aralığa göre en çok 360 nokta verecek en küçük adımı seçer (10 sn, 1 dk, 5 dk, 15 dk, 1 sa, 6 sa, 24 sa; kaynağın alt sınırı uygulanır). Zaman aşımında `504` ("aralığı daraltın") döner.
+`stats/timeseries` adımı (`meta.step`, ms) istemciden alınmaz; sunucu aralığa göre en çok 360 nokta verecek en küçük adımı seçer (10 sn, 1 dk, 5 dk, 15 dk, 1 sa, 6 sa, 24 sa; kaynağın alt sınırı uygulanır). 360 günü aşan aralıklarda 24 sa adımı geçerli olur ve nokta sayısı 731'e kadar çıkabilir. Zaman aşımında `504` ("sorgu zaman aşımına uğradı") döner; bellek sınırı aşılırsa `504` ("sorgu çok büyük, aralığı daraltın"). Zaman aşımı `KYR_QUERY_TIMEOUT` ile ayarlanır (varsayılan 15 sn, üst sınır 55 sn altında olmalı).
 
 Health ve login dışındaki her uç nokta oturum ister (yoksa `401`).
 
@@ -101,7 +101,7 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 
 ### Güncelleme (çalışan sunucuda)
 
-Önce `git pull --ff-only` (veya `sudo bash install.sh <repo>` yeniden çalıştırılır), sonra:
+Kullanıcıya ait bir ağaçta önce `git pull --ff-only` çalıştırılır. `install.sh` ile kurulmuş (root'a ait) bir ağaçta ise `sudo bash install.sh <repo>` yeniden çalıştırılır (deploy anahtarı root'un `~/.ssh` dizinindedir; düz `git pull` orada başarısız olur) ya da `sudo git -C /opt/kyr-analyzer pull --ff-only` ve ardından aşağıdaki derleme ve yeniden oluşturma adımları uygulanır. Sonra:
 
 ```
 docker compose build api collector web
@@ -111,7 +111,7 @@ docker compose up -d --no-deps --force-recreate api
 docker compose up -d --no-deps --force-recreate web
 ```
 
-Sıra önemlidir: migration'lar collector açılırken çalışır, `api` bunlar bitene dek `503` döner; bu yüzden önce collector, sonra api, en son web yeniden oluşturulur. Bu yalnızca çalışan (canlı) ağaç içindir; eski bir `deploy/` dizinini asla `git checkout` ile geri almayın (canlı yapılandırmayı ezer).
+Sıra önemlidir: migration'lar collector açılırken çalışır, `api` bunlar bitene dek `503` döner; bu yüzden önce collector, sonra api, en son web yeniden oluşturulur. Bir güncellemeden sonraki ilk açılışta migration'lar çalışırken collector ve api dakikalarca hazır olmayabilir; healthcheck `start_period` 600 sn olduğundan `up --wait` bu süre boyunca bekler, ilerlemeyi `docker compose logs -f collector` ile izleyebilirsiniz. Bu yalnızca çalışan (canlı) ağaç içindir; eski bir `deploy/` dizinini asla `git checkout` ile geri almayın (canlı yapılandırmayı ezer).
 
 ### Conntrack
 
@@ -119,7 +119,7 @@ Collector konteyneri yeniden oluşturulduğunda (ve sunucu açılışında) Dock
 
 ### Collector sağlığı
 
-Docker healthcheck'i collector için şu durumlarda `unhealthy` der: spool'da veri var ve 60 sn'dir hiçbir yazma olmadı (hiç yazma olmadıysa süre işlem başlangıcından sayılır, yani ClickHouse kapalı açılışta takılan spool da işaretlenir) veya pipeline kalp atışı 60 sn'den eski (ana döngü ölü). Docker 10 sn aralıkla 3 başarısız kontrolden sonra işaretler; ClickHouse kesintisinde yaklaşık 80-90 sn sonra `unhealthy` olur (ölçüm: +81 sn), ClickHouse dönünce 16 sn içinde `healthy`'ye döner. Kısa kesintilerde (yaklaşık 60 sn altı) collector sağlıklı kalır; veri spool'a yazılır ve geri boşaltılır. Docker `unhealthy` konteyneri yeniden başlatmaz.
+Docker healthcheck'i collector için şu durumlarda `unhealthy` der: spool'da veri var ve 60 sn'dir hiçbir yazma olmadı (hiç yazma olmadıysa süre işlem başlangıcından sayılır, yani ClickHouse kapalı açılışta takılan spool da işaretlenir) veya pipeline kalp atışı 60 sn'den eski (ana döngü ölü) ya da TCP dinleyici yanıt vermiyor (ör. açılışta migration sürerken) ya da sağlık dosyası yok/bozuk. Docker 10 sn aralıkla 3 başarısız kontrolden sonra işaretler; ClickHouse kesintisinde yaklaşık 80-90 sn sonra `unhealthy` olur (ölçüm: +81 sn), ClickHouse dönünce 16 sn içinde `healthy`'ye döner. Kısa kesintilerde (yaklaşık 60 sn altı) collector sağlıklı kalır; veri spool'a yazılır ve geri boşaltılır. Docker `unhealthy` konteyneri yeniden başlatmaz.
 
 ### Yedekleme
 
@@ -129,7 +129,7 @@ Docker healthcheck'i collector için şu durumlarda `unhealthy` der: spool'da ve
 
 - **Log gelmiyor**: `make ps` ile collector'ın `healthy` olduğunu, `make ch Q="SELECT * FROM collector_stats ORDER BY ts DESC LIMIT 5"` ile `received` sayacını kontrol edin. `received` 0 ise: FortiGate'te syslog hedef IP/port/protokolü (`docs/fortigate-setup.md`), sunucuda `userland-proxy=false` ve bayat conntrack kaydı (`sudo conntrack -D -p udp --dport 514`; zamanlayıcı kurulu mu: `systemctl status kyr-conntrack-fix.timer`) en sık nedenlerdir. UDP kaynağı gateway IP'si görünüyorsa userland-proxy açıktır.
 - **Disk doluyor**: Ayarlar sayfasında disk üst sınırını (`retention.disk_cap_gb`) ve saklama sürelerini düşürün; `/api/system` içindeki `days_left` ve `disk_cap` durumu gösterir. Sınır aşılırsa en eski günlük veri silinir.
-- **API 504 ("aralığı daraltın" / zaman aşımı)**: aralığı daraltın veya filtre ekleyin. Ham tabloya düşen sorgular (`f=`, `q`, uzun aralıkta `type`) rollup'tan yavaştır; serbest arama en pahalısıdır. `KYR_QUERY_TIMEOUT` sınırı yükseltir.
+- **API 504 ("sorgu zaman aşımına uğradı" / "sorgu çok büyük, aralığı daraltın")**: aralığı daraltın veya filtre ekleyin. Ham tabloya düşen sorgular (`f=`, `q`, uzun aralıkta `type`) rollup'tan yavaştır; serbest arama en pahalısıdır. `KYR_QUERY_TIMEOUT` (varsayılan 15 sn, 55 sn altı) zaman aşımı sınırını yükseltir.
 
 ## Dizinler
 
@@ -193,9 +193,7 @@ Test verisi temizliği (yalnızca `FGTREPLAY%`):
 ALTER TABLE <logs|events_1m|events_1h|talkers_1h|ips_1h|ips_1d|apps_1h|countries_1h|threats_1h|devices> DELETE WHERE devid LIKE 'FGTREPLAY%' SETTINGS mutations_sync = 2
 ```
 
-Sunucu yeniden başlatma testi kullanıcı onayı ile ayrıca yapılacaktır.
-
-Not (istatistik): Canlı doğrulama (35 sn ClickHouse kesintisi, gerçek FortiGate trafiği): `collector_stats` toplam `received` = 28, aynı pencerede `logs` satırı = 28 (`received_at` aralığı).
+Not (istatistik, geçmiş canlı doğrulama): Canlı doğrulama (35 sn ClickHouse kesintisi, gerçek FortiGate trafiği): `collector_stats` toplam `received` = 28, aynı pencerede `logs` satırı = 28 (`received_at` aralığı).
 
 ## Özet tablolar (rollup)
 
