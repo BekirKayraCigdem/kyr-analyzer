@@ -50,11 +50,13 @@ services:
         condition: service_healthy
     stop_grace_period: 30s
     healthcheck:
+      # Açılışta migration (dakikalar sürebilir) bitene kadar başarısızlıklar sayılmaz; ilk başarıda dönem sona erer
+      # (up --wait bu sayede uzun migrationlarda düşmez)
       test: ["CMD", "/collector", "healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 600s
     networks: [kyr]
 
   api:
@@ -74,7 +76,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 600s
     networks: [kyr]
 
   web:
