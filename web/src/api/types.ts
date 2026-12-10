@@ -42,6 +42,20 @@ export type Device = {
   logs_24h: number;
   bytes_24h: number;
   eps_1h: number;
+  note: string;
+  status: "active" | "blocked";
+  origin: "auto" | "manual";
+  key_type: "devid" | "ip";
+};
+
+export type UnknownSender = {
+  source_ip: string;
+  devid: string;
+  devname: string;
+  count: number;
+  first_seen: number;
+  last_seen: number;
+  sample: string;
 };
 
 export type TableInfo = {

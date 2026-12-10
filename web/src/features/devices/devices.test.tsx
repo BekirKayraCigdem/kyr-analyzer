@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ const env = (data: unknown) => new Response(JSON.stringify({ meta, data }), { st
 const dev = (devid: string, agoMs: number) => ({
   devid, devname: devid === "B" ? "" : `fw-${devid}`, source_ip: "10.0.0.1", transport: "udp",
   first_seen: Date.now() - 86400000, last_seen: Date.now() - agoMs, logs_24h: 1200, bytes_24h: 2048, eps_1h: 0.5,
+  note: "", status: "active", origin: "auto", key_type: "devid",
 });
 
 function Loc() {
@@ -23,6 +24,7 @@ function Loc() {
 
 function setup(rows?: () => unknown) {
   vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+    if (u === "/api/devices/unknown") return env([]);
     if (u.startsWith("/api/devices")) return env(rows ? rows() : [dev("A", 10 * 60000 + 5000), dev("B", 90000)]);
     return env([]);
   }));
@@ -89,7 +91,7 @@ describe("Cihazlar", () => {
 });
 
 describe("DeviceTable sınırı", () => {
-  const d = (last: number): Device => ({ devid: "X", devname: "", source_ip: "", transport: "", first_seen: 0, last_seen: last, logs_24h: 0, bytes_24h: 0, eps_1h: 0 });
+  const d = (last: number): Device => ({ devid: "X", devname: "", source_ip: "", transport: "", first_seen: 0, last_seen: last, logs_24h: 0, bytes_24h: 0, eps_1h: 0, note: "", status: "active", origin: "auto", key_type: "devid" });
   it("tam 5 dk rozet göstermez, 5 dk 1 ms gösterir", () => {
     const now = 10_000_000;
     const { rerender } = render(<DeviceTable rows={[d(now - 300_000)]} now={now} onSelect={() => {}} />);
@@ -100,7 +102,7 @@ describe("DeviceTable sınırı", () => {
 });
 
 describe("UDP uyarısı", () => {
-  const mk = (devid: string, devname: string, transport: string): Device => ({ devid, devname, source_ip: "", transport, first_seen: 0, last_seen: 0, logs_24h: 0, bytes_24h: 0, eps_1h: 0 });
+  const mk = (devid: string, devname: string, transport: string): Device => ({ devid, devname, source_ip: "", transport, first_seen: 0, last_seen: 0, logs_24h: 0, bytes_24h: 0, eps_1h: 0, note: "", status: "active", origin: "auto", key_type: "devid" });
   const wrap = (ui: React.ReactElement) =>
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 
@@ -134,5 +136,102 @@ describe("UDP uyarısı", () => {
     const b = screen.getByText("fw-B", { selector: "td strong" }).closest("tr")!;
     expect(a.querySelector(".badge-warn")).toHaveTextContent("UDP");
     expect(b.querySelector(".badge-warn")).toBeNull();
+  });
+});
+
+type Call = { url: string; method: string; body?: unknown };
+
+function setupAdmin(opts: { role?: string; devices?: unknown[]; unknown?: unknown[]; mode?: string } = {}) {
+  const calls: Call[] = [];
+  const devices = opts.devices ?? [{ ...dev("A", 1000), devid: "fw-A", devname: "fw-A" }];
+  vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (method !== "GET") {
+      calls.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (method === "POST") return new Response(JSON.stringify({ data: { devid: "ip:10.1.1.1" } }), { status: 201 });
+      return new Response(null, { status: method === "DELETE" && u.includes("purge") ? 202 : 204 });
+    }
+    if (u === "/api/auth/me") return env({ username: "u", role: opts.role ?? "yonetici" });
+    if (u === "/api/settings") return env({ values: { "devices.accept_mode": opts.mode ?? "auto" }, applied: {} });
+    if (u === "/api/devices/unknown") return env(opts.unknown ?? []);
+    if (u === "/api/devices") return env(devices);
+    return env([]);
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={["/devices"]}>
+        <DevicesPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+
+describe("Cihaz yönetimi", () => {
+  it("adds a device by IP only", async () => {
+    const calls = setupAdmin();
+    fireEvent.click(await screen.findByRole("button", { name: "Cihaz ekle" }));
+    const dlg = await screen.findByRole("dialog", { name: "Cihaz ekle" });
+    fireEvent.change(within(dlg).getByLabelText("Kaynak IP"), { target: { value: "10.1.1.1" } });
+    fireEvent.change(within(dlg).getByLabelText("Ad"), { target: { value: "şube" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")).toBeTruthy());
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ url: "/api/devices", body: { source_ip: "10.1.1.1", devname: "şube", note: "" } });
+    expect((calls.find((c) => c.method === "POST")!.body as object)).not.toHaveProperty("devid");
+  });
+
+  it("delete with purge requires typing devid", async () => {
+    const calls = setupAdmin({ devices: [{ ...dev("A", 1000), devid: "ip:10.0.0.9", key_type: "ip" }], mode: "auto" });
+    fireEvent.click(await screen.findByRole("button", { name: "Sil" }));
+    const dlg = await screen.findByRole("dialog", { name: "Cihazı sil" });
+    expect(within(dlg).getByText(/Cihaz log göndermeye devam ederse yeniden kaydolur/)).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByLabelText("Kaydı ve tüm geçmiş verisini sil"));
+    expect(within(dlg).getByText("Yalnız ham loglar silinir; özetlerde kaynak IP tutulmaz.")).toBeInTheDocument();
+    const sil = within(dlg).getByRole("button", { name: "Sil" });
+    expect(sil).toBeDisabled();
+    fireEvent.change(within(dlg).getByLabelText("Onay için cihaz kimliğini yazın"), { target: { value: "ip:10.0.0.9" } });
+    expect(sil).toBeEnabled();
+    fireEvent.click(sil);
+    await waitFor(() => expect(calls.find((c) => c.method === "DELETE")).toBeTruthy());
+    expect(calls.find((c) => c.method === "DELETE")!.url).toBe("/api/devices/ip%3A10.0.0.9?purge=1&confirm=ip%3A10.0.0.9");
+  });
+
+  it("unknown sender Ekle posts devid or ip", async () => {
+    const calls = setupAdmin({
+      unknown: [
+        { source_ip: "10.2.2.2", devid: "FGT1", devname: "fw1", count: 5, first_seen: 1, last_seen: 2, sample: "x" },
+        { source_ip: "10.3.3.3", devid: "", devname: "", count: 2, first_seen: 1, last_seen: 2, sample: "y" },
+      ],
+    });
+    const box = await screen.findByTestId("unknown-senders");
+    const rows = await within(box).findAllByRole("row");
+    fireEvent.click(within(rows[1]).getByRole("button", { name: "Ekle" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+    fireEvent.click(within((await within(box).findAllByRole("row"))[2]).getByRole("button", { name: "Ekle" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts[0].body).toEqual({ devid: "FGT1", devname: "fw1" });
+    expect(posts[1].body).toEqual({ source_ip: "10.3.3.3", devname: "" });
+  });
+
+  it("switching to registered with no devices asks confirmation", async () => {
+    const calls = setupAdmin({ devices: [] });
+    const sel = await screen.findByLabelText("Kabul modu");
+    await waitFor(() => expect(sel).toBeEnabled());
+    fireEvent.change(sel, { target: { value: "registered" } });
+    expect(await screen.findByText("Kayıtlı cihaz yok; tüm loglar reddedilecek. Devam edilsin mi?")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Devam" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")).toBeTruthy());
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ "devices.accept_mode": "registered" });
+  });
+
+  it("viewer sees no write buttons", async () => {
+    setupAdmin({ role: "izleyici", unknown: [{ source_ip: "10.2.2.2", devid: "", devname: "", count: 1, first_seen: 1, last_seen: 2, sample: "" }] });
+    await screen.findByText("fw-A", { selector: "td strong" });
+    await screen.findByText("10.2.2.2");
+    for (const n of ["Cihaz ekle", "Düzenle", "Engelle", "Engeli kaldır", "Sil", "Ekle"]) {
+      expect(screen.queryByRole("button", { name: n })).toBeNull();
+    }
   });
 });

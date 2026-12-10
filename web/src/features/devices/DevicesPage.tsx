@@ -1,4 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ApiError, apiPatch } from "../../api/client";
+import { AdminOnly } from "../../app/AdminOnly";
+import { useMe } from "../../app/useMe";
 import { useNavigate } from "react-router";
 import type { Device, SeriesPoint } from "../../api/types";
 import { Box } from "../../components/Box";
@@ -10,9 +14,13 @@ import { formatTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { buildSeries } from "../overview/EventsChart";
+import { AcceptModeControl } from "./AcceptModeControl";
+import { DeleteDeviceDialog } from "./DeleteDeviceDialog";
+import { DeviceDialog } from "./DeviceDialog";
 import { DeviceTable } from "./DeviceTable";
+import { UnknownSenders } from "./UnknownSenders";
 import { UdpWarning } from "./UdpWarning";
-import { useDevices } from "./useDevices";
+import { devicePath, useAcceptMode, useDevices } from "./useDevices";
 
 const NO_POINTS: SeriesPoint[] = [];
 const NO_DEVICES: Device[] = [];
@@ -22,6 +30,11 @@ export function DevicesPage() {
   const navigate = useNavigate();
   const now = useNow(30_000);
   const devs = useDevices();
+  const qc = useQueryClient();
+  const { isAdmin } = useMe();
+  const [dialog, setDialog] = useState<{ kind: "add" } | { kind: "edit" | "delete"; device: Device } | null>(null);
+  const [actionError, setActionError] = useState("");
+  const acceptMode = useAcceptMode();
   const rows = devs.data?.data ?? NO_DEVICES;
 
   const ts = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { group: "devid" });
@@ -55,16 +68,48 @@ export function DevicesPage() {
     navigate({ pathname: "/", search: `?${p.toString()}` });
   };
 
+  const toggleBlock = async (d: Device) => {
+    setActionError("");
+    try {
+      await apiPatch(devicePath(d.devid), { status: d.status === "blocked" ? "active" : "blocked" });
+      await qc.invalidateQueries({ queryKey: ["devices"] });
+    } catch (e) {
+      setActionError(e instanceof ApiError ? e.message : "işlem başarısız");
+    }
+  };
+
   return (
     <section className="page overview">
       <h2>Cihazlar</h2>
       <UdpWarning devices={rows} />
+      <div className="devices-toolbar">
+        <AcceptModeControl devices={rows} />
+        <AdminOnly>
+          <button type="button" onClick={() => setDialog({ kind: "add" })}>
+            Cihaz ekle
+          </button>
+        </AdminOnly>
+      </div>
+      {actionError && (
+        <p role="alert" className="form-error">
+          {actionError}
+        </p>
+      )}
       <Box title="Cihazlar" testId="devices" isLoading={devs.isLoading} error={devs.error} empty={rows.length === 0} emptyText="Cihaz yok">
-        <DeviceTable rows={rows} now={now} onSelect={select} />
+        <DeviceTable
+          rows={rows}
+          now={now}
+          onSelect={select}
+          actions={isAdmin ? { onEdit: (device) => setDialog({ kind: "edit", device }), onToggleBlock: (d) => void toggleBlock(d), onDelete: (device) => setDialog({ kind: "delete", device }) } : undefined}
+        />
       </Box>
+      <UnknownSenders />
       <Box title="Cihaz başına olaylar" testId="device-series" isLoading={ts.isLoading} error={ts.error} empty={points.length === 0}>
         <Chart option={option} />
       </Box>
+      {dialog?.kind === "add" && <DeviceDialog onClose={() => setDialog(null)} />}
+      {dialog?.kind === "edit" && <DeviceDialog device={dialog.device} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "delete" && <DeleteDeviceDialog device={dialog.device} acceptMode={acceptMode} onClose={() => setDialog(null)} />}
     </section>
   );
 }

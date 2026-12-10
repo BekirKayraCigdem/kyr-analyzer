@@ -3,13 +3,22 @@ import { formatAgo, formatBytes, formatCount, formatDateTime, formatRate } from 
 
 export const SILENT_MS = 5 * 60_000;
 
-export function DeviceTable({ rows, now, onSelect }: { rows: Device[]; now: number; onSelect: (devid: string) => void }) {
+export type DeviceActions = {
+  onEdit: (d: Device) => void;
+  onToggleBlock: (d: Device) => void;
+  onDelete: (d: Device) => void;
+};
+
+const ORIGIN = { auto: "Otomatik", manual: "Elle" } as const;
+
+export function DeviceTable({ rows, now, onSelect, actions }: { rows: Device[]; now: number; onSelect: (devid: string) => void; actions?: DeviceActions }) {
   return (
     <table className="simple-table device-table">
       <thead>
         <tr>
           <th>Ad</th><th>Devid</th><th>Kaynak IP</th><th>Taşıma</th><th>İlk görülme</th><th>Son görülme</th>
           <th className="num">24 sa log</th><th className="num">24 sa bayt</th><th className="num">EPS (1 sa)</th>
+          <th>Durum</th><th>Köken</th>{actions && <th />}
         </tr>
       </thead>
       <tbody>
@@ -41,6 +50,17 @@ export function DeviceTable({ rows, now, onSelect }: { rows: Device[]; now: numb
             <td className="num">{formatCount(d.logs_24h)}</td>
             <td className="num">{formatBytes(d.bytes_24h)}</td>
             <td className="num">{formatRate(d.eps_1h)}</td>
+            <td>
+              <span className={d.status === "blocked" ? "badge-silent" : "badge-ok"}>{d.status === "blocked" ? "Engelli" : "Etkin"}</span>
+            </td>
+            <td>{ORIGIN[d.origin] ?? ""}</td>
+            {actions && (
+              <td className="row-actions" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                <button type="button" onClick={() => actions.onEdit(d)}>Düzenle</button>
+                <button type="button" onClick={() => actions.onToggleBlock(d)}>{d.status === "blocked" ? "Engeli kaldır" : "Engelle"}</button>
+                <button type="button" onClick={() => actions.onDelete(d)}>Sil</button>
+              </td>
+            )}
           </tr>
         ))}
       </tbody>

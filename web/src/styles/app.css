@@ -141,3 +141,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .secret { font-size: 1.1rem; user-select: all; overflow-wrap: anywhere; }
 .users { display: flex; flex-direction: column; gap: 12px; }
 .users .row-actions { white-space: nowrap; text-align: right; }
+.badge-ok { padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; color: var(--success, var(--text-muted)); border: 1px solid currentColor; }
+.devices-toolbar { display: flex; gap: 16px; align-items: flex-end; justify-content: space-between; margin-bottom: 12px; }
+.row-actions { white-space: nowrap; }
+.row-actions button + button { margin-left: 6px; }
+.radio-row { flex-direction: row !important; align-items: center; gap: 8px !important; }
+.sample { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
