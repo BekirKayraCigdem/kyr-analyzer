@@ -373,3 +373,67 @@ Add the Task 5 and Task 6 numbers from the ledger to the "Doğrulama" table, dat
 - [ ] **Step 5: Commit**
 
 `git commit -m "docs: Faz 6 README (API parametreleri, panel, işletim, ölçümler)"`
+
+### Task 8: One-command installer `install.sh` (added at the user's request)
+
+The repo will live in a **private** GitHub repo. A fresh Ubuntu 22.04/24.04 server gets the script by copy (`scp install.sh srv:` or paste) and runs `sudo bash install.sh git@github.com:<user>/<repo>.git`.
+
+**Files:**
+- Create: `install.sh` (repo root, executable), `tests/install/run.sh` (container test harness)
+- Modify: `README.md` (Kurulum section: install.sh first, the manual steps stay as "Elle kurulum"), `deploy/host/INSTALL.md` (link to install.sh)
+
+**Behaviour, in order.** Every step is idempotent, so re-running the script on an installed server only updates and repairs; it never destroys anything.
+1. Require root and Ubuntu 22.04 or 24.04 (`/etc/os-release`). Otherwise exit 1 with a Turkish message.
+2. Install Docker CE plus the compose plugin from Docker's apt repo, using the INSTALL.md §1 commands, plus `git make conntrack ca-certificates curl openssl`. Skip any package that is already installed.
+3. Install the sysctl file (`deploy/host/99-kyr-analyzer.conf`, after the clone) and run `sysctl --system`.
+4. Repo access:
+   - The repo URL is `$1` or `KYR_REPO`, required and validated as `git@github.com:<owner>/<repo>.git`.
+   - The deploy key is `/root/.ssh/kyr_deploy` (ed25519), generated only if missing. The ssh config gets a `Host github-kyr` alias, the same as on the dev server.
+   - Add `github.com` to known_hosts by pinning GitHub's published ed25519 host key in the script. Do NOT trust on first use blindly.
+   - Test with `git ls-remote`. If that fails, print the public key, "GitHub repo → Settings → Deploy keys → Add (yazma izni gerekmez)", wait for Enter, and retry up to 3 times.
+5. Clone into `KYR_DIR` (default `/opt/kyr-analyzer`). If it already exists and is a git repo with the same remote, run `git pull --ff-only`. Never reset or clean.
+6. Configure `.env`:
+   - If `.env` is missing, copy `.env.example` and set `CLICKHOUSE_PASSWORD=$(openssl rand -hex 16)`.
+   - Never overwrite an existing `.env`, and never print its secrets.
+7. Admin password:
+   - If `KYR_ADMIN_PASSWORD_HASH` is empty, prompt twice with `read -s`.
+   - If there is no TTY, use `KYR_ADMIN_PASSWORD`, or else generate a random password and print it once at the end.
+   - Hash it the way `make admin-password` does, then write it single-quoted.
+8. Run `mkdir -p data/{clickhouse,spool,caddy,logs}` and set the ownership the services need: ClickHouse runs as uid 101, the collector and api as the distroless nonroot user. Check the Dockerfiles and compose for the uids.
+9. Install the conntrack timer, using the INSTALL.md commands.
+10. Run `docker compose build && docker compose up -d --wait`, then the conntrack cleanup once.
+11. Print a summary in Turkish:
+    - the panel URL `http://<first host IP>:${WEB_PORT}`;
+    - the user name;
+    - the generated password, if one was generated;
+    - the syslog ports;
+    - a pointer to `docs/fortigate-setup.md`.
+
+**Flags:**
+- `--dry-run` prints each step's commands without executing them.
+- `--no-docker-install` assumes Docker is already present.
+
+- [ ] **Step 1: Write the test harness `tests/install/run.sh`**
+
+It runs `install.sh --dry-run git@github.com:o/r.git` and the input-validation cases inside `docker run --rm ubuntu:24.04` with the repo mounted read-only. Assertions:
+- dry-run exits 0 and lists every step;
+- a bad URL (`https://x`) exits 1 with `geçersiz repo adresi`;
+- a non-Ubuntu `/etc/os-release` (fake file via `KYR_OS_RELEASE`) exits 1;
+- the `.env` creation function, run against a temp dir, never overwrites an existing `.env` and produces a 32-hex `CLICKHOUSE_PASSWORD`.
+`shellcheck install.sh` must be clean; run it through `docker run --rm -v $PWD:/m koalaman/shellcheck:stable`.
+
+- [ ] **Step 2: Run the harness and see it fail**
+
+Run: `bash tests/install/run.sh`. Expected: it fails, because install.sh does not exist yet.
+
+- [ ] **Step 3: Implement `install.sh`**
+
+Use `set -euo pipefail`, one function per step, and a `run()` wrapper that honours `--dry-run`.
+
+- [ ] **Step 4: Run the harness and see it pass**
+
+Run `bash tests/install/run.sh` and the shellcheck command above. Expected: PASS, and shellcheck reports nothing.
+
+- [ ] **Step 5: Commit**
+
+`git commit -m "feat(ops): tek komutla kurulum betiği install.sh"`
