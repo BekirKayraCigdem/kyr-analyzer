@@ -128,3 +128,40 @@ func TestPipeline_LastWriteOK_ReplayAllFiltered(t *testing.T) {
 		t.Fatalf("insert yok ama yazım başarılı sayılmalı: rows=%d", sink.rows())
 	}
 }
+
+func TestHealthStuckSinceBoot(t *testing.T) {
+	now := time.Now()
+	err := checkHealth(t, Health{Updated: now, Started: now.Add(-61 * time.Second), SpoolBytes: 4096}, now)
+	if err == nil || !strings.Contains(err.Error(), "spool") {
+		t.Fatalf("spool hatası bekleniyordu: %v", err)
+	}
+}
+
+func TestHealthRecentBootWithSpool(t *testing.T) {
+	now := time.Now()
+	if err := checkHealth(t, Health{Updated: now, Started: now.Add(-10 * time.Second), SpoolBytes: 4096}, now); err != nil {
+		t.Fatalf("beklenen nil: %v", err)
+	}
+}
+
+func TestHealthEmptySpoolOldBoot(t *testing.T) {
+	now := time.Now()
+	if err := checkHealth(t, Health{Updated: now, Started: now.Add(-time.Hour)}, now); err != nil {
+		t.Fatalf("beklenen nil: %v", err)
+	}
+}
+
+func TestPipeline_HeartbeatAdvancesWhenIdle(t *testing.T) {
+	p := NewPipeline(PipelineConfig{HeartbeatInterval: 10 * time.Millisecond}, &fakeSink{}, newSpool(t), &Counters{})
+	first := p.Heartbeat()
+	if first.IsZero() {
+		t.Fatal("kurulumda nabız ayarlanmalı")
+	}
+	in := make(chan model.Message)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- p.Run(ctx, in) }()
+	waitFor(t, func() bool { return p.Heartbeat().After(first) })
+	cancel()
+	<-done
+}

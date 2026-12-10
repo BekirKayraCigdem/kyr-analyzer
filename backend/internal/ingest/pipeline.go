@@ -24,8 +24,10 @@ type PipelineConfig struct {
 	BatchMaxRows   int           // varsayılan 10000
 	BatchMaxWait   time.Duration // varsayılan 1s
 	ReplayInterval time.Duration // varsayılan 5s
-	DefaultLoc     *time.Location
-	Devices        map[string]model.Device // başlangıç cihaz kayıtları
+	// HeartbeatInterval boştaki pipeline'ın nabız aralığıdır; varsayılan 5s.
+	HeartbeatInterval time.Duration
+	DefaultLoc        *time.Location
+	Devices           map[string]model.Device // başlangıç cihaz kayıtları
 }
 
 const (
@@ -60,7 +62,9 @@ type Pipeline struct {
 	liveSuccess atomic.Uint64
 	// lastWriteOK son başarılı logs yazımının unix-ms değeridir (0: yok).
 	lastWriteOK atomic.Int64
-	lastProbe   time.Time // yalnız Run goroutine'i
+	// beat Run döngüsünün son nabzının unix-ms değeridir.
+	beat      atomic.Int64
+	lastProbe time.Time // yalnız Run goroutine'i
 
 	failPath  string // yalnız replay goroutine'i
 	failN     int
@@ -78,6 +82,9 @@ func NewPipeline(cfg PipelineConfig, sink Sink, spool *Spool, c *Counters) *Pipe
 	if cfg.ReplayInterval <= 0 {
 		cfg.ReplayInterval = 5 * time.Second
 	}
+	if cfg.HeartbeatInterval <= 0 {
+		cfg.HeartbeatInterval = 5 * time.Second
+	}
 	if cfg.DefaultLoc == nil {
 		cfg.DefaultLoc = time.UTC
 	}
@@ -92,6 +99,8 @@ func NewPipeline(cfg PipelineConfig, sink Sink, spool *Spool, c *Counters) *Pipe
 		p.devices[k] = v
 	}
 	p.opts.Store(&IngestOptions{StoreRaw: true})
+	// İlk sağlık yazımı Run'dan önce olabilir: nabız kurulumda başlar.
+	p.beat.Store(time.Now().UnixMilli())
 	return p
 }
 
@@ -220,8 +229,12 @@ func (p *Pipeline) Run(ctx context.Context, in <-chan model.Message) error {
 	// sınırlı): sürmekte olan bir insert'i iptal etmek, sunucuya ulaşmış batch'in
 	// spool'a alınıp yeniden yazılmasına (kopya) yol açar.
 	lctx := context.WithoutCancel(ctx)
+	hb := time.NewTicker(p.cfg.HeartbeatInterval)
+	defer hb.Stop()
 	for {
+		p.beatNow()
 		select {
+		case <-hb.C:
 		case <-ctx.Done():
 			final()
 			return nil
@@ -308,6 +321,11 @@ func (p *Pipeline) insert(ctx context.Context, logs []model.Log) error {
 	p.lastWriteOK.Store(time.Now().UnixMilli())
 	return nil
 }
+
+// Heartbeat Run döngüsünün son canlılık zamanıdır; döngü takılırsa ilerlemez.
+func (p *Pipeline) Heartbeat() time.Time { return time.UnixMilli(p.beat.Load()) }
+
+func (p *Pipeline) beatNow() { p.beat.Store(time.Now().UnixMilli()) }
 
 // LastWriteOK son başarılı logs yazımının zamanıdır (hiç yoksa sıfır).
 // Canlı insert, probe ve spool aktarımı insert()'ten geçtiği için hepsini kapsar.

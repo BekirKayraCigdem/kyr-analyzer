@@ -17,13 +17,15 @@ const (
 
 // Health collector'ın healthcheck için diske bıraktığı durumdur.
 type Health struct {
-	Updated     time.Time // dosyanın son yazıldığı an
+	Updated     time.Time // pipeline nabzı (Pipeline.Heartbeat)
 	LastWriteOK time.Time // son başarılı logs yazımı (sıfır: henüz yok)
+	Started     time.Time // süreç başlangıcı
 	SpoolBytes  int64
 }
 
 type healthJSON struct {
 	Updated     int64 `json:"updated"`
+	Started     int64 `json:"started"`
 	LastWriteOK int64 `json:"last_write_ok"`
 	SpoolBytes  int64 `json:"spool_bytes"`
 }
@@ -44,7 +46,7 @@ func fromMs(v int64) time.Time {
 
 // WriteHealth dosyayı atomik yazar (tmp + rename).
 func WriteHealth(path string, h Health) error {
-	b, err := json.Marshal(healthJSON{Updated: ms(h.Updated), LastWriteOK: ms(h.LastWriteOK), SpoolBytes: h.SpoolBytes})
+	b, err := json.Marshal(healthJSON{Updated: ms(h.Updated), Started: ms(h.Started), LastWriteOK: ms(h.LastWriteOK), SpoolBytes: h.SpoolBytes})
 	if err != nil {
 		return err
 	}
@@ -69,15 +71,19 @@ func CheckHealth(path string, now time.Time) error {
 	if err := json.Unmarshal(b, &j); err != nil {
 		return fmt.Errorf("sağlık dosyası bozuk: %w", err)
 	}
-	h := Health{Updated: fromMs(j.Updated), LastWriteOK: fromMs(j.LastWriteOK), SpoolBytes: j.SpoolBytes}
+	h := Health{Updated: fromMs(j.Updated), Started: fromMs(j.Started), LastWriteOK: fromMs(j.LastWriteOK), SpoolBytes: j.SpoolBytes}
 	if h.Updated.IsZero() || now.Sub(h.Updated) > healthStale {
 		return errors.New("sağlık dosyası bayat: collector güncellemiyor")
 	}
-	// Spool boşsa sessizlik normaldir. Spool doluyken yazım hiç olmadıysa
-	// (yeni başlamış olabilir) karar verilmez; yazım olduysa ve bayatsa takılmıştır.
-	if h.SpoolBytes > 0 && !h.LastWriteOK.IsZero() && now.Sub(h.LastWriteOK) > writeStall {
+	// Spool boşsa sessizlik normaldir. Doluyken referans son başarılı yazımdır;
+	// hiç yazım olmadıysa süreç başlangıcı (Started sıfırsa dayanak yok: geçer).
+	ref := h.LastWriteOK
+	if ref.IsZero() {
+		ref = h.Started
+	}
+	if h.SpoolBytes > 0 && !ref.IsZero() && now.Sub(ref) > writeStall {
 		return fmt.Errorf("spool birikiyor (%d bayt) ve %s'dir başarılı yazım yok",
-			h.SpoolBytes, now.Sub(h.LastWriteOK).Round(time.Second))
+			h.SpoolBytes, now.Sub(ref).Round(time.Second))
 	}
 	return nil
 }

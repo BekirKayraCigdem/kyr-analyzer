@@ -86,11 +86,12 @@ func run(log *slog.Logger) error {
 	}
 
 	// Sağlık dosyası: dinleyiciler açılmadan önce bir kez, sonra periyodik yazılır.
+	startedAt := time.Now()
 	healthCtx, healthCancel := context.WithCancel(context.Background())
 	healthDone := make(chan struct{})
 	healthPath := filepath.Join(cfg.SpoolDir, healthFile)
 	writeHealth := func() {
-		h := ingest.Health{Updated: time.Now(), LastWriteOK: pipe.LastWriteOK(), SpoolBytes: spool.Size()}
+		h := ingest.Health{Updated: pipe.Heartbeat(), Started: startedAt, LastWriteOK: pipe.LastWriteOK(), SpoolBytes: spool.Size()}
 		if err := ingest.WriteHealth(healthPath, h); err != nil {
 			log.Warn("sağlık dosyası yazılamadı", "err", err)
 		}
