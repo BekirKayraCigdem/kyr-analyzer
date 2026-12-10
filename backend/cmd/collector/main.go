@@ -85,6 +85,22 @@ func run(log *slog.Logger) error {
 		go retryPrepare(sigCtx, log, conn, writer, func(d map[string]model.Device) { pipe.SeedDevices(sigCtx, d) })
 	}
 
+	// Sağlık dosyası: dinleyiciler açılmadan önce bir kez, sonra periyodik yazılır.
+	healthCtx, healthCancel := context.WithCancel(context.Background())
+	healthDone := make(chan struct{})
+	healthPath := filepath.Join(cfg.SpoolDir, healthFile)
+	writeHealth := func() {
+		h := ingest.Health{Updated: time.Now(), LastWriteOK: pipe.LastWriteOK(), SpoolBytes: spool.Size()}
+		if err := ingest.WriteHealth(healthPath, h); err != nil {
+			log.Warn("sağlık dosyası yazılamadı", "err", err)
+		}
+	}
+	writeHealth()
+	go func() {
+		defer close(healthDone)
+		healthLoop(healthCtx, healthInterval(), writeHealth)
+	}()
+
 	queue := make(chan model.Message, cfg.QueueSize)
 	srv := syslog.New(syslog.Config{
 		UDPAddr: cfg.UDPAddr, TCPAddr: cfg.TCPAddr, TCPReliableAddr: cfg.TCPReliableAddr,
@@ -134,6 +150,8 @@ func run(log *slog.Logger) error {
 	}
 	statsCancel()
 	<-statsDone
+	healthCancel()
+	<-healthDone
 	<-bgDone
 	<-bgDone
 	log.Info("collector durdu")
@@ -359,6 +377,30 @@ func healthTarget(tcpAddr, relAddr string) (string, bool) {
 	return "", false
 }
 
+const healthFile = "health.json"
+
+// healthInterval KYR_HEALTH_INTERVAL'i okur (varsayılan 10s); geçersizse varsayılan.
+func healthInterval() time.Duration {
+	if d, err := time.ParseDuration(envOr("KYR_HEALTH_INTERVAL", "10s")); err == nil && d > 0 {
+		return d
+	}
+	return 10 * time.Second
+}
+
+// healthLoop her aralıkta write çağırır; ctx iptalinde döner.
+func healthLoop(ctx context.Context, every time.Duration, write func()) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			write()
+		}
+	}
+}
+
 func envOr(k, def string) string {
 	if v, ok := os.LookupEnv(k); ok {
 		return v
@@ -368,15 +410,18 @@ func envOr(k, def string) string {
 
 // healthcheck dinleyiciye TCP bağlanır; 0 = sağlıklı. (distroless'ta shell yok.)
 func healthcheck() int {
-	addr, ok := healthTarget(envOr("KYR_TCP_ADDR", ":5514"), envOr("KYR_TCP_RELIABLE_ADDR", ":5601"))
-	if !ok {
-		return 0
+	if addr, ok := healthTarget(envOr("KYR_TCP_ADDR", ":5514"), envOr("KYR_TCP_RELIABLE_ADDR", ":5601")); ok {
+		c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+		if err != nil {
+			os.Stderr.WriteString("healthcheck: " + err.Error() + "\n")
+			return 1
+		}
+		_ = c.Close()
 	}
-	c, err := net.DialTimeout("tcp", addr, 2*time.Second)
-	if err != nil {
+	// config.Load ile aynı değişken ve varsayılan.
+	if err := ingest.CheckHealth(filepath.Join(envOr("KYR_SPOOL_DIR", "/data/spool"), healthFile), time.Now()); err != nil {
 		os.Stderr.WriteString("healthcheck: " + err.Error() + "\n")
 		return 1
 	}
-	_ = c.Close()
 	return 0
 }

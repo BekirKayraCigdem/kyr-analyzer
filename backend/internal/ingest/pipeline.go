@@ -58,6 +58,8 @@ type Pipeline struct {
 	open atomic.Bool
 	// liveSuccess başarılı canlı insert (veya probe) sayısıdır, monoton artar.
 	liveSuccess atomic.Uint64
+	// lastWriteOK son başarılı logs yazımının unix-ms değeridir (0: yok).
+	lastWriteOK atomic.Int64
 	lastProbe   time.Time // yalnız Run goroutine'i
 
 	failPath  string // yalnız replay goroutine'i
@@ -303,7 +305,18 @@ func (p *Pipeline) insert(ctx context.Context, logs []model.Log) error {
 		return err
 	}
 	p.c.Written.Add(uint64(len(logs)))
+	p.lastWriteOK.Store(time.Now().UnixMilli())
 	return nil
+}
+
+// LastWriteOK son başarılı logs yazımının zamanıdır (hiç yoksa sıfır).
+// Canlı insert, probe ve spool aktarımı insert()'ten geçtiği için hepsini kapsar.
+func (p *Pipeline) LastWriteOK() time.Time {
+	v := p.lastWriteOK.Load()
+	if v == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(v)
 }
 
 func (p *Pipeline) parse(msgs []model.Message) []model.Log {
@@ -446,6 +459,8 @@ func (p *Pipeline) replayOne(ctx context.Context) bool {
 			return false
 		}
 		p.failPath, p.failN = "", 0
+		// Dosya bilinçli olarak boşaltıldı: spool ilerliyor, yazım sağlıklı sayılır.
+		p.lastWriteOK.Store(time.Now().UnixMilli())
 		p.c.Filtered.Add(filtered)
 		p.c.SpoolReplayed.Add(uint64(len(msgs)))
 		return true
