@@ -246,6 +246,54 @@ Record each miss in the ledger, with the query and its `meta.source`. A fix is a
 
 Run `make bench-clean && make bench-down`.
 
+### Task 5b: Per-IP rollups for top srcip/dstip (added after the Task 5 measurement)
+
+Measured on 40 M rows: top `dstip` over 24 h had p95 331 ms (target 300 ms), and over 30 d had p95 2876 ms (target 2000 ms). Top `srcip` over 30 d was 1883 ms, at the edge. The cause is that `talkers_1h` keys on (srcip, dstip) pairs, so it is about as large as `logs` (38 M rows vs 40 M).
+
+**Files:**
+- Create: `backend/migrations/0009_ip_rollups.sql`
+- Modify: `backend/internal/store/stats.go` (the dim → table map near line 133 and the source choice), `backend/internal/settings/apply.go` (`HourTables`, plus the day table's TTL), and the tests next to them
+
+**Interfaces:**
+- Produces:
+  - `ips_1h(hour DateTime('UTC'), side Enum8('src'=1,'dst'=2), devid LowCardinality(String), vd LowCardinality(String), action LowCardinality(String), ip IPv6, cnt UInt64, sessions UInt64, sent_bytes UInt64, rcvd_bytes UInt64)`. Engine: SummingMergeTree, PARTITION BY toYYYYMM(hour), ORDER BY (side, hour, devid, vd, action, ip), TTL hour + 730 DAY.
+  - `ips_1d`: the same columns, with `day Date` instead of `hour` and ORDER BY (side, day, devid, vd, action, ip).
+  - Each table is fed from `logs` by two MVs, one for src and one for dst, with the same `type != 'unparsed'` exclusion and the same cnt/sessions/sentdelta/rcvddelta expressions as `talkers_1h_mv`.
+- Consumes: the existing top-N source selection in stats.go, where a range ≤ 2 h reads raw and anything else reads 1h.
+
+- [ ] **Step 1: Write failing tests**
+
+- In the store integration tests, seed logs over 10 days and compare:
+  - top srcip over 3 d against the raw-table result (same top-N and counts);
+  - top dstip over 10 d against raw.
+- Assert `meta.source`:
+  - `1h` for 3 d (reading ips_1h);
+  - `1d` for 10 d, with `meta.from`/`meta.to` aligned to UTC day boundaries.
+- In the settings apply tests, the TTL hook alters `ips_1h` (hour_days) and `ips_1d` (hour_days, on the `day` column).
+
+- [ ] **Step 2: Run the tests and see them fail**
+
+Run: `make test-integration`.
+
+- [ ] **Step 3: Implement**
+
+- Migration 0009 is idempotent: CREATE IF NOT EXISTS, then the MVs, then a backfill INSERT … SELECT from `logs` that runs only when the table is empty.
+- Routing for dims srcip/dstip:
+  - a range ≤ 2 h stays raw;
+  - a range ≤ 7 d uses `ips_1h` with `side`;
+  - longer ranges use `ips_1d`, with the range widened to UTC day boundaries.
+- Rollup-incompatible filters still force raw, as today.
+- `talkers_1h` stays in place but is no longer read.
+- Add `meta.source` value `1d`. Update the web type and source badge if the web displays it (grep `"1h"` in web/src).
+
+- [ ] **Step 4: Run the tests and see them pass**
+
+Run: `make test && make test-integration && make web-test`.
+
+- [ ] **Step 5: Commit**
+
+`git commit -m "perf(api): top srcip/dstip için IP başına saatlik ve günlük özet tablolar"`
+
 ### Task 6: Controller-run load and durability checks on the live stack
 
 Every step is controller-only. The reboot step and the conntrack timer step need the user's explicit approval in chat first: they change the host or interrupt it.
