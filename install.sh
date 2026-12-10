@@ -21,6 +21,8 @@ OS_RELEASE="${KYR_OS_RELEASE:-/etc/os-release}"
 SSH_DIR="${KYR_SSH_DIR:-/root/.ssh}"
 DEPLOY_KEY="$SSH_DIR/kyr_deploy"
 SSH_ALIAS="github-kyr"
+DAEMON_JSON="${KYR_DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}"
+APT_OPTS=(-o DPkg::Lock::Timeout=300)
 # GitHub'ın yayımladığı ed25519 host anahtarı (ilk bağlantıda körü körüne güvenmemek için sabitlendi).
 # Kaynak: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
 GITHUB_HOST_KEY='github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
@@ -45,6 +47,11 @@ run() {
   else
     "$@"
   fi
+}
+
+# run_ok: run gibi, ama hata (ör. eşleşen kayıt yok) betiği durdurmaz.
+run_ok() {
+  if [ "$DRY_RUN" -eq 1 ]; then run "$@"; else "$@" || true; fi
 }
 
 # run_in <dizin> <komut...>: dizine geçerek çalıştırır.
@@ -123,23 +130,33 @@ install_packages() {
   step 2 "Paketler (Docker CE + compose plugin, git, make, conntrack, openssl)"
   export DEBIAN_FRONTEND=noninteractive
   local pkg missing=()
-  for pkg in git make conntrack ca-certificates curl openssl; do
+  for pkg in git make conntrack ca-certificates curl openssl openssh-client python3; do
     if ! dpkg -s "$pkg" >/dev/null 2>&1; then missing+=("$pkg"); fi
   done
   if [ "${#missing[@]}" -gt 0 ]; then
-    run apt-get update
-    run apt-get install -y "${missing[@]}"
+    run apt-get "${APT_OPTS[@]}" update
+    run apt-get "${APT_OPTS[@]}" install -y "${missing[@]}"
   else
     log "Temel paketler zaten kurulu."
   fi
 
   if [ "$DOCKER_INSTALL" -eq 0 ]; then
     log "--no-docker-install: Docker kurulumu atlandı."
+    if [ "$DRY_RUN" -eq 0 ]; then
+      if ! { command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; }; then
+        die "--no-docker-install verildi ama docker veya compose plugin bulunamadı"
+      fi
+    fi
+    configure_docker_daemon
     return 0
   fi
   if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
     log "Docker ve compose plugin zaten kurulu."
+    configure_docker_daemon
     return 0
+  fi
+  if dpkg -s docker.io >/dev/null 2>&1; then
+    die "docker.io paketi kurulu; Docker CE ile çakışır. Kaldırın veya --no-docker-install kullanıp compose plugin'ini kendiniz kurun"
   fi
   local arch
   arch=$(dpkg --print-architecture 2>/dev/null || echo amd64)
@@ -148,12 +165,67 @@ install_packages() {
   run chmod a+r /etc/apt/keyrings/docker.asc
   write_file /etc/apt/sources.list.d/docker.list \
     "deb [arch=$arch signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $CODENAME stable"
-  run apt-get update
-  run apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  run apt-get "${APT_OPTS[@]}" update
+  run apt-get "${APT_OPTS[@]}" install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
     run usermod -aG docker "$SUDO_USER"
   fi
   run systemctl enable --now docker
+  configure_docker_daemon
+}
+
+# merge_daemon_json: daemon.json'a "userland-proxy": false birleştirir (diğer anahtarlar korunur).
+# Çıkış: 0 = değişti (veya değişecek, --dry-run), 3 = değişmedi, 1 = hata (dosyaya dokunulmaz).
+merge_daemon_json() {
+  # --dry-run'da python3 henüz kurulmamış olabilir: değişecekmiş gibi davran.
+  if [ "$DRY_RUN" -eq 1 ] && ! command -v python3 >/dev/null 2>&1; then return 0; fi
+  python3 - "$DAEMON_JSON" "$DRY_RUN" <<'PY'
+import json, os, shutil, sys
+path, dry = sys.argv[1], sys.argv[2] == "1"
+data = {}
+if os.path.exists(path):
+    try:
+        with open(path) as f:
+            text = f.read()
+        data = json.loads(text) if text.strip() else {}
+        if not isinstance(data, dict):
+            raise ValueError("kök nesne değil")
+    except ValueError as e:
+        print("HATA: %s geçersiz JSON (%s); dosyaya dokunulmadı, elle düzeltin" % (path, e), file=sys.stderr)
+        sys.exit(1)
+if data.get("userland-proxy") is False:
+    sys.exit(3)
+if dry:
+    sys.exit(0)
+data["userland-proxy"] = False
+if os.path.exists(path):
+    shutil.copy2(path, path + ".bak")
+os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+tmp = path + ".tmp"
+with open(tmp, "w") as f:
+    json.dump(data, f, indent=2)
+    f.write("\n")
+os.replace(tmp, path)
+PY
+}
+
+# Docker userland proxy kapatma (gerçek kaynak IP için; INSTALL.md §5). Yalnızca değiştiyse docker yeniden başlatılır.
+configure_docker_daemon() {
+  local rc=0
+  merge_daemon_json || rc=$?
+  case "$rc" in
+    0)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        log "  + $DAEMON_JSON: \"userland-proxy\": false birleştirilir (mevcut anahtarlar korunur, .bak yedeği alınır)"
+      else
+        log "$DAEMON_JSON güncellendi (userland-proxy: false)."
+      fi
+      run systemctl restart docker
+      run_ok conntrack -D -p udp --dport 514
+      ;;
+    3) log "$DAEMON_JSON: userland-proxy zaten kapalı, değişmedi." ;;
+    *) exit 1 ;;
+  esac
 }
 
 # write_file <yol> <içerik>: dosyayı (üzerine yazarak) yazar; --dry-run'da yalnızca gösterir.
@@ -177,7 +249,7 @@ setup_repo_access() {
     run ssh-keygen -t ed25519 -N '' -C "kyr-analyzer-deploy@$(hostname)" -f "$DEPLOY_KEY"
   fi
 
-  if [ -f "$cfg" ] && grep -q "^Host $SSH_ALIAS\$" "$cfg"; then
+  if [ -f "$cfg" ] && grep -Eq "^[[:space:]]*Host[[:space:]]+(.*[[:space:]])?$SSH_ALIAS([[:space:]]|\$)" "$cfg"; then
     log "ssh config'te Host $SSH_ALIAS zaten var."
   elif [ "$DRY_RUN" -eq 1 ]; then
     printf '  + %s dosyasına Host %s bloğu eklenir (IdentityFile %s)\n' "$cfg" "$SSH_ALIAS" "$DEPLOY_KEY"
@@ -198,7 +270,7 @@ setup_repo_access() {
   elif [ "$DRY_RUN" -eq 1 ]; then
     printf '  + %s dosyasına sabitlenmiş GitHub ed25519 host anahtarı eklenir\n' "$known"
   else
-    printf '%s\n' "$GITHUB_HOST_KEY" >> "$known"
+    printf '\n%s\n' "$GITHUB_HOST_KEY" >> "$known"
     chmod 600 "$known"
   fi
 
@@ -208,11 +280,19 @@ setup_repo_access() {
     printf '  + git ls-remote %q (başarısız olursa public key yazdırılır, Enter beklenir, en çok 3 deneme)\n' "$url"
     return 0
   fi
-  local attempt
+  [ -f "$DEPLOY_KEY.pub" ] || ssh-keygen -y -f "$DEPLOY_KEY" > "$DEPLOY_KEY.pub"
+  local attempt err
   for attempt in 1 2 3; do
-    if git ls-remote "$url" >/dev/null 2>&1; then
+    if err=$(GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10' timeout 30 git ls-remote "$url" 2>&1 >/dev/null); then
       log "Repo erişimi doğrulandı."
       return 0
+    fi
+    if grep -q "Host key verification failed" <<<"$err"; then
+      warn "$err"
+      die "GitHub host anahtarı doğrulanamadı. Anahtar değişmiş olabilir; $known dosyasındaki github.com satırını GitHub'ın yayımladığı güncel anahtarla karşılaştırın"
+    elif ! grep -q "Permission denied" <<<"$err"; then
+      warn "$err"
+      die "repoya bağlanılamadı (ağ/DNS/ssh hatası olabilir); yukarıdaki hatayı inceleyin"
     fi
     log ""
     log "Repoya erişilemedi (deneme $attempt/3). Aşağıdaki public key'i GitHub'a ekleyin:"
@@ -222,7 +302,7 @@ setup_repo_access() {
     log "GitHub repo → Settings → Deploy keys → Add (yazma izni gerekmez)"
     if [ "$attempt" -lt 3 ]; then
       [ -t 0 ] || die "etkileşimli terminal yok; anahtarı ekleyip betiği yeniden çalıştırın"
-      read -r -p "Eklediğinizde Enter'a basın... " _
+      read -r -p "Eklediğinizde Enter'a basın... " _ || die "girdi alınamadı"
     fi
   done
   die "repo erişimi sağlanamadı; deploy key'i ekleyip betiği yeniden çalıştırın"
@@ -231,18 +311,29 @@ setup_repo_access() {
 # git@github.com:o/r.git -> git@github-kyr:o/r.git
 alias_url() { printf '%s' "${REPO_URL/@github.com:/@$SSH_ALIAS:}"; }
 
+kgit() { git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" "$@"; }
+
 # Adım 4: klonla veya güncelle (reset/clean yok)
 clone_repo() {
   step 4 "Repo klonlama/güncelleme ($KYR_DIR)"
   local url
   url=$(alias_url)
   if [ -d "$KYR_DIR/.git" ]; then
+    # root olarak, sahip farkı için safe.directory ile (deploy key root'un ~/.ssh'ında olduğundan sahip kullanıcıya geçilmez).
     local current
-    current=$(git -C "$KYR_DIR" remote get-url origin 2>/dev/null || true)
-    if [ "$current" != "$url" ] && [ "$current" != "$REPO_URL" ]; then
+    current=$(kgit remote get-url origin 2>/dev/null || true)
+    if [ "${current/@$SSH_ALIAS:/@github.com:}" != "$REPO_URL" ]; then
       die "$KYR_DIR başka bir repoya ait (origin: ${current:-yok}); dokunulmadı"
     fi
-    run git -C "$KYR_DIR" pull --ff-only
+    if [ -n "$(kgit status --porcelain)" ]; then
+      die "$KYR_DIR içinde commit edilmemiş değişiklikler var; güncelleme yapılmadı. Değişiklikleri commit/stash edip betiği yeniden çalıştırın"
+    fi
+    kgit rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1 \
+      || die "$KYR_DIR içindeki dalın upstream'i yok; güncelleme yapılmadı ('git branch --set-upstream-to=origin/<dal>' ile ayarlayın)"
+    if [ "$current" != "$url" ]; then
+      run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" remote set-url origin "$url"
+    fi
+    run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" pull --ff-only
   elif [ -e "$KYR_DIR" ] && [ -n "$(ls -A "$KYR_DIR" 2>/dev/null || true)" ]; then
     die "$KYR_DIR boş değil ve bir git reposu değil; dokunulmadı"
   else
@@ -277,9 +368,13 @@ configure_env() {
     printf '  + cp .env.example .env; CLICKHOUSE_PASSWORD rastgele (openssl rand -hex 16 eşdeğeri) atanır; chmod 600\n'
     return 0
   fi
+  if [ -n "$(ls -A "$dir/data/clickhouse" 2>/dev/null || true)" ]; then
+    warn "UYARI: data/clickhouse dolu ama .env yok; yeni CLICKHOUSE_PASSWORD mevcut veritabanıyla uyuşmayabilir (eski .env'i geri yükleyin)."
+  fi
   local pw
   pw=$(rand_hex 16)
   ( umask 077; sed "s/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=$pw/" "$dir/.env.example" > "$dir/.env" )
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then chown "$SUDO_USER": "$dir/.env"; fi
   log ".env oluşturuldu (CLICKHOUSE_PASSWORD rastgele üretildi)."
 }
 
@@ -302,8 +397,8 @@ set_admin_password() {
   local pw="" pw2=""
   if [ -t 0 ]; then
     while [ -z "$pw" ]; do
-      read -r -s -p "Yönetici parolası: " pw; echo
-      read -r -s -p "Yönetici parolası (tekrar): " pw2; echo
+      read -r -s -p "Yönetici parolası: " pw || die "girdi alınamadı"; echo
+      read -r -s -p "Yönetici parolası (tekrar): " pw2 || die "girdi alınamadı"; echo
       if [ -z "$pw" ]; then
         warn "parola boş olamaz"
       elif [ "$pw" != "$pw2" ]; then
@@ -313,6 +408,7 @@ set_admin_password() {
     done
   elif [ -n "${KYR_ADMIN_PASSWORD:-}" ]; then
     pw=$KYR_ADMIN_PASSWORD
+    unset KYR_ADMIN_PASSWORD
   else
     pw=$(rand_hex 10)
     GENERATED_PASSWORD=$pw
@@ -331,6 +427,14 @@ set_admin_password() {
     printf "KYR_ADMIN_PASSWORD_HASH='%s'\n" "$hash"
   } > "$envf"
   log ".env güncellendi (KYR_ADMIN_PASSWORD_HASH)."
+  if [ -n "$GENERATED_PASSWORD" ]; then
+    log ""
+    log "################################################################"
+    log "BU PAROLAYI ŞİMDİ KAYDEDİN (yalnızca hash saklanır, kurtarılamaz)"
+    log "  Kullanıcı: $(env_get "$envf" KYR_ADMIN_USER)"
+    log "  Parola   : $GENERATED_PASSWORD"
+    log "################################################################"
+  fi
 }
 
 # Adım 8: veri dizinleri ve sahiplik
@@ -383,7 +487,7 @@ print_summary() {
   log "  Panel        : http://${ip:-<sunucu-ip>}:${web}"
   log "  Kullanıcı    : $user"
   if [ -n "$GENERATED_PASSWORD" ]; then
-    log "  Parola       : $GENERATED_PASSWORD   (rastgele üretildi, yalnızca bir kez gösterilir; girişten sonra saklayın)"
+    log "  Parola       : $GENERATED_PASSWORD   (rastgele üretildi; adım 7'de de gösterilmişti, kaydedin)"
   fi
   log "  Syslog       : UDP $udp, TCP $tcp, TCP reliable $rel"
   log "  FortiGate ayarı: $KYR_DIR/docs/fortigate-setup.md"

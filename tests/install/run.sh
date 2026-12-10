@@ -15,6 +15,7 @@ if [ "${1:-}" = "--inner" ]; then
   }
 
   out=$(bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1); rc=$?
+  out_dry=$out
   check "dry-run cikis kodu 0" test "$rc" -eq 0
   for n in 1 2 3 4 5 6 7 8 9 10 11; do
     check "dry-run adim $n/11 listeli" grep -q "\[$n/11\]" <<<"$out"
@@ -49,6 +50,38 @@ if [ "${1:-}" = "--inner" ]; then
   ( # shellcheck disable=SC1091
     source /repo/install.sh; configure_env "$d" ) >/dev/null 2>&1
   check ".env uzerine yazilmadi" test "$before" = "$(cat "$d/.env")"
+
+  # --- fix round 1 ---
+  check "dry-run python3 ve openssh-client paketlerde" bash -c "grep -q 'install -y.*python3' <<<\"\$1\" && grep -q 'install -y.*openssh-client' <<<\"\$1\"" _ "$out_dry"
+  check "dry-run docker deposu noble" grep -q "ubuntu noble stable" <<<"$out_dry"
+  printf 'ID=ubuntu\nVERSION_ID="22.04"\n' > /tmp/os-release
+  out=$(KYR_OS_RELEASE=/tmp/os-release bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1); rc=$?
+  check "22.04 dry-run 0 ve jammy" bash -c "[ $rc -eq 0 ] && grep -q 'ubuntu jammy stable' <<<\"\$1\"" _ "$out"
+  out=$(KYR_REPO=git@github.com:o/r.git bash /repo/install.sh --dry-run 2>&1); rc=$?
+  check "KYR_REPO ile calisir" test "$rc" -eq 0
+
+  # userland-proxy daemon.json birlestirme
+  apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq python3 >/dev/null 2>&1
+  dj=$(mktemp -d)/daemon.json
+  KYR_DOCKER_DAEMON_JSON=$dj bash -c 'source /repo/install.sh; DRY_RUN=0; merge_daemon_json' >/dev/null 2>&1; rc=$?
+  check "daemon.json yoksa olusturulur" bash -c "[ $rc -eq 0 ] && python3 -c \"import json,sys;d=json.load(open('$dj'));sys.exit(0 if d=={'userland-proxy':False} else 1)\""
+  echo '{"log-driver":"local"}' > "$dj"
+  KYR_DOCKER_DAEMON_JSON=$dj bash -c 'source /repo/install.sh; DRY_RUN=0; merge_daemon_json' >/dev/null 2>&1
+  check "mevcut anahtarlar korunur" python3 -c "import json,sys;d=json.load(open('$dj'));sys.exit(0 if d=={'log-driver':'local','userland-proxy':False} else 1)"
+  check "yedek .bak yazildi" test -f "$dj.bak"
+  echo '{bozuk' > "$dj"
+  out=$(KYR_DOCKER_DAEMON_JSON=$dj bash -c 'source /repo/install.sh; DRY_RUN=0; merge_daemon_json' 2>&1); rc=$?
+  check "gecersiz JSON cikis 1" test "$rc" -eq 1
+  check "gecersiz JSON dosyaya dokunulmaz" test "$(cat "$dj")" = '{bozuk'
+  check "gecersiz JSON Turkce mesaj" grep -q "geçersiz JSON" <<<"$out"
+  echo '{"userland-proxy": false}' > "$dj"
+  out=$(KYR_DOCKER_DAEMON_JSON=$dj bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1)
+  check "ayarli ise degismedi" grep -q "değişmedi" <<<"$out"
+  check "ayarli ise docker restart yok" bash -c '! grep -q "restart docker" <<<"$1"' _ "$out"
+  echo '{"log-driver":"local"}' > "$dj"
+  out=$(KYR_DOCKER_DAEMON_JSON=$dj bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1)
+  check "degisecekse restart listelenir" grep -q "restart docker" <<<"$out"
+  check "dry-run daemon.json'a yazmadi" test "$(cat "$dj")" = '{"log-driver":"local"}'
 
   exit "$fail"
 fi
