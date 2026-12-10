@@ -23,7 +23,7 @@ make ch Q="SELECT version(), currentDatabase()"
 
 ## Make hedefleri
 
-`up`, `down`, `logs`, `ps`, `test`, `test-integration`, `ch` (Q boşsa etkileşimli clickhouse-client), `admin-password` (API yönetici parolasını sorar, bcrypt hash'ini `.env`'e yazar).
+`up`, `down`, `logs`, `ps`, `test`, `test-integration`, `ch` (Q boşsa etkileşimli clickhouse-client), `admin-password` (API yönetici parolasını sorar, bcrypt hash'ini `.env`'e yazar), `backup` / `backups` / `restore` (bkz. [docs/backup.md](docs/backup.md)).
 
 ## API
 
@@ -37,12 +37,36 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/threats/top` | Tehdit (`type='utm'`) top-N |
 | `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı |
 | `GET /api/devices`, `GET /api/system` | Cihazlar ve sistem durumu |
+| `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) |
+| `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`); `PUT` gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
+
+`/api/system` alanları: `disk_total`, `disk_free`, `disk_cap` (`retention.disk_cap_gb` ayarından, bayt), `tables`, `ratio`, `oldest_log`, `daily_growth`, `days_left` (günlük büyümeye göre diskin dolmasına kalan tahmini gün), `collector_last`, `collector_alive`, `last_1h` / `last_24h` (collector sayaçları) ve `filtered_1h` / `filtered_24h` (`filters.rules` kurallarına takılıp bilinçli saklanmayan satırlar). `retention.disk_cap_gb` 1 GB ile disk toplamı arasında verilebilir.
+
+### Sorgu parametreleri
+
+Aşağıdaki parametreler `backend/internal/query` ve `backend/internal/api` kodundan alınmıştır. İstatistik, tehdit ve log uç noktalarının filtre kısmı ortaktır (`/api/devices`, `/api/system` ve ayar uç noktaları parametre almaz).
+
+| Parametre | Uç nokta | Açıklama |
+|---|---|---|
+| `from`, `to` | tümü (filtre) | Unix ms (yalnızca rakam) veya RFC 3339. `to` boşsa şimdi (en çok 1 dk ilerisi), `from` boşsa `to`'dan 1 sa önce. `from < to` olmalı, aralık en çok 731 gün; `to` hariçtir |
+| `devid` | filtre | Tekrarlanabilir (`devid=A&devid=B`); değerler kendi aralarında OR |
+| `vd`, `type`, `action` | filtre | Tekrarlanabilir; aynı kural. `type` veya `action` rollup'ta olmayan bir değerse ham tablo okunur |
+| `f=<alan>[!]:<değer>` | filtre | Alan filtresi, tekrarlanabilir. Alan adının sonuna `!` eklenirse olumsuz (`f=srcip!:10.0.0.1`). Aynı alan ve aynı yön için değerler OR, farklı koşullar AND. IP alanları (`srcip`, `dstip`, `transip`, `source_ip`) IP veya CIDR, sayısal alanlar (`policyid`, `srcport`, `dstport`, `trans_port`, `proto`, `sessionid`) tam sayı kabul eder. Diğer alanlar: `action type logid subtype level policyname service srcintf dstintf srcintfrole dstintfrole srccountry dstcountry app appcat user hostname url attack severity virus crlevel trandisp` |
+| `q` | filtre | Serbest metin arama, en çok 256 karakter. UTF-8 büyük/küçük harf duyarsızdır (Türkçe `İ`/`ı` hariç) |
+| `limit` | `logs`: 1-500 (varsayılan 100); `stats/top`, `threats/top`: 1-100 (varsayılan 10) | Satır sayısı |
+| `columns` | `logs` | Virgülle ayrılmış sütun listesi; boşsa varsayılan sütunlar |
+| `cursor` | `logs` | Sayfalama imleci: önceki yanıttaki `next` değeri (son satırın id'si); sonuç `limit`'ten azsa `next` boştur |
+| `dim` | `stats/top`: `srcip dstip app appcat srccountry dstcountry action type subtype devid vd`; `threats/top`: `signature srcip dstip severity subtype` | Gruplama boyutu |
+| `metric` | `stats/top` | `logs` (varsayılan), `sessions`, `bytes` |
+| `group` | `stats/timeseries` | Seriyi böler: `action`, `type` veya `devid` (boşsa tek seri) |
+
+`stats/timeseries` adımı (`meta.step`, ms) istemciden alınmaz; sunucu aralığa göre en çok 360 nokta verecek en küçük adımı seçer (10 sn, 1 dk, 5 dk, 15 dk, 1 sa, 6 sa, 24 sa; kaynağın alt sınırı uygulanır). Zaman aşımında `504` ("aralığı daraltın") döner.
 
 Health ve login dışındaki her uç nokta oturum ister (yoksa `401`).
 
-**`meta.source`**: yanıtın hangi tablodan okunduğunu gösterir: `raw` (ham `logs`), `1m` (`events_1m`), `1h` (saatlik özet tabloları). Rollup kaynaklarında aralık kova sınırlarına hizalanır; `meta.from`/`meta.to` fiilen sorgulanan aralıktır.
+**`meta.source`**: yanıtın hangi tablodan okunduğunu gösterir: `raw` (ham `logs`), `1m` (`events_1m`), `1h` (saatlik özet tabloları), `1d` (günlük IP özeti `ips_1d`, yalnızca top srcip/dstip). Rollup kaynaklarında aralık kova sınırlarına hizalanır; `meta.from`/`meta.to` fiilen sorgulanan aralıktır.
 
-**Kaynak eşikleri**: seri/özet için aralık ≤ 1 sa ham, ≤ 7 gün ve `from` son 90 gün içindeyse `1m`, aksi halde `1h`; top-N/tehdit için aralık ≤ 2 sa ham, aksi halde `1h`. Rollup'ta olmayan bir filtre (alan filtresi, serbest arama `q`, tabloda olmayan `type`) varsa her zaman ham tablo.
+**Kaynak eşikleri**: seri/özet için aralık ≤ 1 sa ham, ≤ 7 gün ve `from` son 90 gün içindeyse `1m`, aksi halde `1h`; top-N/tehdit için aralık ≤ 2 sa ham, aksi halde `1h`. Top srcip/dstip için: ≤ 2 sa ham, ≤ 7 gün `ips_1h` (`1h`), daha uzunu `ips_1d` (`1d`, UTC gün hizalı). Rollup'ta olmayan bir filtre (alan filtresi, serbest arama `q`, tabloda olmayan `type`) varsa her zaman ham tablo.
 
 **Kimlik doğrulama kurulumu**:
 
@@ -60,6 +84,52 @@ curl -b cookies "http://127.0.0.1/api/stats/summary?from=$(( ($(date +%s) - 8640
 ```
 
 Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/health` `503` döner.
+
+## Panel
+
+`web` servisi 5 sayfalık bir arayüz sunar (oturum açılır, her sayfada zaman aralığı seçilir):
+
+- **Genel Bakış**: özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri.
+- **Log Gezgini**: filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama.
+- **Tehditler**: `type='utm'` kayıtlarından imza, kaynak/hedef IP ve önem derecesine göre top-N.
+- **Cihazlar**: FortiGate listesi, son log zamanı, aktarım türü (TCP/UDP) ve durum.
+- **Ayarlar**: saklama süreleri, disk üst sınırı, profil, sıkıştırma, ham mesaj saklama ve filtre kuralları; collector sağlık sayaçları (alınan/yazılan/spool/düşen/filtrelenen) ve disk durumu. Değişiklikler `PUT /api/settings` ile uygulanır.
+
+**UDP uyarısı**: UDP ile log gönderen bir cihaz varsa Cihazlar ve Genel Bakış sayfalarında uyarı gösterilir (UDP'de teslim onayı yoktur, kayıp tespit edilemez); TCP'ye geçilmesi önerilir.
+
+## İşletim
+
+### Güncelleme (çalışan sunucuda)
+
+Önce `git pull --ff-only` (veya `sudo bash install.sh <repo>` yeniden çalıştırılır), sonra:
+
+```
+docker compose build api collector web
+docker compose up -d --no-deps --force-recreate --wait collector
+sudo systemctl start kyr-conntrack-fix.service      # conntrack temizliği (zamanlayıcı kuruluysa); elle: sudo conntrack -D -p udp --dport 514
+docker compose up -d --no-deps --force-recreate api
+docker compose up -d --no-deps --force-recreate web
+```
+
+Sıra önemlidir: migration'lar collector açılırken çalışır, `api` bunlar bitene dek `503` döner; bu yüzden önce collector, sonra api, en son web yeniden oluşturulur. Bu yalnızca çalışan (canlı) ağaç içindir; eski bir `deploy/` dizinini asla `git checkout` ile geri almayın (canlı yapılandırmayı ezer).
+
+### Conntrack
+
+Collector konteyneri yeniden oluşturulduğunda (ve sunucu açılışında) Docker'ın DNAT kuralı kısa süre yokken gelen UDP paketleri NAT'sız bir conntrack kaydı açar; trafik hiç kesilmediği için kayıt düşmez ve loglar konteynere ulaşmaz. `kyr-conntrack-fix` zamanlayıcısı bu kayıtları dakikada bir siler (`install.sh` kurar; elle kurulum: `deploy/host/INSTALL.md`). Ayrıca `userland-proxy=false` gerekir, yoksa cihazlar kaynak IP yerine ağ geçidi IP'sini görür.
+
+### Collector sağlığı
+
+Docker healthcheck'i collector için şu durumlarda `unhealthy` der: spool'da veri var ve 60 sn'dir hiçbir yazma olmadı (hiç yazma olmadıysa süre işlem başlangıcından sayılır, yani ClickHouse kapalı açılışta takılan spool da işaretlenir) veya pipeline kalp atışı 60 sn'den eski (ana döngü ölü). Docker 10 sn aralıkla 3 başarısız kontrolden sonra işaretler; ClickHouse kesintisinde yaklaşık 80-90 sn sonra `unhealthy` olur (ölçüm: +81 sn), ClickHouse dönünce 16 sn içinde `healthy`'ye döner. Kısa kesintilerde (yaklaşık 60 sn altı) collector sağlıklı kalır; veri spool'a yazılır ve geri boşaltılır. Docker `unhealthy` konteyneri yeniden başlatmaz.
+
+### Yedekleme
+
+`make backup`, `make backups`, `make restore NAME=... CONFIRM=yes`; yedekler `data/clickhouse/backups/` altındadır (okumak için sudo gerekir). Ayrıntı ve geri yükleme: [docs/backup.md](docs/backup.md).
+
+### Sorun giderme
+
+- **Log gelmiyor**: `make ps` ile collector'ın `healthy` olduğunu, `make ch Q="SELECT * FROM collector_stats ORDER BY ts DESC LIMIT 5"` ile `received` sayacını kontrol edin. `received` 0 ise: FortiGate'te syslog hedef IP/port/protokolü (`docs/fortigate-setup.md`), sunucuda `userland-proxy=false` ve bayat conntrack kaydı (`sudo conntrack -D -p udp --dport 514`; zamanlayıcı kurulu mu: `systemctl status kyr-conntrack-fix.timer`) en sık nedenlerdir. UDP kaynağı gateway IP'si görünüyorsa userland-proxy açıktır.
+- **Disk doluyor**: Ayarlar sayfasında disk üst sınırını (`retention.disk_cap_gb`) ve saklama sürelerini düşürün; `/api/system` içindeki `days_left` ve `disk_cap` durumu gösterir. Sınır aşılırsa en eski günlük veri silinir.
+- **API 504 ("aralığı daraltın" / zaman aşımı)**: aralığı daraltın veya filtre ekleyin. Ham tabloya düşen sorgular (`f=`, `q`, uzun aralıkta `type`) rollup'tan yavaştır; serbest arama en pahalısıdır. `KYR_QUERY_TIMEOUT` sınırı yükseltir.
 
 ## Dizinler
 
@@ -90,6 +160,32 @@ make ch Q="SELECT count() FROM logs WHERE devid='FGTREPLAY0000001'"
 | Yük UDP, 5000 EPS, 60 sn | 299.950 | 299.950 | eşit; udp_kernel_drops=0 |
 
 Bilinen sınır: planlı yeniden başlatmada en fazla 1 satır (ölçüm; kabul eşiği %0,1); collector'ın okuduğu her mesaj yazıldı, fark göndericinin bağlantı koparken yazdığı satırdır. Kapanışta dinleyiciler yeni bağlantı kabul etmez, canlı TCP bağlantılarına 1 sn okuma süresi verilir (çekirdek tamponu boşalır) ve okunmuş mesajlar pipeline'a 5 sn'ye kadar beklenerek iletilir; iletilemeyen mesaj `collector_stats.dropped`'a sayılır. Syslog TCP'de uygulama seviyesinde onay yoktur: göndericinin soket tamponunda kalıp sunucuya ulaşmayan baytlar ölçülemez. Replay yazamadığı satırı `sent`'e saymaz, 1 sn aralıkla yeniden bağlanıp sonraki satırla devam eder.
+
+### Faz 6 ölçümleri (2026-12-10)
+
+**Yük ve dayanıklılık** (tek sunucu, Docker, canlı yığın; `tools/replay` ile):
+
+| Test | sent | count() | Sonuç |
+|---|---|---|---|
+| TCP, 5000 EPS, 10 dk | 2.999.650 | 2.999.650 | eşit; collector_stats received = written = 3.000.448, dropped=0, spooled=0; sağlık 44/44 `healthy`; collector RSS en çok 204 MiB, ClickHouse 1,24 GiB |
+| UDP, 5000 EPS, 2 dk | 599.900 | 599.900 | eşit; udp_kernel_drops=0, dropped=0 |
+| ClickHouse kesintisi 60 sn, 2000 EPS | 239.980 | 239.980 | eşit; spooled = spool_replayed = 153.167, dropped=0; collector `healthy` kaldı (60 sn kesinti, eşikten uzun değil) |
+| ClickHouse kesintisi 151 sn, 200 EPS | 39.998 | 39.998 | eşit; `unhealthy` +81 sn'de, ClickHouse dönüşünden 16 sn sonra (+167 sn) `healthy` |
+| `docker compose down` / `up` | FGTREPLAY 3.879.528 satır önce = sonra | | ayar (`hour_days` 731) korundu, 730'a geri alındı |
+| Test verisi temizliği | | | 10 tablonun hepsinde 0 satır kaldı; gerçek akış 37 satır/dk devam etti |
+| Sunucu yeniden başlatma | | | kullanıcı onayı bekliyor (yapılmadı) |
+| conntrack zamanlayıcısı kurulumu | | | kullanıcı onayı bekliyor (yapılmadı) |
+
+**Sorgu performansı** (`make bench`, test ClickHouse, sentetik veri): hedef 100 M satırdı; tohumlama süresi sınırı (chunk 0 = 448 sn, tam 100 M yaklaşık 75 dk) nedeniyle 40 M satır (12 gün: 2026-11-28 ile 12-10) ile durduruldu, ölçüm bu hacimde yapıldı. 18 senaryo, p95 hedefleri: top-N 24 sa 300 ms, 30 gün 2 sn. İki koşu:
+
+| Koşu | Sonuç | Top srcip/dstip p95 |
+|---|---|---|
+| 5b öncesi (`talkers_1h`'dan top) | 16/18 geçti | 24 sa dstip 331 ms (hedef 300) KALDI; 30 gün dstip 2876 ms (hedef 2000) KALDI; 30 gün srcip 1883 ms (sınırda) |
+| 5b sonrası (`ips_1h` / `ips_1d`, migration 0009) | 16/18 geçti | 24 sa srcip 260 ms; 24 sa dstip 494 ms KALDI; 30 gün srcip 679 ms; 30 gün dstip 2216 ms KALDI |
+
+Diğer 14 senaryo her iki koşuda geçti: özet ≤ 44 ms, zaman serisi ≤ 115 ms, log ilk sayfa ≤ 450 ms, `q` araması 714-795 ms. 5b ile 30 gün srcip 1883 ms'den 679 ms'ye indi.
+
+Bilinen sınır: top dstip 24 sa (yaklaşık 0,5 sn) ve 30 gün (yaklaşık 2,2 sn) hedefi aşar. Nedeni: sentetik veride hedef IP'ler 50 bin adreslik düzgün rastgele dağılımdır, her (saat, IP) anahtarı neredeyse benzersizdir; `ips_1h` dst tarafı günde 2,77 M satır (eski `talkers_1h` 3,0 M), yani özet satır sayısını neredeyse hiç küçültmez. Bu en kötü durumdur; gerçek trafikte hedefler yoğun biçimde yinelenir ve özet çok daha küçük olur, ancak çok yüksek kardinaliteli gerçek trafikte 30 günlük top dstip yaklaşık 2 sn civarında kalabilir.
 
 Test verisi temizliği (yalnızca `FGTREPLAY%`):
 
