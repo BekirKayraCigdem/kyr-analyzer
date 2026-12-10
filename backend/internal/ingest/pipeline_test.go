@@ -296,6 +296,9 @@ func TestPipeline_PoisonSpoolFileQuarantined(t *testing.T) {
 	}}
 	c := &Counters{}
 	in, cancel, done := startPipe(t, PipelineConfig{BatchMaxWait: 10 * time.Millisecond, ReplayInterval: 5 * time.Millisecond}, s, sp, c)
+	// Zehir ilk replay hatası canlı yazımdan ÖNCE görülmeli; aksi halde failStart
+	// canlı başarıdan sonra yakalanır ve dosya hiç karantinaya alınmaz (yarış).
+	waitFor(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.attempts >= 1 })
 	in <- fgMsg("B", 0) // canlı yazım başarılı -> zehir tespiti açılır
 	waitFor(t, func() bool { return c.Snapshot().Dropped == 2 && c.Snapshot().SpoolReplayed == 1 })
 	cancel()
