@@ -2,7 +2,7 @@ SHELL := /bin/bash
 PATH := $(PATH):/usr/local/go/bin
 Q ?=
 
-.PHONY: admin-password up down logs ps test test-integration ch replay bench-up bench-seed bench bench-clean bench-down web-prep web-npm web-test web-build
+.PHONY: admin-password up down logs ps test test-integration ch replay bench-up bench-seed bench bench-clean bench-down web-prep web-npm web-test web-build backup backups restore
 
 up:
 	mkdir -p data/spool data/caddy
@@ -124,3 +124,38 @@ web-test: web-prep
 
 web-build:
 	docker compose build web
+
+# --- Yedekleme (ClickHouse BACKUP/RESTORE) -------------------------------
+# Yedekler konteyner içinde /var/lib/clickhouse/backups/ altına yazılır (host: data/clickhouse/backups/,
+# uid 101 sahibi). Host kullanıcısı okuyamadığı için listeleme/budama konteyner içinden yapılır.
+COMPOSE ?= docker compose
+CH_CLI = $(COMPOSE) exec -T clickhouse clickhouse-client -u kyr
+BACKUP_DIR := /var/lib/clickhouse/backups
+KEEP ?= 7
+
+# Yedek alır; en yeni KEEP adedi dışındakileri budar.
+backup:
+	@case "$(KEEP)" in ''|*[!0-9]*|0) echo "KEEP pozitif tam sayı olmalı" >&2; exit 1;; esac
+	@mkdir -p data
+	@need=$$($(CH_CLI) -q "SELECT toUInt64(sum(bytes_on_disk)) FROM system.parts WHERE database = 'kyr' AND active") || exit 1; \
+	free=$$(df --output=avail -B1 data | tail -1 | tr -dc 0-9); \
+	[ "$$free" -ge "$${need:-0}" ] || { echo "boş disk yedek için yetersiz (gerekli $$need bayt, boş $$free bayt)" >&2; exit 1; }
+	@name=kyr-$$(date +%Y%m%d-%H%M%S).zip; \
+	$(CH_CLI) -q "BACKUP DATABASE kyr TO Disk('backups', '$$name')" || exit 1; \
+	echo "yedek alındı: $$name"; \
+	$(COMPOSE) exec -T clickhouse sh -c 'ls -1t $(BACKUP_DIR)/kyr-*.zip 2>/dev/null | tail -n +$$(($(KEEP)+1)) | xargs -r rm --'
+
+# Mevcut yedekleri listeler (en yeni en altta).
+backups:
+	@$(COMPOSE) exec -T clickhouse sh -c 'ls -lhtr $(BACKUP_DIR)/ 2>/dev/null || echo "yedek yok"'
+
+# Kullanım: make restore NAME=kyr-YYYYMMDD-HHMMSS.zip CONFIRM=yes
+restore:
+	@[ -n "$(NAME)" ] || { echo "NAME gerekli (örn. make restore NAME=kyr-20260101-030000.zip CONFIRM=yes; liste: make backups)" >&2; exit 1; }
+	@printf '%s' "$(NAME)" | grep -Eq '^kyr-[0-9]{8}-[0-9]{6}\.zip$$' || { echo "geçersiz yedek adı (kyr-YYYYMMDD-HHMMSS.zip bekleniyor)" >&2; exit 1; }
+	@[ "$(CONFIRM)" = "yes" ] || { echo "geri yükleme mevcut kyr veritabanını siler; CONFIRM=yes ekleyin" >&2; exit 1; }
+	@$(COMPOSE) exec -T clickhouse test -f $(BACKUP_DIR)/$(NAME) || { echo "yedek bulunamadı: $(NAME) (liste: make backups)" >&2; exit 1; }
+	$(COMPOSE) stop collector api
+	$(CH_CLI) -q "DROP DATABASE kyr SYNC"
+	$(CH_CLI) -q "RESTORE DATABASE kyr FROM Disk('backups', '$(NAME)')"
+	$(COMPOSE) up -d collector api
