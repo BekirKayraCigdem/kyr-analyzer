@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -102,9 +103,20 @@ var purgeTables = []string{"logs", "events_1m", "events_1h", "apps_1h", "countri
 // Purge cihazın log ve özet verisini siler (asenkron mutasyon). "ip:" kayıtları
 // yalnız devid'siz logs satırlarını source_ip ile siler.
 func (d *DeviceAdmin) Purge(ctx context.Context, devid string, sourceIP netip.Addr) error {
+	if devid == "" {
+		return errors.New("temizleme: boş cihaz kimliği")
+	}
 	ctx = asyncMutations(ctx)
-	if len(devid) > 3 && devid[:3] == "ip:" {
-		if err := d.conn.Exec(ctx, "ALTER TABLE logs DELETE WHERE source_ip = toIPv6(?) AND devid = ''", toV6(sourceIP).String()); err != nil {
+	if suffix, ok := strings.CutPrefix(devid, "ip:"); ok {
+		ip, err := netip.ParseAddr(suffix)
+		if err != nil {
+			return fmt.Errorf("temizleme: geçersiz ip kaydı %q", devid)
+		}
+		ip = ip.WithZone("").Unmap()
+		if ip.IsUnspecified() || !sourceIP.IsValid() || ip != sourceIP.WithZone("").Unmap() {
+			return fmt.Errorf("temizleme: %q ile kaynak IP %v uyuşmuyor", devid, sourceIP)
+		}
+		if err := d.conn.Exec(ctx, "ALTER TABLE logs DELETE WHERE source_ip = toIPv6(?) AND devid = ''", toV6(ip).String()); err != nil {
 			return fmt.Errorf("logs temizleme: %w", err)
 		}
 		return nil

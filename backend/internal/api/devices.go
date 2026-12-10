@@ -81,7 +81,7 @@ func (s *server) devicesCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if devid == "" {
 		devid = "ip:" + ip.String()
-	} else if strings.HasPrefix(devid, "ip:") || len(devid) > maxDevidLen {
+	} else if devid == "unknown" || strings.HasPrefix(devid, "ip:") || len(devid) > maxDevidLen {
 		writeError(w, http.StatusBadRequest, "geçersiz cihaz kimliği")
 		return
 	}
@@ -183,16 +183,19 @@ func (s *server) devicesDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "cihaz bulunamadı")
 		return
 	}
+	// Önce temizlik: başarısız olursa kayıt durur ve yeniden denenebilir.
+	if purge {
+		if err := s.Devices.Purge(ctx, devid, m.SourceIP); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	if err := s.Devices.Delete(ctx, devid); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	if !purge {
 		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	if err := s.Devices.Purge(ctx, devid, m.SourceIP); err != nil {
-		s.fail(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)

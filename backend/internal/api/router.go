@@ -152,7 +152,7 @@ func NewRouter(o Options) http.Handler {
 		}
 		// Yöntemsiz desen, aynı seviyedeki yöntemli {devid} desenleriyle çakışır;
 		// bu yol için kalan yöntemler tek tek kaydedilir.
-		for _, m := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+		for _, m := range []string{"POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 			if !slices.Contains(allowed[path], m) {
 				mux.HandleFunc(m+" "+path, notAllowed)
 			}

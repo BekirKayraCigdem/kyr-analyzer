@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"net/url"
 	"testing"
@@ -11,12 +12,13 @@ import (
 
 // fakeDevices store.DeviceAdmin'in bellek içi taklididir.
 type fakeDevices struct {
-	meta    map[string]store.DeviceMeta // device_meta
-	auto    map[string]bool             // yalnız devices'ta olanlar
-	puts    []store.DeviceMeta
-	delete  []string
-	purged  []string
-	purgeIP netip.Addr
+	meta     map[string]store.DeviceMeta // device_meta
+	auto     map[string]bool             // yalnız devices'ta olanlar
+	puts     []store.DeviceMeta
+	delete   []string
+	purged   []string
+	purgeIP  netip.Addr
+	purgeErr error
 }
 
 func newFakeDevices() *fakeDevices {
@@ -42,6 +44,9 @@ func (f *fakeDevices) Delete(ctx context.Context, id string) error {
 	return nil
 }
 func (f *fakeDevices) Purge(ctx context.Context, id string, ip netip.Addr) error {
+	if f.purgeErr != nil {
+		return f.purgeErr
+	}
 	f.purged = append(f.purged, id)
 	f.purgeIP = ip
 	return nil
@@ -70,6 +75,7 @@ func TestDevicesCreate(t *testing.T) {
 		`{"devname":"x"}`:                    "cihaz kimliği veya kaynak IP gerekli",
 		`{"source_ip":"300.1.1.1"}`:          "geçersiz IP adresi",
 		`{"devid":"FG","source_ip":"bozuk"}`: "geçersiz IP adresi",
+		`{"devid":"unknown"}`:                "geçersiz cihaz kimliği",
 		`{"devid":"ip:1.2.3.4"}`:             "geçersiz cihaz kimliği",
 	} {
 		w = e.do("POST", "/api/devices", jsonCT, body, ck)
@@ -163,6 +169,37 @@ func TestDevicesUnknownAndListShape(t *testing.T) {
 	for _, k := range []string{"note", "status", "origin", "key_type", "devid", "logs_24h"} {
 		if _, ok := d[k]; !ok {
 			t.Errorf("alan yok: %s", k)
+		}
+	}
+}
+
+func TestDevicesDeletePurgeFailureKeepsDevice(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	e.dev.auto["AUTO1"] = true
+	e.dev.purgeErr = errors.New("ch kapalı")
+	if w := e.do("DELETE", "/api/devices/AUTO1?purge=1&confirm=AUTO1", "", "", ck); w.Code != 500 {
+		t.Fatalf("purge hatası: %d %s", w.Code, w.Body)
+	}
+	if len(e.dev.delete) != 0 {
+		t.Fatalf("temizlik başarısızken kayıt silinmemeli: %v", e.dev.delete)
+	}
+	if _, ok, _ := e.dev.Get(context.Background(), "AUTO1"); !ok {
+		t.Fatal("cihaz hâlâ listelenmeli")
+	}
+	e.dev.purgeErr = nil
+	if w := e.do("DELETE", "/api/devices/AUTO1?purge=1&confirm=AUTO1", "", "", ck); w.Code != 202 {
+		t.Fatalf("yeniden deneme: %d", w.Code)
+	}
+}
+
+func TestDevicesUnknownMethodNotAllowed(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	for _, m := range []string{"POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+		w := e.do(m, "/api/devices/unknown", jsonCT, `{}`, ck)
+		if w.Code != 405 || w.Header().Get("Allow") != "GET" {
+			t.Errorf("%s: %d Allow=%q", m, w.Code, w.Header().Get("Allow"))
 		}
 	}
 }
