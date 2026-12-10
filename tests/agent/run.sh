@@ -95,7 +95,7 @@ jreq() { req "$1" "{\"job\":\"$2\",\"requested_by\":\"admin\",\"at\":\"2026-12-1
 
 agent() { # agent <mod> [ek ortam atamalari ...]
   local mode=$1; shift
-  env PATH="$T/bin:$PATH" KYR_AGENT_ENV="$T/agent.env" KYR_FAKE_LOG="$CALLS" "$@" bash "$AGENT" "$mode"
+  env PATH="$T/bin:$PATH" KYR_AGENT_ENV="$T/agent.env" KYR_FAKE_LOG="$CALLS" "$@" "$AGENT" "$mode"
 }
 
 # pj <ifade>: status.json'dan python ifadesi (s degiskeni) yazdirir
@@ -287,5 +287,37 @@ check "jobs-pruned-to-20: 20 gunluk" test "$(find "$A/jobs" -name '*.log' | wc -
 check "jobs-pruned-to-20: last_jobs 20" pj_eq 'len(s["last_jobs"])' 20
 check "jobs-pruned-to-20: en yeni basta" pj_eq 's["last_jobs"][0]["id"]' 20261210-140024-abcdef
 check "jobs-pruned-to-20: en eski gunluk silindi" test ! -e "$A/jobs/20261210-140000-abcdef.log"
+
+# --- git-mode-755 (ajan dogrudan calistirilir: agent() artik "$AGENT" ile)
+check "git-mode-755: kyr-agent.sh" test "$(git -C "$ROOT" ls-files -s deploy/host/kyr-agent.sh | cut -d' ' -f1)" = 100755
+
+# --- stale-running-cleared
+setup
+mkdir -p "$A"
+cat > "$A/status.json" <<J
+{"agent_version":1,"agent_heartbeat":null,"current":{"hash":"","date":null,"subject":""},"remote":{"hash":"","date":null,"subject":""},"behind":0,"commits":[],"last_check":{"at":null,"ok":false,"error":""},"running":{"job":"update","id":"$ID1","started":"2026-12-10T14:00:00Z","requested_by":"admin"},"last_jobs":[]}
+J
+agent check-timer >"$T/out" 2>&1
+check "stale-running: running null" pj_eq 's["running"]' None
+check "stale-running: yarida kalan is failed" pj_eq 's["last_jobs"][0]["id"]+":"+str(s["last_jobs"][0]["ok"])+":"+s["last_jobs"][0]["error"]' "$ID1:False:ajan yeniden başlatıldı; iş yarıda kaldı"
+
+# --- non-regular-entries-no-spin
+setup
+mkdir "$A/requests/$ID1.json"
+mkfifo "$A/requests/$ID2.json"
+jreq 20261210-140200-aaaaaa check
+start=$SECONDS
+timeout 20 env PATH="$T/bin:$PATH" KYR_AGENT_ENV="$T/agent.env" KYR_FAKE_LOG="$CALLS" "$AGENT" process >"$T/out" 2>&1; rc=$?
+check "non-regular: bitti (timeout yok)" test "$rc" -eq 0
+check "non-regular: hizli" test $((SECONDS - start)) -lt 10
+check "non-regular: gecerli istek islendi" pj_eq 's["last_jobs"][0]["id"]' 20261210-140200-aaaaaa
+check "non-regular: dizin duruyor" test -d "$A/requests/$ID1.json"
+check "non-regular: uyari bir kez" test "$(grep -c "atlandı: $ID1.json" "$T/out")" -eq 1
+
+# --- requests-created-chown-api-uid
+setup
+rmdir "$A/requests"
+agent check-timer >"$T/out" 2>&1
+check "requests-chown: yalniz requests chown" test "$(cat "$T/chown.log")" = "chown 1000 $A/requests"
 
 exit "$fail"

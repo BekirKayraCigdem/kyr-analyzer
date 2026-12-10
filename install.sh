@@ -506,7 +506,6 @@ install_conntrack_timer() {
     for u in kyr-agent.service kyr-agent.path kyr-agent-check.service kyr-agent-check.timer; do
       sed "s#<KYR_DIR>#$KYR_DIR#g" "$src/$u" > "/etc/systemd/system/$u"
     done
-    chmod +x "$src/kyr-agent.sh"
   fi
   write_agent_env
   run systemctl daemon-reload

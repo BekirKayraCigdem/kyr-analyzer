@@ -26,6 +26,7 @@ load_config() {
   # shellcheck disable=SC1090
   . "$ENV_FILE"
   KYR_BRANCH=${KYR_BRANCH:-main}
+  KYR_API_UID=${KYR_API_UID:-1000}
   KYR_KEEP_JOBS=${KYR_KEEP_JOBS:-20}
   KYR_KEEP_EXPORTS=${KYR_KEEP_EXPORTS:-7}
   [ -n "${KYR_DIR:-}" ] && [ -d "$KYR_DIR" ] || die "KYR_DIR geçersiz: '${KYR_DIR:-}'"
@@ -97,6 +98,14 @@ elif op == "job":
     rec = {"id": jid, "job": job, "ok": ok == "1", "started": started, "finished": finished,
            "requested_by": rb, "prev": prev, "new": new, "error": err}
     s["last_jobs"] = ([rec] + [j for j in s["last_jobs"] if j.get("id") != jid])[:keep]
+elif op == "recover":
+    r = s["running"]
+    if isinstance(r, dict):
+        rec = {"id": r.get("id", ""), "job": r.get("job", ""), "ok": False,
+               "started": r.get("started"), "finished": now,
+               "requested_by": r.get("requested_by", ""), "prev": "", "new": "", "error": args[0]}
+        s["last_jobs"] = ([rec] + [j for j in s["last_jobs"] if j.get("id") != rec["id"]])[:keep]
+    s["running"] = None
 elif op != "heartbeat":
     sys.exit("bilinmeyen işlem: " + op)
 
@@ -233,11 +242,17 @@ run_job() {
   record_job "$id" "$job" "$ok" "$started" "$finished" "$rb"
 }
 
-# parse_request <dosya>: stdout'a iş ve istek sahibini (iki satır) yazar; geçersizse 1.
+# parse_request <dosya>: dosyayı bir kez açar (symlink izlenmez, engellenmez), düzenli dosya değilse
+# veya JSON geçersizse 1 döner; stdout'a "J<iş>" ve "R<istek sahibi>" satırlarını yazar.
 parse_request() {
-  head -c 65536 "$1" | python3 -I -c '
-import json, re, sys
-d = json.load(sys.stdin)
+  python3 -I -c '
+import json, os, re, stat, sys
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+if not stat.S_ISREG(os.fstat(fd).st_mode):
+    sys.exit(1)
+with os.fdopen(fd, "rb") as f:
+    raw = f.read(65536)
+d = json.loads(raw)
 if not isinstance(d, dict):
     sys.exit(1)
 def clean(v, n):
@@ -245,7 +260,7 @@ def clean(v, n):
     return re.sub(r"[\x00-\x1f\x7f]", "", v)[:n]
 print("J" + clean(d.get("job"), 32))
 print("R" + clean(d.get("requested_by"), 64))
-'
+' "$1"
 }
 
 # reject_job <id> <başlama> <sahip> <mesaj>: başarısız iş kaydı (komut çalıştırılmaz).
@@ -255,15 +270,29 @@ reject_job() {
   record_job "$1" unknown 0 "$2" "$(now)" "$3"
 }
 
+# Yalnızca düzenli dosyalar işlenir. Dizin, FIFO vb. bir kez uyarıyla atlanır; yeniden taranmaz.
 process_requests() {
   local f base id parsed job rb t found
+  local -A warned=()
   while :; do
     found=0
     for f in "$AGENT_DIR"/requests/*.json; do
       [ -e "$f" ] || [ -L "$f" ] || continue
-      found=1
       base=${f##*/}; id=${base%.json}
-      if ! [[ "$id" =~ $ID_RE ]] || [ -L "$f" ] || [ ! -f "$f" ]; then
+      if [ -L "$f" ]; then
+        say "symlink istek reddedildi: $base" >&2
+        rm -f -- "${f:?}" && found=1
+        continue
+      fi
+      if [ ! -f "$f" ]; then
+        if [ -z "${warned[$base]:-}" ]; then
+          warned[$base]=1
+          say "düzenli dosya olmayan girdi atlandı: $base" >&2
+        fi
+        continue
+      fi
+      found=1
+      if ! [[ "$id" =~ $ID_RE ]]; then
         say "geçersiz istek reddedildi: $base" >&2
         rm -f -- "${f:?}"
         continue
@@ -292,10 +321,16 @@ main() {
   local mode=${1:-}
   case "$mode" in process|check-timer) ;; *) die "kullanım: kyr-agent.sh <process|check-timer>" ;; esac
   load_config
-  mkdir -p "$AGENT_DIR/requests" "$AGENT_DIR/jobs" "$AGENT_DIR/exports"
+  mkdir -p "$AGENT_DIR/jobs" "$AGENT_DIR/exports"
+  if [ ! -d "$AGENT_DIR/requests" ]; then
+    # requests/ API'nin UID'ine yazılabilir olmalı (yalnızca bu dizin; depo dosyalarına dokunulmaz).
+    mkdir -p "$AGENT_DIR/requests" && chown "$KYR_API_UID" "$AGENT_DIR/requests"
+  fi
   chmod 0755 "$AGENT_DIR/jobs" "$AGENT_DIR/exports"
   exec 9>"$AGENT_DIR/.lock"
   flock -n 9 || { say "başka bir iş çalışıyor; çıkılıyor (path birimi yeniden tetikler)"; exit 0; }
+  # Kilit alındıysa canlı iş yoktur: çökme/yeniden başlatmadan kalan "running" temizlenir.
+  status_set recover "ajan yeniden başlatıldı; iş yarıda kaldı"
   case "$mode" in
     process) process_requests ;;
     check-timer) check_job || say "denetim başarısız: $JOB_ERR" ;;

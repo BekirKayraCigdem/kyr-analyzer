@@ -69,7 +69,8 @@ services:
     environment:
       KYR_AGENT_DIR: /data/agent
     volumes:
-      - ./data/agent:/data/agent
+      - ./data/agent:/data/agent:ro
+      - ./data/agent/requests:/data/agent/requests
     entrypoint: ["/api"]
     expose: ["8080"]
     depends_on:
