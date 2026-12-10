@@ -83,6 +83,23 @@ if [ "${1:-}" = "--inner" ]; then
   check "degisecekse restart listelenir" grep -q "restart docker" <<<"$out"
   check "dry-run daemon.json'a yazmadi" test "$(cat "$dj")" = '{"log-driver":"local"}'
 
+  # mevcut klon sahipligi
+  apt-get install -y -qq git >/dev/null 2>&1
+  cl=$(mktemp -d)/kyr
+  git init -q "$cl" 2>/dev/null
+  git -C "$cl" -c user.email=a@b -c user.name=t commit -q --allow-empty -m x
+  br=$(git -C "$cl" symbolic-ref --short HEAD)
+  git -C "$cl" remote add origin git@github-kyr:o/r.git
+  git -C "$cl" update-ref "refs/remotes/origin/$br" HEAD
+  git -C "$cl" config "branch.$br.remote" origin
+  git -C "$cl" config "branch.$br.merge" "refs/heads/$br"
+  out=$(KYR_DIR=$cl bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1)
+  check "root sahipli klonda chown yok" bash -c '! grep -q "chown -R" <<<"$1"' _ "$out"
+  chown 1234:1234 "$cl"
+  out=$(KYR_DIR=$cl bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1)
+  check "kullanici sahipli klonda .git ve ls-files chown" grep -q "chown -R 1234:1234 .git && git ls-files -z | xargs -0 -r chown -h 1234:1234" <<<"$out"
+  check "data hicbir chown hedefi degil" bash -c '! grep -E "chown.*(data|\.env)" <<<"$1" | grep -v "chown 101:101\|chown 1000:1000" | grep -q .' _ "$out"
+
   exit "$fail"
 fi
 

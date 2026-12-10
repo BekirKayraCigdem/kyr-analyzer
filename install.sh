@@ -311,6 +311,24 @@ setup_repo_access() {
 # git@github.com:o/r.git -> git@github-kyr:o/r.git
 alias_url() { printf '%s' "${REPO_URL/@github.com:/@$SSH_ALIAS:}"; }
 
+# Klonun üst dizini root'a ait değilse (örn. canlı sunucuda kullanıcıya ait), root'un pull'u
+# .git ve izlenen dosyaların sahipliğini bozmasın diye sahibine geri verir. data/ ve .env
+# izlenmez (gitignore) ve hiçbir zaman chown edilmez.
+restore_clone_ownership() {
+  local uid gid
+  uid=$(stat -c %u "$KYR_DIR") gid=$(stat -c %g "$KYR_DIR")
+  [ "$uid" -ne 0 ] || return 0
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '  + (cd %q && chown -R %s:%s .git && git ls-files -z | xargs -0 -r chown -h %s:%s)\n' "$KYR_DIR" "$uid" "$gid" "$uid" "$gid"
+  else
+    (
+      cd "$KYR_DIR"
+      chown -R "$uid:$gid" .git
+      git -c safe.directory="$KYR_DIR" ls-files -z | xargs -0 -r chown -h "$uid:$gid"
+    )
+  fi
+}
+
 kgit() { git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" "$@"; }
 
 # Adım 4: klonla veya güncelle (reset/clean yok)
@@ -334,6 +352,7 @@ clone_repo() {
       run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" remote set-url origin "$url"
     fi
     run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" pull --ff-only
+    restore_clone_ownership
   elif [ -e "$KYR_DIR" ] && [ -n "$(ls -A "$KYR_DIR" 2>/dev/null || true)" ]; then
     die "$KYR_DIR boş değil ve bir git reposu değil; dokunulmadı"
   else
