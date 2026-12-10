@@ -59,6 +59,8 @@ func timeCol(src query.Source) string {
 		return "minute"
 	case query.Hour:
 		return "hour"
+	case query.Day:
+		return "day"
 	}
 	return "ts"
 }
@@ -74,7 +76,12 @@ func buildWhere(f query.Filter, src query.Source, stats bool) (string, []any, er
 	}
 	tc := timeCol(src)
 	// time.Time bind'ı milisaniyeyi kaybeder; unix ms olarak bağlanır.
-	conds := []string{tc + " >= fromUnixTimestamp64Milli(?, 'UTC') AND " + tc + " < fromUnixTimestamp64Milli(?, 'UTC')"}
+	bound := "fromUnixTimestamp64Milli(?, 'UTC')"
+	if src == query.Day {
+		// day bir Date'tir; sınırlar UTC tarihine çevrilir (Snap ile hizalı olmalı).
+		bound = "toDate(" + bound + ")"
+	}
+	conds := []string{tc + " >= " + bound + " AND " + tc + " < " + bound}
 	args := []any{f.From.UnixMilli(), f.To.UnixMilli()}
 	if stats && src == query.Raw {
 		conds = append(conds, "type != 'unparsed'")

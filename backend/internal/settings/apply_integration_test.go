@@ -85,6 +85,17 @@ func TestHooks_RollupTTL(t *testing.T) {
 			t.Fatalf("%s: %s", tb, s)
 		}
 	}
+	// IP özetleri: ips_1h saat, ips_1d gün kolonuyla aynı süreyi alır.
+	if s := showCreate(t, conn, "ips_1h"); !strings.Contains(s, "TTL hour + toIntervalDay(400)") {
+		t.Fatalf("ips_1h: %s", s)
+	}
+	if s := showCreate(t, conn, "ips_1d"); !strings.Contains(s, "TTL day + toIntervalDay(400)") {
+		t.Fatalf("ips_1d: %s", s)
+	}
+	// İdempotent: aynı değer tekrar uygulanabilir.
+	if err := hookByKey(t, hooks, "retention.hour_days").Apply(ctx, int64(400)); err != nil {
+		t.Fatalf("tekrar: %v", err)
+	}
 }
 
 func TestHooks_CompressionLevel(t *testing.T) {

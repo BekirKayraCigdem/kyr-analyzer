@@ -25,7 +25,11 @@ const (
 
 // HourTables retention.hour_days'in uygulandığı saatlik özet tablolarıdır
 // (sabit liste; system.tables'tan okunmaz).
-var HourTables = []string{"events_1h", "talkers_1h", "apps_1h", "countries_1h", "threats_1h"}
+var HourTables = []string{"events_1h", "talkers_1h", "apps_1h", "countries_1h", "threats_1h", "ips_1h"}
+
+// DayTables retention.hour_days'in uygulandığı günlük özet tablolarıdır; zaman
+// kolonu day (Date) olduğundan TTL ifadesi day + INTERVAL N DAY olur.
+var DayTables = []string{"ips_1d"}
 
 // Hook bir ayar anahtarının uygulama kancasıdır. Apply idempotent olmalıdır.
 // Local kancalar süreç içi durumu (ör. pipeline seçenekleri) değiştirir:
@@ -233,6 +237,11 @@ func DDLHooks(conn driver.Conn) []Hook {
 			var errs []error
 			for _, tb := range HourTables {
 				if err := conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s MODIFY TTL hour + INTERVAL %d DAY", tb, n)); err != nil {
+					errs = append(errs, fmt.Errorf("%s: %w", tb, err))
+				}
+			}
+			for _, tb := range DayTables {
+				if err := conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s MODIFY TTL day + INTERVAL %d DAY", tb, n)); err != nil {
 					errs = append(errs, fmt.Errorf("%s: %w", tb, err))
 				}
 			}

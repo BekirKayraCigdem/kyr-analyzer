@@ -8,6 +8,7 @@ const (
 	MinuteSeriesMax = 7 * 24 * time.Hour
 	MinuteRetention = 90 * 24 * time.Hour
 	RawTopMax       = 2 * time.Hour
+	HourTopMax      = 7 * 24 * time.Hour // srcip/dstip: daha uzun aralıklar ips_1d okur
 )
 
 // maxPoints bir seride istenen en fazla nokta sayısıdır.
@@ -20,6 +21,7 @@ const (
 	Raw Source = iota
 	Minute
 	Hour
+	Day
 )
 
 func (s Source) String() string {
@@ -30,6 +32,8 @@ func (s Source) String() string {
 		return "1m"
 	case Hour:
 		return "1h"
+	case Day:
+		return "1d"
 	}
 	return "unknown"
 }
@@ -55,6 +59,19 @@ func ChooseTop(f Filter, now time.Time, hasType bool) Source {
 	return Hour
 }
 
+// ChooseTopIP srcip/dstip top-N için kaynak seçer: <= RawTopMax ham, <= HourTopMax
+// ips_1h (Hour), daha uzunu ips_1d (Day). IP özetlerinde type kolonu yoktur;
+// type filtresi ve ham-only filtreler ham tabloyu zorlar.
+func ChooseTopIP(f Filter, now time.Time) Source {
+	if src := ChooseTop(f, now, false); src == Raw {
+		return Raw
+	}
+	if f.To.Sub(f.From) <= HourTopMax {
+		return Hour
+	}
+	return Day
+}
+
 var stepCandidates = []time.Duration{
 	10 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute,
 	time.Hour, 6 * time.Hour, 24 * time.Hour,
@@ -69,6 +86,8 @@ func Step(f Filter, src Source) time.Duration {
 		floor = time.Minute
 	case Hour:
 		floor = time.Hour
+	case Day:
+		floor = 24 * time.Hour
 	}
 	span := f.To.Sub(f.From)
 	for _, c := range stepCandidates {
@@ -82,7 +101,7 @@ func Step(f Filter, src Source) time.Duration {
 	return stepCandidates[len(stepCandidates)-1]
 }
 
-// Snap aralığı kaynağın ızgarasına hizalar: From aşağı, To yukarı.
+// Snap aralığı kaynağın ızgarasına (Day: UTC gün) hizalar: From aşağı, To yukarı.
 func Snap(f Filter, src Source) Filter {
 	f.From, f.To = f.From.UTC(), f.To.UTC()
 	var unit time.Duration
@@ -91,6 +110,9 @@ func Snap(f Filter, src Source) Filter {
 		unit = time.Minute
 	case Hour:
 		unit = time.Hour
+	case Day:
+		// Truncate sıfır zamana (UTC gece yarısı) göre çalışır: UTC gün sınırı.
+		unit = 24 * time.Hour
 	default:
 		return f
 	}

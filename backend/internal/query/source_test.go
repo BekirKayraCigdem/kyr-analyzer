@@ -8,7 +8,7 @@ import (
 func rng(from, to time.Time) Filter { return Filter{From: from, To: to} }
 
 func TestSourceString(t *testing.T) {
-	if Raw.String() != "raw" || Minute.String() != "1m" || Hour.String() != "1h" {
+	if Raw.String() != "raw" || Minute.String() != "1m" || Hour.String() != "1h" || Day.String() != "1d" {
 		t.Fatal("String")
 	}
 }
@@ -52,6 +52,33 @@ func TestChooseTop(t *testing.T) {
 	}
 }
 
+func TestChooseTopIP(t *testing.T) {
+	typed := rng(now.Add(-3*24*time.Hour), now)
+	typed.Types = []string{"traffic"}
+	q := rng(now.Add(-10*24*time.Hour), now)
+	q.Q = "x"
+	cases := []struct {
+		name string
+		f    Filter
+		want Source
+	}{
+		{"1h", rng(now.Add(-time.Hour), now), Raw},
+		{"2h", rng(now.Add(-2*time.Hour), now), Raw},
+		{"3h", rng(now.Add(-3*time.Hour), now), Hour},
+		{"3d", rng(now.Add(-3*24*time.Hour), now), Hour},
+		{"7d", rng(now.Add(-7*24*time.Hour), now), Hour},
+		{"10d", rng(now.Add(-10*24*time.Hour), now), Day},
+		{"30d", rng(now.Add(-30*24*time.Hour), now), Day},
+		{"3d+type", typed, Raw},
+		{"10d+q", q, Raw},
+	}
+	for _, c := range cases {
+		if got := ChooseTopIP(c.f, now); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestStep(t *testing.T) {
 	cases := []struct {
 		f    Filter
@@ -83,6 +110,13 @@ func TestSnap(t *testing.T) {
 	}
 	if g := Snap(f, Raw); !g.From.Equal(f.From) || !g.To.Equal(f.To) {
 		t.Errorf("raw: %v %v", g.From, g.To)
+	}
+	if g := Snap(f, Day); !g.From.Equal(d(0, 0, 0)) || !g.To.Equal(d(24, 0, 0)) {
+		t.Errorf("day: %v %v", g.From, g.To)
+	}
+	multi := rng(time.Date(2026, 11, 29, 13, 0, 0, 0, time.UTC), d(0, 0, 0))
+	if g := Snap(multi, Day); !g.From.Equal(time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)) || !g.To.Equal(d(0, 0, 0)) {
+		t.Errorf("day multi: %v %v", g.From, g.To)
 	}
 	exact := rng(d(10, 0, 0), d(11, 0, 0))
 	if g := Snap(exact, Hour); !g.From.Equal(exact.From) || !g.To.Equal(exact.To) {

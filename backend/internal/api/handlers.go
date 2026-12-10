@@ -88,6 +88,9 @@ func parseLimit(r *http.Request, def int) (int, error) {
 // hasTypeDims events_1h'e düşen top boyutlarıdır.
 var hasTypeDims = map[string]bool{"action": true, "type": true, "subtype": true, "devid": true, "vd": true}
 
+// ipTopDims IP başına özetlere (ips_1h / uzun aralıkta ips_1d) düşen top boyutlarıdır.
+var ipTopDims = map[string]bool{"srcip": true, "dstip": true}
+
 func analytic(f query.Filter, src query.Source, step time.Duration, data any) envelope {
 	return envelope{Meta: &meta{From: ms(f.From), To: ms(f.To), Source: src.String(), Step: step.Milliseconds()}, Data: data}
 }
@@ -151,6 +154,9 @@ func (s *server) top(w http.ResponseWriter, r *http.Request) {
 		metric = "logs"
 	}
 	src := query.ChooseTop(f, now, hasTypeDims[dim])
+	if ipTopDims[dim] {
+		src = query.ChooseTopIP(f, now)
+	}
 	f = query.Snap(f, src)
 	ctx, cancel := s.ctx(r)
 	defer cancel()

@@ -332,7 +332,7 @@ func TestTimeseries_StepInMeta(t *testing.T) {
 func TestTop_DefaultsAndHasType(t *testing.T) {
 	e := newEnv(t)
 	ck := e.login(t)
-	// 3 saatlik aralık > RawTopMax: srcip -> talkers_1h (Hour).
+	// 3 saatlik aralık > RawTopMax: srcip -> ips_1h (Hour).
 	w := e.do("GET", "/api/stats/top?dim=srcip&"+rangeQ(3*time.Hour), "", "", ck)
 	if w.Code != 200 || e.fs.gotLimit != 10 || e.fs.gotSrc != query.Hour {
 		t.Fatalf("%d limit=%d src=%v %s", w.Code, e.fs.gotLimit, e.fs.gotSrc, w.Body)
@@ -346,6 +346,45 @@ func TestTop_DefaultsAndHasType(t *testing.T) {
 	}
 	if e.do("GET", "/api/stats/top?dim=srcip&limit=abc", "", "", ck).Code != 400 {
 		t.Fatal("limit=abc 400 değil")
+	}
+}
+
+// srcip/dstip: <= 7 gün ips_1h (1h), daha uzunu ips_1d (1d, UTC gün sınırına
+// genişletilir); diğer boyutlar 1h'te kalır.
+func TestTop_IPDayRouting(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	day := 24 * time.Hour
+	cases := []struct {
+		dim  string
+		span time.Duration
+		want query.Source
+	}{
+		{"srcip", 3 * day, query.Hour},
+		{"dstip", 7 * day, query.Hour},
+		{"dstip", 10 * day, query.Day},
+		{"srcip", 30 * day, query.Day},
+		{"app", 30 * day, query.Hour},
+	}
+	for _, c := range cases {
+		w := e.do("GET", "/api/stats/top?dim="+c.dim+"&"+rangeQ(c.span), "", "", ck)
+		if w.Code != 200 || e.fs.gotSrc != c.want {
+			t.Fatalf("%s %v: %d src=%v %s", c.dim, c.span, w.Code, e.fs.gotSrc, w.Body)
+		}
+		m := decode(t, w)["meta"].(map[string]any)
+		if m["source"] != c.want.String() {
+			t.Errorf("%s %v: meta.source = %v", c.dim, c.span, m["source"])
+		}
+		if c.want != query.Day {
+			continue
+		}
+		from := time.UnixMilli(int64(m["from"].(float64))).UTC()
+		to := time.UnixMilli(int64(m["to"].(float64))).UTC()
+		wantFrom := fixedNow.Add(-c.span).Truncate(day)
+		wantTo := fixedNow.Truncate(day).Add(day)
+		if !from.Equal(wantFrom) || !to.Equal(wantTo) || !e.fs.gotF.From.Equal(wantFrom) || !e.fs.gotF.To.Equal(wantTo) {
+			t.Errorf("%s %v: meta %v..%v store %v..%v, beklenen %v..%v", c.dim, c.span, from, to, e.fs.gotF.From, e.fs.gotF.To, wantFrom, wantTo)
+		}
 	}
 }
 

@@ -125,16 +125,18 @@ type TopRow struct {
 	Logs, Sessions, SentBytes, RcvdBytes uint64
 }
 
-// topDims dim → (rollup tablosu, IP mi). Ham kaynakta hepsi logs'tur.
+// topDims dim → (rollup tablosu, IP tarafı, IP mi). Ham kaynakta hepsi logs'tur.
+// side dolu olan boyutlar IP başına özetlerden (ips_1h / ips_1d) okunur;
+// talkers_1h (srcip, dstip çifti) top sorgularında okunmaz.
 var topDims = map[string]struct {
-	table string
-	ip    bool
+	table, side string
+	ip          bool
 }{
-	"srcip": {"talkers_1h", true}, "dstip": {"talkers_1h", true},
-	"app": {"apps_1h", false}, "appcat": {"apps_1h", false},
-	"srccountry": {"countries_1h", false}, "dstcountry": {"countries_1h", false},
-	"action": {"events_1h", false}, "type": {"events_1h", false}, "subtype": {"events_1h", false},
-	"devid": {"events_1h", false}, "vd": {"events_1h", false},
+	"srcip": {"", "src", true}, "dstip": {"", "dst", true},
+	"app": {"apps_1h", "", false}, "appcat": {"apps_1h", "", false},
+	"srccountry": {"countries_1h", "", false}, "dstcountry": {"countries_1h", "", false},
+	"action": {"events_1h", "", false}, "type": {"events_1h", "", false}, "subtype": {"events_1h", "", false},
+	"devid": {"events_1h", "", false}, "vd": {"events_1h", "", false},
 }
 
 // topMetrics metrik → ORDER BY ifadesi (kolon takma adları).
@@ -143,6 +145,8 @@ var topMetrics = map[string]string{"logs": "c_logs", "sessions": "c_sessions", "
 const emptyIP = "toIPv6('::')"
 
 // Top dim'e göre en yüksek N anahtarı döndürür. Minute, Hour gibi işlenir.
+// Day yalnız srcip/dstip için geçerlidir (ips_1d); Filter query.Snap(f, Day)
+// ile UTC gün sınırına hizalanmış olmalıdır.
 func (r *Reader) Top(ctx context.Context, f query.Filter, src query.Source, dim, metric string, limit int) ([]TopRow, error) {
 	d, ok := topDims[dim]
 	if !ok {
@@ -158,22 +162,31 @@ func (r *Reader) Top(ctx context.Context, f query.Filter, src query.Source, dim,
 	if src == query.Minute {
 		src = query.Hour
 	}
-	table := "logs"
-	if src != query.Raw {
+	table, col, side := "logs", dim, ""
+	switch {
+	case src == query.Raw:
+	case d.side != "":
+		table, col, side = "ips_1h", "ip", " AND side = '"+d.side+"'"
+		if src == query.Day {
+			table = "ips_1d"
+		}
+	case src == query.Day:
+		return nil, fmt.Errorf("store: %s kaynağı %s boyutu için yok", src, dim)
+	default:
 		table = d.table
 	}
 	where, args, err := buildWhere(f, src, true)
 	if err != nil {
 		return nil, err
 	}
-	empty := dim + " != ''"
+	empty := col + " != ''"
 	if d.ip {
-		empty = dim + " != " + emptyIP
+		empty = col + " != " + emptyIP
 	}
 	args = append(args, limit)
-	sql := "SELECT toString(" + dim + ") AS k, " + countExprs(src == query.Raw) +
-		" FROM " + table + " WHERE " + where + " AND " + empty +
-		" GROUP BY " + dim + " ORDER BY " + order + " DESC, k ASC LIMIT ?"
+	sql := "SELECT toString(" + col + ") AS k, " + countExprs(src == query.Raw) +
+		" FROM " + table + " WHERE " + where + side + " AND " + empty +
+		" GROUP BY " + col + " ORDER BY " + order + " DESC, k ASC LIMIT ?"
 	return r.topQuery(ctx, sql, args, d.ip, "top sorgusu")
 }
 
