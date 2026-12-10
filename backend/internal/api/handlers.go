@@ -46,7 +46,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "geçersiz istek gövdesi")
 		return
 	}
-	token, err := s.Auth.Login(body.Username, body.Password, auth.ClientIP(r))
+	token, err := s.Auth.Login(r.Context(), body.Username, body.Password, auth.ClientIP(r))
 	switch {
 	case errors.Is(err, auth.ErrInvalid):
 		writeError(w, http.StatusUnauthorized, auth.ErrInvalid.Error())
@@ -69,7 +69,8 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, envelope{Data: map[string]string{"username": s.Auth.User()}})
+	u, _ := auth.FromContext(r.Context())
+	writeJSON(w, http.StatusOK, envelope{Data: map[string]string{"username": u.Username, "role": string(u.Role)}})
 }
 
 // parseLimit boş değer için def, geçersiz için *query.Error döndürür.

@@ -97,6 +97,8 @@ type env struct {
 	h     http.Handler
 	fs    *fakeStore
 	set   *fakeSettings
+	users *fakeUsers
+	auth  *auth.Auth
 	ready bool
 }
 
@@ -108,12 +110,24 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true}
+	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers()}
 	now := func() time.Time { return fixedNow }
+	for _, u := range []auth.User{
+		{Username: "admin", Role: auth.RoleAdmin},
+		{Username: "izle", Role: auth.RoleViewer},
+	} {
+		u.PasswordHash, u.CreatedAt, u.PasswordChangedAt = string(hash), fixedNow.Add(-time.Hour), fixedNow.Add(-time.Hour)
+		e.users.m[u.Username] = u
+	}
+	e.auth = auth.New(auth.Config{SessionTTL: time.Hour, BcryptCost: bcrypt.MinCost}, e.users, now)
+	if err := e.auth.RefreshUsers(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	e.h = NewRouter(Options{
 		Store:        e.fs,
 		Settings:     e.set,
-		Auth:         auth.New(auth.Config{User: "admin", PasswordHash: string(hash), SessionTTL: time.Hour}, now),
+		Auth:         e.auth,
+		Users:        e.users,
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },
@@ -134,9 +148,11 @@ func (e *env) do(method, path, ctype, body string, cookie *http.Cookie) *httptes
 	return w
 }
 
-func (e *env) login(t *testing.T) *http.Cookie {
+func (e *env) login(t *testing.T) *http.Cookie { return e.loginAs(t, "admin", "dogru") }
+
+func (e *env) loginAs(t *testing.T, user, pass string) *http.Cookie {
 	t.Helper()
-	w := e.do("POST", "/api/auth/login", "application/json", `{"username":"admin","password":"dogru"}`, nil)
+	w := e.do("POST", "/api/auth/login", "application/json", `{"username":"`+user+`","password":"`+pass+`"}`, nil)
 	if w.Code != 204 {
 		t.Fatalf("login = %d %s", w.Code, w.Body)
 	}
@@ -198,7 +214,7 @@ func TestAuthFlow(t *testing.T) {
 	}
 	ck := w.Result().Cookies()[0]
 	w = e.do("GET", "/api/auth/me", "", "", ck)
-	if w.Code != 200 || w.Body.String() != `{"data":{"username":"admin"}}` {
+	if w.Code != 200 || w.Body.String() != `{"data":{"role":"yonetici","username":"admin"}}` {
 		t.Fatalf("me: %d %s", w.Code, w.Body)
 	}
 	if w = e.do("POST", "/api/auth/logout", "", "", ck); w.Code != 204 {

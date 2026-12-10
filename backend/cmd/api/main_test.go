@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"kyr-analyzer/backend/internal/auth"
 )
 
 func TestHashPasswordCmd(t *testing.T) {
@@ -42,5 +46,43 @@ func TestHealthcheckCmd(t *testing.T) {
 	}
 	if got := healthcheck("http://127.0.0.1:1"); got != 1 {
 		t.Errorf("bağlantı hatası: çıkış %d, beklenen 1", got)
+	}
+}
+
+type memUsers struct{ m map[string]auth.User }
+
+func (f *memUsers) ListUsers(ctx context.Context) ([]auth.User, error) {
+	var out []auth.User
+	for _, u := range f.m {
+		out = append(out, u)
+	}
+	return out, nil
+}
+func (f *memUsers) PutUser(ctx context.Context, u auth.User) error { f.m[u.Username] = u; return nil }
+func (f *memUsers) DeleteUser(ctx context.Context, n string) error { delete(f.m, n); return nil }
+func (f *memUsers) TouchLogin(ctx context.Context, n string, at time.Time) error {
+	return nil
+}
+
+func TestResetPassword(t *testing.T) {
+	old, _ := auth.HashPassword("eski")
+	st := &memUsers{m: map[string]auth.User{"ali": {Username: "ali", PasswordHash: old, Role: auth.RoleViewer}}}
+	at := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	var out bytes.Buffer
+	if err := resetPassword(context.Background(), st, " Ali", func() time.Time { return at }, &out); err != nil {
+		t.Fatal(err)
+	}
+	pw := strings.TrimPrefix(strings.TrimSpace(out.String()), "yeni parola: ")
+	if len(pw) != 16 {
+		t.Fatalf("çıktı: %q", out.String())
+	}
+	u := st.m["ali"]
+	if !auth.CheckPassword(u.PasswordHash, pw) || u.Role != auth.RoleViewer || !u.PasswordChangedAt.Equal(at) {
+		t.Fatalf("kullanıcı: %+v", u)
+	}
+	out.Reset()
+	err := resetPassword(context.Background(), st, "yok", time.Now, &out)
+	if err == nil || !strings.Contains(err.Error(), "kullanıcı bulunamadı") {
+		t.Fatalf("eksik kullanıcı: %v", err)
 	}
 }

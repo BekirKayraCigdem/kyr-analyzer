@@ -1,4 +1,4 @@
-// Komut api, kyr-analyzer REST API sunucusudur (alt komutlar: healthcheck, hash-password).
+// Komut api, kyr-analyzer REST API sunucusudur (alt komutlar: healthcheck, hash-password, reset-password).
 package main
 
 import (
@@ -47,6 +47,16 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "reset-password":
+			if len(os.Args) != 3 {
+				fmt.Fprintln(os.Stderr, "kullanım: api reset-password <kullanıcı>")
+				os.Exit(1)
+			}
+			if err := resetPasswordCLI(os.Args[2], os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, "reset-password:", err)
+				os.Exit(1)
+			}
+			return
 		}
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -84,16 +94,19 @@ func run(log *slog.Logger) error {
 	}
 	defer wconn.Close()
 
-	// Migration'ları collector uygular; API bitene dek hazır sayılmaz.
-	var ready atomic.Bool
-	go waitMigrations(sigCtx, log, conn, &ready)
+	users := store.NewUserStore(wconn)
+	a := auth.New(auth.Config{SessionTTL: cfg.SessionTTL, Secure: cfg.CookieSecure}, users, time.Now)
 
-	a := auth.New(auth.Config{
-		User: cfg.AdminUser, PasswordHash: cfg.AdminPasswordHash,
-		SessionTTL: cfg.SessionTTL, Secure: cfg.CookieSecure,
-	}, time.Now)
+	// Migration'ları collector uygular; API, şema + ilk yönetici + kullanıcı önbelleği
+	// hazır olana dek hazır sayılmaz.
+	var ready atomic.Bool
+	go waitMigrations(sigCtx, log, conn, func(ctx context.Context) error {
+		return bootstrapUsers(ctx, log, a, cfg.AdminUser, cfg.AdminPasswordHash)
+	}, &ready)
+	go a.Run(sigCtx)
+
 	handler := api.NewRouter(api.Options{
-		Store: store.NewReader(conn), Settings: settings.NewStore(wconn), Auth: a, Now: time.Now, Log: log,
+		Store: store.NewReader(conn), Settings: settings.NewStore(wconn), Auth: a, Users: users, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})
 	srv := &http.Server{
@@ -162,12 +175,31 @@ func connect(ctx context.Context, log *slog.Logger, o store.Options) (driver.Con
 	}
 }
 
-// waitMigrations bekleyen migration kalmayana dek 2 sn aralıkla kontrol eder
-// ve bitince ready'yi açar; beklerken en fazla 30 sn'de bir loglar.
-func waitMigrations(ctx context.Context, log *slog.Logger, conn driver.Conn, ready *atomic.Bool) {
+// bootstrapUsers kullanıcı tablosu boşsa .env'deki yöneticiyi oluşturur ve kullanıcı önbelleğini doldurur.
+func bootstrapUsers(ctx context.Context, log *slog.Logger, a *auth.Auth, user, hash string) error {
+	created, err := a.EnsureBootstrap(ctx, user, hash)
+	if err != nil {
+		return fmt.Errorf("ilk yönetici: %w", err)
+	}
+	if created {
+		log.Info("ilk yönetici oluşturuldu", "user", auth.NormalizeName(user))
+	}
+	if err := a.RefreshUsers(ctx); err != nil {
+		return fmt.Errorf("kullanıcılar yüklenemedi: %w", err)
+	}
+	return nil
+}
+
+// waitMigrations bekleyen migration kalmayana dek 2 sn aralıkla kontrol eder,
+// ardından onReady'yi (ilk yönetici + kullanıcı önbelleği) çalıştırır ve başarılıysa
+// ready'yi açar; beklerken en fazla 30 sn'de bir loglar.
+func waitMigrations(ctx context.Context, log *slog.Logger, conn driver.Conn, onReady func(context.Context) error, ready *atomic.Bool) {
 	var lastLog time.Time
 	for {
 		pending, err := store.PendingMigrations(ctx, conn, migrations.FS)
+		if err == nil && len(pending) == 0 {
+			err = onReady(ctx)
+		}
 		if err == nil && len(pending) == 0 {
 			ready.Store(true)
 			log.Info("şema hazır, api hizmete açıldı")
@@ -175,7 +207,7 @@ func waitMigrations(ctx context.Context, log *slog.Logger, conn driver.Conn, rea
 		}
 		if time.Since(lastLog) >= retryLogEvery {
 			if err != nil {
-				log.Warn("migration durumu okunamadı", "err", err)
+				log.Warn("hazırlık tamamlanamadı (migration durumu veya kullanıcılar)", "err", err)
 			} else {
 				log.Info("collector'ın migration'ları uygulaması bekleniyor", "pending", len(pending))
 			}
@@ -187,6 +219,50 @@ func waitMigrations(ctx context.Context, log *slog.Logger, conn driver.Conn, rea
 		case <-time.After(connectInterval):
 		}
 	}
+}
+
+// resetPasswordCLI kullanıcının parolasını sıfırlar ve yeni parolayı yazar.
+func resetPasswordCLI(username string, out io.Writer) error {
+	cfg, err := config.LoadAPI()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	defer cancel()
+	conn, err := connect(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), store.Options{
+		Addr: cfg.ClickHouseAddr, Database: cfg.ClickHouseDB, User: cfg.ClickHouseUser, Password: cfg.ClickHousePassword,
+		Settings: writerSettings(),
+	})
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return resetPassword(ctx, store.NewUserStore(conn), username, time.Now, out)
+}
+
+// resetPassword yeni parola üretir, password_changed_at'i şimdiye alır (açık oturumlar düşer).
+func resetPassword(ctx context.Context, us auth.UserStore, username string, now func() time.Time, out io.Writer) error {
+	name := auth.NormalizeName(username)
+	list, err := us.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range list {
+		if u.Username != name {
+			continue
+		}
+		pw := auth.GeneratePassword()
+		if u.PasswordHash, err = auth.HashPassword(pw); err != nil {
+			return err
+		}
+		u.PasswordChangedAt = now()
+		if err := us.PutUser(ctx, u); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(out, "yeni parola: %s\n", pw)
+		return err
+	}
+	return fmt.Errorf("kullanıcı bulunamadı: %s", name)
 }
 
 // hashPassword stdin'den bir satır parola okur, bcrypt hash'ini yazar.

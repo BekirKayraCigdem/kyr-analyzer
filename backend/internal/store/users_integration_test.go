@@ -1,0 +1,84 @@
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/migrations"
+)
+
+func TestUserStore_RoundTrip(t *testing.T) {
+	conn := newTestDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if _, err := Migrate(ctx, conn, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	s := NewUserStore(conn)
+
+	if l, err := s.ListUsers(ctx); err != nil || len(l) != 0 {
+		t.Fatalf("boş liste: %v %v", l, err)
+	}
+	created := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	u := auth.User{Username: "ali", PasswordHash: "$2a$h1", Role: auth.RoleViewer, CreatedAt: created}
+	if err := s.PutUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutUser(ctx, auth.User{Username: "zeynep", PasswordHash: "$2a$h2", Role: auth.RoleAdmin, CreatedAt: created,
+		PasswordChangedAt: created}); err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.ListUsers(ctx)
+	if err != nil || len(l) != 2 {
+		t.Fatalf("liste: %v %v", l, err)
+	}
+	if l[0].Username != "ali" || l[0].Role != auth.RoleViewer || l[0].Disabled || !l[0].CreatedAt.Equal(created) ||
+		!l[0].PasswordChangedAt.IsZero() || !l[0].LastLogin.IsZero() {
+		t.Fatalf("ali: %+v", l[0])
+	}
+	if l[1].Role != auth.RoleAdmin || !l[1].PasswordChangedAt.Equal(created) {
+		t.Fatalf("zeynep: %+v", l[1])
+	}
+
+	// Güncelleme: yeni sürüm eskisini geçer.
+	u.Role, u.Disabled = auth.RoleAdmin, true
+	if err := s.PutUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = s.ListUsers(ctx); l[0].Role != auth.RoleAdmin || !l[0].Disabled {
+		t.Fatalf("güncelleme: %+v", l[0])
+	}
+
+	// TouchLogin diğer alanları korur.
+	at := time.Date(2026, 4, 2, 8, 30, 15, 0, time.UTC)
+	if err := s.TouchLogin(ctx, "ali", at); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = s.ListUsers(ctx); !l[0].LastLogin.Equal(at) || l[0].Role != auth.RoleAdmin || !l[0].Disabled ||
+		l[0].PasswordHash != "$2a$h1" || !l[0].CreatedAt.Equal(created) {
+		t.Fatalf("touch: %+v", l[0])
+	}
+
+	// Silinen kullanıcı listeden düşer; TouchLogin onu geri getirmez.
+	if err := s.DeleteUser(ctx, "ali"); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = s.ListUsers(ctx); len(l) != 1 || l[0].Username != "zeynep" {
+		t.Fatalf("silme sonrası: %+v", l)
+	}
+	if err := s.TouchLogin(ctx, "ali", at); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = s.ListUsers(ctx); len(l) != 1 {
+		t.Fatalf("touch silineni geri getirdi: %+v", l)
+	}
+	// Silinmiş adla yeniden oluşturma çalışır.
+	if err := s.PutUser(ctx, auth.User{Username: "ali", PasswordHash: "$2a$h3", Role: auth.RoleViewer}); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = s.ListUsers(ctx); len(l) != 2 || l[0].PasswordHash != "$2a$h3" {
+		t.Fatalf("yeniden oluşturma: %+v", l)
+	}
+}

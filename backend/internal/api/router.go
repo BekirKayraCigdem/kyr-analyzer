@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -39,6 +40,7 @@ type Options struct {
 	Store        Store
 	Settings     SettingsStore
 	Auth         *auth.Auth
+	Users        auth.UserStore
 	Now          func() time.Time
 	Log          *slog.Logger
 	QueryTimeout time.Duration
@@ -47,9 +49,19 @@ type Options struct {
 
 type server struct {
 	Options
+	usersMu sync.Mutex // kullanıcı oku-değiştir-yaz işlemlerini sıralar
 }
 
 const maxBody = 4 << 10
+
+// access bir rotanın gerektirdiği yetki düzeyidir.
+type access int
+
+const (
+	public    access = iota // oturum gerekmez
+	authed                  // geçerli oturum
+	adminOnly               // geçerli oturum + yonetici rolü
+)
 
 // NewRouter tüm /api rotalarını kurar.
 func NewRouter(o Options) http.Handler {
@@ -65,16 +77,19 @@ func NewRouter(o Options) http.Handler {
 	if o.QueryTimeout <= 0 {
 		o.QueryTimeout = 30 * time.Second
 	}
-	s := &server{o}
+	s := &server{Options: o}
 	mux := http.NewServeMux()
 
 	// route yöntemli rotayı ve aynı yol için yanlış yöntemi 405 JSON yapan kaydı ekler.
 	// Aynı yola birden çok yöntem kaydedilirse Allow hepsini listeler.
 	allowed := map[string][]string{}
 	var order []string
-	route := func(method, path string, h http.Handler, protected bool) {
-		if protected {
+	route := func(method, path string, h http.Handler, lvl access) {
+		switch lvl {
+		case authed:
 			h = o.Auth.Middleware(h)
+		case adminOnly:
+			h = o.Auth.RequireAdmin(h)
 		}
 		mux.Handle(method+" "+path, h)
 		if _, ok := allowed[path]; !ok {
@@ -84,21 +99,27 @@ func NewRouter(o Options) http.Handler {
 	}
 	hf := func(f http.HandlerFunc) http.Handler { return f }
 
-	route("GET", "/api/health", hf(s.health), false)
-	route("POST", "/api/auth/login", hf(s.login), false)
-	route("POST", "/api/auth/logout", hf(s.logout), false) // oturumsuz da 204 + çerez temizliği
-	route("GET", "/api/auth/me", hf(s.me), true)
-	route("GET", "/api/stats/summary", hf(s.summary), true)
-	route("GET", "/api/stats/timeseries", hf(s.timeseries), true)
-	route("GET", "/api/stats/top", hf(s.top), true)
-	route("GET", "/api/threats/top", hf(s.threatsTop), true)
-	route("GET", "/api/logs", hf(s.logs), true)
-	route("GET", "/api/logs/{id}", hf(s.logByID), true)
-	route("GET", "/api/devices", hf(s.devices), true)
-	route("GET", "/api/system", hf(s.system), true)
-	route("GET", "/api/settings/schema", hf(s.settingsSchema), true)
-	route("GET", "/api/settings", hf(s.settingsGet), true)
-	route("PUT", "/api/settings", hf(s.settingsPut), true)
+	route("GET", "/api/health", hf(s.health), public)
+	route("POST", "/api/auth/login", hf(s.login), public)
+	route("POST", "/api/auth/logout", hf(s.logout), public) // oturumsuz da 204 + çerez temizliği
+	route("GET", "/api/auth/me", hf(s.me), authed)
+	route("GET", "/api/stats/summary", hf(s.summary), authed)
+	route("GET", "/api/stats/timeseries", hf(s.timeseries), authed)
+	route("GET", "/api/stats/top", hf(s.top), authed)
+	route("GET", "/api/threats/top", hf(s.threatsTop), authed)
+	route("GET", "/api/logs", hf(s.logs), authed)
+	route("GET", "/api/logs/{id}", hf(s.logByID), authed)
+	route("GET", "/api/devices", hf(s.devices), authed)
+	route("GET", "/api/system", hf(s.system), authed)
+	route("GET", "/api/settings/schema", hf(s.settingsSchema), authed)
+	route("GET", "/api/settings", hf(s.settingsGet), authed)
+	route("PUT", "/api/settings", hf(s.settingsPut), adminOnly)
+	route("POST", "/api/auth/password", hf(s.changePassword), authed)
+	route("GET", "/api/users", hf(s.usersList), adminOnly)
+	route("POST", "/api/users", hf(s.usersCreate), adminOnly)
+	route("PATCH", "/api/users/{name}", hf(s.usersPatch), adminOnly)
+	route("DELETE", "/api/users/{name}", hf(s.usersDelete), adminOnly)
+	route("POST", "/api/users/{name}/reset-password", hf(s.usersResetPassword), adminOnly)
 	for _, path := range order {
 		allow := strings.Join(allowed[path], ", ")
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {

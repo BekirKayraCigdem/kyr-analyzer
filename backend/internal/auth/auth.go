@@ -1,11 +1,12 @@
-// Package auth tek yönetici kullanıcılı oturum doğrulamasını ve giriş sınırlayıcısını sağlar.
+// Package auth çok kullanıcılı (yonetici/izleyici) oturum doğrulamasını ve giriş sınırlayıcısını sağlar.
 package auth
 
 import (
+	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -33,38 +34,139 @@ var (
 
 // Config kimlik doğrulama ayarlarıdır.
 type Config struct {
-	User         string
-	PasswordHash string
-	SessionTTL   time.Duration
-	Secure       bool
+	SessionTTL time.Duration
+	Secure     bool
+	// BcryptCost yeni parola özetlerinin maliyetidir; 0 ise 12 (testler düşürür).
+	BcryptCost int
+}
+
+type session struct {
+	username string
+	issued   time.Time
+	exp      time.Time
 }
 
 // Auth eşzamanlı kullanım için güvenlidir.
 type Auth struct {
-	cfg       Config
-	now       func() time.Time
-	dummyHash []byte
+	cfg   Config
+	now   func() time.Time
+	store UserStore
 
 	mu       sync.Mutex
-	sessions map[string]time.Time   // token -> bitiş
+	users    map[string]User
+	dummy    map[int][]byte         // bcrypt maliyeti -> sahte hash
+	sessions map[string]session     // token -> oturum
 	fails    map[string][]time.Time // IP -> pencere içindeki başarısız deneme zamanları
 }
 
+type ctxKey struct{}
+
+// FromContext Middleware'in bağlama koyduğu kullanıcıyı döndürür.
+func FromContext(ctx context.Context) (User, bool) {
+	u, ok := ctx.Value(ctxKey{}).(User)
+	return u, ok
+}
+
 // New Auth üretir; now test için saat enjeksiyonudur.
-func New(cfg Config, now func() time.Time) *Auth {
-	// Bilinmeyen kullanıcıda da bcrypt maliyetini ödemek için sahte hash.
-	cost := bcryptCost
-	if c, err := bcrypt.Cost([]byte(cfg.PasswordHash)); err == nil {
-		cost = c
+func New(cfg Config, users UserStore, now func() time.Time) *Auth {
+	if cfg.BcryptCost == 0 {
+		cfg.BcryptCost = bcryptCost
 	}
-	dummy, _ := bcrypt.GenerateFromPassword([]byte("kyr-dummy"), cost)
 	return &Auth{
-		cfg:       cfg,
-		now:       now,
-		dummyHash: dummy,
-		sessions:  map[string]time.Time{},
-		fails:     map[string][]time.Time{},
+		cfg:      cfg,
+		now:      now,
+		store:    users,
+		users:    map[string]User{},
+		dummy:    map[int][]byte{},
+		sessions: map[string]session{},
+		fails:    map[string][]time.Time{},
 	}
+}
+
+// NormalizeName kullanıcı adını küçük harfe çevirir ve kırpar.
+func NormalizeName(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+// Hash parolayı yapılandırılmış maliyetle özetler.
+func (a *Auth) Hash(pw string) (string, error) {
+	h, err := bcrypt.GenerateFromPassword([]byte(pw), a.cfg.BcryptCost)
+	return string(h), err
+}
+
+// RefreshUsers kullanıcı önbelleğini depodan yeniler.
+func (a *Auth) RefreshUsers(ctx context.Context) error {
+	list, err := a.store.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	m := make(map[string]User, len(list))
+	for _, u := range list {
+		m[u.Username] = u
+	}
+	a.mu.Lock()
+	a.users = m
+	a.mu.Unlock()
+	return nil
+}
+
+// Run önbelleği 30 sn'de bir yeniler; ctx bitince döner.
+func (a *Auth) Run(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := a.RefreshUsers(ctx); err != nil {
+				slog.Warn("kullanıcı önbelleği yenilenemedi", "err", err)
+			}
+		}
+	}
+}
+
+// EnsureBootstrap kullanıcı yoksa verilen bilgilerle bir yönetici oluşturur.
+func (a *Auth) EnsureBootstrap(ctx context.Context, username, passwordHash string) (bool, error) {
+	list, err := a.store.ListUsers(ctx)
+	if err != nil {
+		return false, err
+	}
+	if len(list) > 0 {
+		return false, nil
+	}
+	now := a.now()
+	err = a.store.PutUser(ctx, User{
+		Username: NormalizeName(username), PasswordHash: passwordHash, Role: RoleAdmin,
+		CreatedAt: now, PasswordChangedAt: now,
+	})
+	return err == nil, err
+}
+
+// Users önbellekteki kullanıcıların kopyasını döndürür.
+func (a *Auth) Users() []User {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]User, 0, len(a.users))
+	for _, u := range a.users {
+		out = append(out, u)
+	}
+	return out
+}
+
+// dummyHash bilinmeyen kullanıcıda da bcrypt maliyetini ödemek için sahte hash verir. mu tutulmalı.
+func (a *Auth) dummyHash() []byte {
+	cost := a.cfg.BcryptCost
+	for _, u := range a.users {
+		if c, err := bcrypt.Cost([]byte(u.PasswordHash)); err == nil {
+			cost = c
+			break
+		}
+	}
+	h, ok := a.dummy[cost]
+	if !ok {
+		h, _ = bcrypt.GenerateFromPassword([]byte("kyr-dummy"), cost)
+		a.dummy[cost] = h
+	}
+	return h
 }
 
 // HashPassword parolayı bcrypt (cost 12) ile özetler.
@@ -89,8 +191,10 @@ func (a *Auth) prune(now time.Time) {
 	}
 }
 
-// Login bilgileri doğrular ve yeni oturum tokenı döndürür.
-func (a *Auth) Login(user, pass, clientIP string) (string, error) {
+// Login bilgileri doğrular ve yeni oturum tokenı döndürür. Kullanıcı adı küçük harfe
+// çevrilir ve kırpılır; devre dışı kullanıcı ErrInvalid alır.
+func (a *Auth) Login(ctx context.Context, user, pass, clientIP string) (string, error) {
+	user = NormalizeName(user)
 	a.mu.Lock()
 	a.prune(a.now())
 	if len(a.fails[clientIP]) >= maxFails {
@@ -99,28 +203,64 @@ func (a *Auth) Login(user, pass, clientIP string) (string, error) {
 	}
 	// Denemeyi bcrypt'ten önce kilit altında rezerve et; paralel istekler sınırı aşamasın.
 	a.fails[clientIP] = append(a.fails[clientIP], a.now())
+	u, found := a.users[user]
+	userOK := found && !u.Disabled
+	hash := []byte(u.PasswordHash)
+	if !userOK {
+		hash = a.dummyHash()
+	}
 	a.mu.Unlock()
 
-	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(a.cfg.User)) == 1
-	hash := []byte(a.cfg.PasswordHash)
-	if !userOK {
-		hash = a.dummyHash
-	}
 	passOK := bcrypt.CompareHashAndPassword(hash, []byte(pass)) == nil
-
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	if !userOK || !passOK {
 		return "", ErrInvalid
 	}
+	token, err := a.newSession(user)
+	if err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	delete(a.fails, clientIP)
+	a.mu.Unlock()
+	at := a.now()
+	if err := a.store.TouchLogin(ctx, user, at); err != nil {
+		slog.Warn("son giriş zamanı yazılamadı", "user", user, "err", err)
+	} else {
+		a.mu.Lock()
+		if cu, ok := a.users[user]; ok {
+			cu.LastLogin = at
+			a.users[user] = cu
+		}
+		a.mu.Unlock()
+	}
+	return token, nil
+}
+
+// NewSession kullanıcı için parolasız yeni oturum açar (parola değişiminden sonra çerez yenilemek için).
+func (a *Auth) NewSession(username string) (string, error) { return a.newSession(username) }
+
+func (a *Auth) newSession(username string) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	delete(a.fails, clientIP)
 	token := hex.EncodeToString(b)
-	a.sessions[token] = a.now().Add(a.cfg.SessionTTL)
+	now := a.now()
+	a.mu.Lock()
+	a.sessions[token] = session{username: username, issued: now, exp: now.Add(a.cfg.SessionTTL)}
+	a.mu.Unlock()
 	return token, nil
+}
+
+// DropSessions kullanıcının tüm oturumlarını siler.
+func (a *Auth) DropSessions(username string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for t, s := range a.sessions {
+		if s.username == username {
+			delete(a.sessions, t)
+		}
+	}
 }
 
 // Logout oturumu siler.
@@ -130,19 +270,27 @@ func (a *Auth) Logout(token string) {
 	delete(a.sessions, token)
 }
 
-// Valid token geçerli ve süresi dolmamışsa true döner; süresi dolanı siler.
-func (a *Auth) Valid(token string) bool {
+// lookup token'ı doğrular: oturum var ve süresi dolmamış, kullanıcı önbellekte ve
+// etkin, oturum parola değişiminden sonra açılmış. Geçersiz oturumu siler.
+func (a *Auth) lookup(token string) (User, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	exp, ok := a.sessions[token]
+	s, ok := a.sessions[token]
 	if !ok {
-		return false
+		return User{}, false
 	}
-	if !a.now().Before(exp) {
+	u, found := a.users[s.username]
+	if !a.now().Before(s.exp) || !found || u.Disabled || s.issued.Before(u.PasswordChangedAt) {
 		delete(a.sessions, token)
-		return false
+		return User{}, false
 	}
-	return true
+	return u, true
+}
+
+// Valid token geçerliyse true döner.
+func (a *Auth) Valid(token string) bool {
+	_, ok := a.lookup(token)
+	return ok
 }
 
 func (a *Auth) cookie(value string, maxAge int) *http.Cookie {
@@ -167,17 +315,32 @@ func (a *Auth) ClearCookie(w http.ResponseWriter) {
 	http.SetCookie(w, a.cookie("", -1))
 }
 
-// Middleware geçerli oturum yoksa 401 JSON döndürür.
+// Middleware geçerli oturum yoksa 401 JSON döndürür; varsa kullanıcıyı bağlama koyar.
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if c, err := r.Cookie(CookieName); err == nil && a.Valid(c.Value) {
-			next.ServeHTTP(w, r)
-			return
+		if c, err := r.Cookie(CookieName); err == nil {
+			if u, ok := a.lookup(c.Value); ok {
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
+				return
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":"oturum gerekli"}`))
 	})
+}
+
+// RequireAdmin Middleware'e ek olarak yönetici rolü ister; aksi halde 403 döndürür.
+func (a *Auth) RequireAdmin(next http.Handler) http.Handler {
+	return a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, _ := FromContext(r.Context()); u.Role != RoleAdmin {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"bu işlem için yönetici yetkisi gerekir"}`))
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
 }
 
 // ClientIP X-Forwarded-For'un en sağdaki değerini (ters vekilin eklediği), yoksa RemoteAddr host kısmını döndürür.
@@ -195,5 +358,7 @@ func ClientIP(r *http.Request) string {
 	return host
 }
 
-// User tek yönetici kullanıcının adını döndürür.
-func (a *Auth) User() string { return a.cfg.User }
+// CheckPassword parolanın bcrypt özetiyle eşleşip eşleşmediğini söyler.
+func CheckPassword(hash, pw string) bool {
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil
+}
