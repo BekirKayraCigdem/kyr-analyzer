@@ -215,7 +215,7 @@ func TestUsers_LastAdmin409(t *testing.T) {
 	}
 }
 
-// writeRoutes yönetici gerektiren her yazma ucudur; yeni uçlar buraya eklenir.
+// writeRoutes yönetici gerektiren her yazma ucudur (ve yalnız yöneticiye açık GET uçları); yeni uçlar buraya eklenir.
 var writeRoutes = []struct{ Method, Path string }{
 	{"PUT", "/api/settings"},
 	{"POST", "/api/users"},
@@ -225,6 +225,11 @@ var writeRoutes = []struct{ Method, Path string }{
 	{"POST", "/api/devices"},
 	{"PATCH", "/api/devices/x"},
 	{"DELETE", "/api/devices/x"},
+	{"POST", "/api/update/check"},
+	{"POST", "/api/update/apply"},
+	{"POST", "/api/backups"},
+	{"GET", "/api/backups"},
+	{"GET", "/api/backups/kyr-20261210-120000.zip"},
 }
 
 func TestViewerGets403OnEveryWrite(t *testing.T) {

@@ -126,6 +126,7 @@ type APIConfig struct {
 	SessionTTL        time.Duration
 	CookieSecure      bool
 	QueryTimeout      time.Duration
+	AgentDir          string // host ajanı dizini (status.json, requests/, jobs/, exports/)
 }
 
 // LoadAPI ortam değişkenlerinden APIConfig üretir; geçersiz değer, eksik
@@ -143,6 +144,7 @@ func LoadAPI() (APIConfig, error) {
 		SessionTTL:         env.dur("KYR_SESSION_TTL", 168*time.Hour),
 		CookieSecure:       env.boolean("KYR_COOKIE_SECURE", false),
 		QueryTimeout:       env.dur("KYR_QUERY_TIMEOUT", 15*time.Second),
+		AgentDir:           str("KYR_AGENT_DIR", "/data/agent"),
 	}
 	if c.ClickHousePassword == "" {
 		env.errs = append(env.errs, errors.New("CLICKHOUSE_PASSWORD zorunlu"))

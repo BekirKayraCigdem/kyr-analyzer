@@ -56,6 +56,7 @@ type Options struct {
 	Auth         *auth.Auth
 	Users        auth.UserStore
 	Devices      DeviceAdmin
+	Agent        AgentClient
 	Now          func() time.Time
 	Log          *slog.Logger
 	QueryTimeout time.Duration
@@ -140,6 +141,13 @@ func NewRouter(o Options) http.Handler {
 	route("PATCH", "/api/users/{name}", hf(s.usersPatch), adminOnly)
 	route("DELETE", "/api/users/{name}", hf(s.usersDelete), adminOnly)
 	route("POST", "/api/users/{name}/reset-password", hf(s.usersResetPassword), adminOnly)
+	route("GET", "/api/update/status", hf(s.updateStatus), authed)
+	route("POST", "/api/update/check", s.requestJob("check"), adminOnly)
+	route("POST", "/api/update/apply", s.requestJob("update"), adminOnly)
+	route("GET", "/api/update/jobs/{id}/log", hf(s.updateJobLog), authed)
+	route("GET", "/api/backups", hf(s.backupsList), adminOnly)
+	route("POST", "/api/backups", s.requestJob("backup"), adminOnly)
+	route("GET", "/api/backups/{name}", hf(s.backupDownload), adminOnly)
 	for _, path := range order {
 		allow := strings.Join(allowed[path], ", ")
 		notAllowed := func(w http.ResponseWriter, r *http.Request) {

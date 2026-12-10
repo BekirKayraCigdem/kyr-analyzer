@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"golang.org/x/crypto/bcrypt"
 
+	"kyr-analyzer/backend/internal/agent"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
@@ -107,6 +110,8 @@ type env struct {
 	dev   *fakeDevices
 	auth  *auth.Auth
 	ready bool
+
+	agentDir string
 }
 
 func newEnv(t *testing.T) *env { return newEnvTimeout(t, time.Second) }
@@ -119,6 +124,12 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 	}
 	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers(), dev: newFakeDevices()}
 	now := func() time.Time { return fixedNow }
+	e.agentDir = t.TempDir()
+	for _, sub := range []string{"requests", "jobs", "exports"} {
+		if err := os.Mkdir(filepath.Join(e.agentDir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, u := range []auth.User{
 		{Username: "admin", Role: auth.RoleAdmin},
 		{Username: "izle", Role: auth.RoleViewer},
@@ -136,6 +147,7 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 		Auth:         e.auth,
 		Users:        e.users,
 		Devices:      e.dev,
+		Agent:        &agent.Client{Dir: e.agentDir, Now: now},
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },
