@@ -46,21 +46,28 @@ func (d *DeviceAdmin) next() time.Time {
 }
 
 // Get device_meta kaydını döndürür; yoksa devices'taki kaydı (origin auto, status
-// active) döndürür. İkisinde de yoksa found=false.
+// active) döndürür. İkisinde de yoksa found=false. Mezar taşlı (silinmiş) kayıtta
+// yalnız silmeden sonra ilk kez görülen devices kaydı (auto yeniden kaydolma) sayılır.
 func (d *DeviceAdmin) Get(ctx context.Context, devid string) (DeviceMeta, bool, error) {
 	var m DeviceMeta
 	var ip netip.Addr
+	var deleted uint8
+	var tomb time.Time
 	err := d.conn.QueryRow(ctx,
-		`SELECT devid, source_ip, devname, note, toString(status), toString(origin) FROM device_meta FINAL WHERE devid = ? LIMIT 1`, devid).
-		Scan(&m.DevID, &ip, &m.DevName, &m.Note, &m.Status, &m.Origin)
+		`SELECT devid, source_ip, devname, note, toString(status), toString(origin), deleted, updated_at FROM device_meta FINAL WHERE devid = ? LIMIT 1`, devid).
+		Scan(&m.DevID, &ip, &m.DevName, &m.Note, &m.Status, &m.Origin, &deleted, &tomb)
 	switch {
-	case err == nil:
+	case err == nil && deleted == 0:
 		m.SourceIP = fromV6(ip)
 		return m, true, nil
+	case err == nil:
+		m = DeviceMeta{}
 	case !errors.Is(err, sql.ErrNoRows):
 		return DeviceMeta{}, false, fmt.Errorf("device_meta okuma: %w", err)
+	default:
+		tomb = time.Unix(0, 0).UTC()
 	}
-	err = d.conn.QueryRow(ctx, `SELECT devid, source_ip FROM devices FINAL WHERE devid = ? LIMIT 1`, devid).Scan(&m.DevID, &ip)
+	err = d.conn.QueryRow(ctx, `SELECT devid, source_ip FROM devices FINAL WHERE devid = ? AND first_seen > ? LIMIT 1`, devid, tomb).Scan(&m.DevID, &ip)
 	switch {
 	case err == nil:
 		m.SourceIP, m.Status, m.Origin = fromV6(ip), "active", "auto"
@@ -74,7 +81,7 @@ func (d *DeviceAdmin) Get(ctx context.Context, devid string) (DeviceMeta, bool, 
 // Put device_meta'ya yeni bir sürüm yazar (son yazım kazanır).
 func (d *DeviceAdmin) Put(ctx context.Context, m DeviceMeta) error {
 	err := d.conn.Exec(ctx,
-		`INSERT INTO device_meta (devid, source_ip, devname, note, status, origin, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO device_meta (devid, source_ip, devname, note, status, origin, deleted, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
 		m.DevID, toV6(m.SourceIP), m.DevName, m.Note, m.Status, m.Origin, d.next())
 	if err != nil {
 		return fmt.Errorf("device_meta yazma: %w", err)
@@ -82,17 +89,23 @@ func (d *DeviceAdmin) Put(ctx context.Context, m DeviceMeta) error {
 	return nil
 }
 
+// asyncMutations hafif DELETE'i beklemeden döndürür (arka planda uygulanır).
 func asyncMutations(ctx context.Context) context.Context {
-	return clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{"mutations_sync": 0}))
+	return clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{"lightweight_deletes_sync": 0, "mutations_sync": 0}))
 }
 
-// Delete cihazı kayıt tablolarından (devices, device_meta) siler; asenkron mutasyondur.
+// Delete cihaz kaydını siler: önce device_meta'ya mezar taşı (deleted=1) yazar, sonra
+// devices satırını hafif DELETE ile siler (asenkron). Mezar taşı, silme ile collector'ın
+// kayıt defteri yenilemesi arasındaki pencerede yeniden yazılan devices satırının
+// (eski first_seen) cihazı geri getirmesini engeller.
 func (d *DeviceAdmin) Delete(ctx context.Context, devid string) error {
-	ctx = asyncMutations(ctx)
-	for _, t := range []string{"devices", "device_meta"} {
-		if err := d.conn.Exec(ctx, "ALTER TABLE "+t+" DELETE WHERE devid = ?", devid); err != nil {
-			return fmt.Errorf("%s silme: %w", t, err)
-		}
+	if err := d.conn.Exec(ctx,
+		`INSERT INTO device_meta (devid, source_ip, devname, note, status, origin, deleted, updated_at) VALUES (?, ?, '', '', 'active', 'auto', 1, ?)`,
+		devid, netip.IPv6Unspecified(), d.next()); err != nil {
+		return fmt.Errorf("device_meta mezar taşı: %w", err)
+	}
+	if err := d.conn.Exec(asyncMutations(ctx), "DELETE FROM devices WHERE devid = ?", devid); err != nil {
+		return fmt.Errorf("devices silme: %w", err)
 	}
 	return nil
 }
@@ -100,8 +113,11 @@ func (d *DeviceAdmin) Delete(ctx context.Context, devid string) error {
 // purgeTables devid'e göre temizlenen veri tablolarıdır (sabit; SQL'e gömülür).
 var purgeTables = []string{"logs", "events_1m", "events_1h", "apps_1h", "countries_1h", "threats_1h", "ips_1h", "ips_1d"}
 
-// Purge cihazın log ve özet verisini siler (asenkron mutasyon). "ip:" kayıtları
-// yalnız devid'siz logs satırlarını source_ip ile siler.
+// Purge cihazın log ve özet verisini hafif DELETE ile siler (§7.1; asenkron). Hafif
+// DELETE yalnız _row_exists maskesini yazar; klasik ALTER ... DELETE her parçanın tüm
+// sütunlarını yeniden yazar ve tablo boyu kadar boş disk ister. Hedef tablolarda
+// projeksiyon yoktur (hafif DELETE'i reddederdi). "ip:" kayıtları yalnız devid'siz
+// logs satırlarını source_ip ile siler.
 func (d *DeviceAdmin) Purge(ctx context.Context, devid string, sourceIP netip.Addr) error {
 	if devid == "" {
 		return errors.New("temizleme: boş cihaz kimliği")
@@ -116,13 +132,13 @@ func (d *DeviceAdmin) Purge(ctx context.Context, devid string, sourceIP netip.Ad
 		if ip.IsUnspecified() || !sourceIP.IsValid() || ip != sourceIP.WithZone("").Unmap() {
 			return fmt.Errorf("temizleme: %q ile kaynak IP %v uyuşmuyor", devid, sourceIP)
 		}
-		if err := d.conn.Exec(ctx, "ALTER TABLE logs DELETE WHERE source_ip = toIPv6(?) AND devid = ''", toV6(ip).String()); err != nil {
+		if err := d.conn.Exec(ctx, "DELETE FROM logs WHERE source_ip = toIPv6(?) AND devid = ''", toV6(ip).String()); err != nil {
 			return fmt.Errorf("logs temizleme: %w", err)
 		}
 		return nil
 	}
 	for _, t := range purgeTables {
-		if err := d.conn.Exec(ctx, "ALTER TABLE "+t+" DELETE WHERE devid = ?", devid); err != nil {
+		if err := d.conn.Exec(ctx, "DELETE FROM "+t+" WHERE devid = ?", devid); err != nil {
 			return fmt.Errorf("%s temizleme: %w", t, err)
 		}
 	}

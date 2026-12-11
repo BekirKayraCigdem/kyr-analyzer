@@ -252,3 +252,77 @@ func TestPipeline_AcceptConcurrent(t *testing.T) {
 	close(stop)
 	wg.Wait()
 }
+
+func upsertedIDs(s *fakeSink, from int) map[string]model.Device {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]model.Device{}
+	for _, b := range s.upserts[from:] {
+		for _, d := range b {
+			out[d.DevID] = d
+		}
+	}
+	return out
+}
+
+func fgMsgAt(devid string, i int, at time.Time) model.Message {
+	m := fgMsg(devid, i)
+	m.Received = at
+	return m
+}
+
+// Panelden silinen cihaz: silme ile kayıt defteri yenilemesi arasındaki pencerede
+// yenileme zamanı gelen satır cihazı kirli işaretler; mezar taşlı kayıt defteri
+// geldikten sonraki UpsertDevices cihazı içermemeli ve bellekteki kayıt düşmeli.
+func TestPipeline_DeletedDeviceNotReupserted(t *testing.T) {
+	p, s, _, _ := newAcceptPipe(t, "registered")
+	t0 := time.Now().Add(-10 * time.Minute)
+	p.flush(t.Context(), []model.Message{fgMsgAt("A", 1, t0)})
+	p.upsertDevices(t.Context())
+	if _, ok := upsertedIDs(s, 0)["A"]; !ok {
+		t.Fatal("A ilk görüldüğünde yazılmalı")
+	}
+	tomb := t0.Add(time.Minute) // panelden silme
+	// Pencere: kayıt defteri henüz eski (A aktif); yenileme zamanı gelmiş satır A'yı kirletir.
+	p.flush(t.Context(), []model.Message{fgMsgAt("A", 2, tomb.Add(deviceRefresh))})
+	// Kayıt defteri yenilenir: A silinmiş (mezar taşı), aktif değil.
+	reg := testReg()
+	delete(reg.Active, "A")
+	reg.Deleted = map[string]time.Time{"A": tomb}
+	p.SetRegistry(reg)
+	n := len(s.upserts)
+	p.upsertDevices(t.Context())
+	p.flush(t.Context(), []model.Message{fgMsgAt("A", 3, tomb.Add(3*deviceRefresh))}) // reddedilir
+	p.upsertDevices(t.Context())
+	if d, ok := upsertedIDs(s, n)["A"]; ok {
+		t.Fatalf("silinen cihaz yeniden yazıldı: %+v", d)
+	}
+	if _, ok := p.devices["A"]; ok {
+		t.Fatal("silinen cihaz bellekteki listeden düşmeli")
+	}
+}
+
+// auto modunda silinen cihaz log göndermeye devam ederse yeniden kaydolur (§7.1),
+// ama mezar taşından sonraki yeni bir first_seen ile.
+func TestPipeline_DeletedDeviceReregistersInAuto(t *testing.T) {
+	p, s, _, _ := newAcceptPipe(t, "auto")
+	t0 := time.Now().Add(-10 * time.Minute)
+	p.flush(t.Context(), []model.Message{fgMsgAt("A", 1, t0)})
+	p.upsertDevices(t.Context())
+	tomb := t0.Add(time.Minute)
+	reg := testReg()
+	delete(reg.Active, "A")
+	reg.Deleted = map[string]time.Time{"A": tomb}
+	p.SetRegistry(reg)
+	n := len(s.upserts)
+	at := tomb.Add(10 * time.Second) // yenileme süresi dolmadan bile yeni kayıt sayılır
+	p.flush(t.Context(), []model.Message{fgMsgAt("A", 2, at)})
+	p.upsertDevices(t.Context())
+	d, ok := upsertedIDs(s, n)["A"]
+	if !ok {
+		t.Fatal("auto modunda cihaz yeniden kaydolmalı")
+	}
+	if !d.FirstSeen.After(tomb) {
+		t.Fatalf("yeni kayıt first_seen mezar taşından sonra olmalı: %v <= %v", d.FirstSeen, tomb)
+	}
+}

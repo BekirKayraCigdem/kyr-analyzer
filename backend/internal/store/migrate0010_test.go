@@ -44,7 +44,7 @@ func TestMigrate0010_0011(t *testing.T) {
 	want := map[string]map[string]string{
 		"device_meta": {"devid": "String", "source_ip": "IPv6", "devname": "String", "note": "String",
 			"status": "Enum8('active' = 1, 'blocked' = 2)", "origin": "Enum8('auto' = 1, 'manual' = 2)",
-			"updated_at": "DateTime64(3, 'UTC')"},
+			"updated_at": "DateTime64(3, 'UTC')", "deleted": "UInt8"}, // deleted: 0012
 		"users": {"username": "String", "password_hash": "String", "role": "Enum8('yonetici' = 1, 'izleyici' = 2)",
 			"disabled": "UInt8", "deleted": "UInt8", "created_at": "DateTime64(3, 'UTC')",
 			"updated_at": "DateTime64(3, 'UTC')", "password_changed_at": "DateTime64(3, 'UTC')",

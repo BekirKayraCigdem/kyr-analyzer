@@ -26,19 +26,22 @@ func (r *Reader) Devices(ctx context.Context, now time.Time) ([]DeviceRow, error
 	// devices ile device_meta devid'de FULL OUTER JOIN edilir: yalnız meta'daki (elle
 	// eklenmiş, henüz görülmemiş) kayıt sıfır istatistikle listelenir; boş olmayan
 	// meta devname'i collector'ınkini ezer. join_use_nulls=0: eksik taraf varsayılan
-	// değer verir, varlık devid != '' ile anlaşılır.
+	// değer verir, varlık devid != '' ile anlaşılır. Mezar taşlı (silinmiş) meta: yalnız
+	// first_seen'i mezar taşından yeni devices satırı (auto yeniden kaydolma) listelenir
+	// ve meta alanları yok sayılır.
 	const sql = `SELECT b.devid, b.devname, b.source_ip, b.transport, b.first_seen, b.last_seen,
   ifNull(h.logs, 0), ifNull(h.bytes, 0), ifNull(m.cnt, 0), b.note, b.status, b.origin
 FROM (
   SELECT if(d.devid != '', d.devid, mt.devid) AS devid,
-         if(mt.devname != '', mt.devname, d.devname) AS devname,
+         if(mt.devname != '' AND mt.deleted = 0, mt.devname, d.devname) AS devname,
          if(d.devid != '', d.source_ip, mt.source_ip) AS source_ip,
          d.transport AS transport, d.first_seen AS first_seen, d.last_seen AS last_seen,
-         mt.note AS note,
-         if(mt.devid != '', toString(mt.status), 'active') AS status,
-         if(mt.devid != '', toString(mt.origin), 'auto') AS origin
+         if(mt.deleted = 0, mt.note, '') AS note,
+         if(mt.devid != '' AND mt.deleted = 0, toString(mt.status), 'active') AS status,
+         if(mt.devid != '' AND mt.deleted = 0, toString(mt.origin), 'auto') AS origin
   FROM (SELECT devid, devname, source_ip, transport, first_seen, last_seen FROM devices FINAL) AS d
-  FULL OUTER JOIN (SELECT devid, source_ip, devname, note, status, origin FROM device_meta FINAL) AS mt ON d.devid = mt.devid
+  FULL OUTER JOIN (SELECT devid, source_ip, devname, note, status, origin, deleted, updated_at FROM device_meta FINAL) AS mt ON d.devid = mt.devid
+  WHERE mt.deleted = 0 OR (d.devid != '' AND d.first_seen > mt.updated_at)
 ) AS b
 LEFT JOIN (SELECT devid, sum(cnt) AS logs, sum(sent_bytes + rcvd_bytes) AS bytes
            FROM events_1h WHERE hour >= toDateTime(?, 'UTC') GROUP BY devid) AS h ON b.devid = h.devid

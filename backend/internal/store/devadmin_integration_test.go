@@ -92,11 +92,16 @@ func TestDeviceAdmin_GetAndDelete(t *testing.T) {
 	if err := da.Delete(ctx, "ip:1.2.3.4"); err != nil {
 		t.Fatal(err)
 	}
-	// Mutasyonlar asenkron; kısa süre bekle.
+	for _, id := range []string{"A", "ip:1.2.3.4"} {
+		if _, ok, err := da.Get(ctx, id); err != nil || ok {
+			t.Errorf("silinen %s hâlâ bulunuyor: %v %v", id, ok, err)
+		}
+	}
+	// devices satırı silinir; device_meta'da yalnız mezar taşı kalır.
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		var n uint64
-		q1(t, ctx, conn, `SELECT (SELECT count() FROM devices) + (SELECT count() FROM device_meta)`, &n)
+		q1(t, ctx, conn, `SELECT (SELECT count() FROM devices) + (SELECT count() FROM device_meta FINAL WHERE deleted = 0)`, &n)
 		if n == 0 {
 			break
 		}
@@ -132,7 +137,9 @@ func TestDeviceAdmin_PurgeIssuesMutations(t *testing.T) {
 	for _, tb := range []string{"logs", "events_1m", "events_1h", "apps_1h", "countries_1h", "threats_1h", "ips_1h", "ips_1d"} {
 		found := false
 		for _, c := range cmds[tb] {
-			if strings.Contains(c, "FGT1") {
+			// Hafif DELETE yalnız _row_exists maskesini yazar (§7.1); tüm sütunları yeniden yazan
+			// klasik ALTER DELETE değil.
+			if strings.Contains(c, "FGT1") && strings.Contains(c, "_row_exists") {
 				found = true
 			}
 		}
@@ -142,7 +149,7 @@ func TestDeviceAdmin_PurgeIssuesMutations(t *testing.T) {
 	}
 	ipFound := false
 	for _, c := range cmds["logs"] {
-		if strings.Contains(c, "10.1.1.1") && strings.Contains(c, "devid") {
+		if strings.Contains(c, "10.1.1.1") && strings.Contains(c, "devid") && strings.Contains(c, "_row_exists") {
 			ipFound = true
 		}
 	}
@@ -186,5 +193,108 @@ func TestUnknownSenders(t *testing.T) {
 	g := got[1]
 	if g.SourceIP != ip("10.5.5.5") || g.DevID != "FGX" || g.Count != 7 || !g.FirstSeen.Equal(now.Add(-30*time.Hour)) || !g.LastSeen.Equal(now.Add(-time.Hour)) {
 		t.Errorf("birleşik = %+v", g)
+	}
+}
+
+// Silme ile collector'ın kayıt defteri yenilemesi arasındaki pencerede collector cihazı
+// eski bellek kaydıyla (eski first_seen) devices'a yeniden yazabilir. Mezar taşı bu satırı
+// kayıt defterinde, listede ve Get'te gizler; silmeden sonra ilk kez görülen (yeni
+// first_seen) kayıt ise auto modundaki yeniden kaydolmadır ve görünür.
+func TestDeviceAdmin_DeleteTombstoneBeatsCollectorUpsert(t *testing.T) {
+	conn, ctx := migrated(t)
+	w := NewWriter(conn)
+	da := NewDeviceAdmin(conn)
+	ip := netip.MustParseAddr
+	old := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	dev := model.Device{DevID: "A", DevName: "fw-a", SourceIP: ip("10.0.0.1"), Transport: "udp", FirstSeen: old, LastSeen: old}
+	if err := w.UpsertDevices(ctx, []model.Device{dev}); err != nil {
+		t.Fatal(err)
+	}
+	if err := da.Put(ctx, DeviceMeta{DevID: "A", SourceIP: ip("10.0.0.1"), Note: "eski not", Status: "active", Origin: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := da.Delete(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	// Pencere: collector'ın eski kaydıyla yenileme upsert'i (silme mutasyonundan sonra yazılan parça).
+	dev.LastSeen = time.Now().UTC().Truncate(time.Millisecond)
+	if err := w.UpsertDevices(ctx, []model.Device{dev}); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := w.LoadRegistry(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.Active["A"]; ok {
+		t.Fatal("silinen cihaz collector upsert'iyle yeniden kayıtlı oldu")
+	}
+	if _, ok := reg.ActiveIPs[ip("10.0.0.1")]; ok {
+		t.Error("silinen cihazın IP'si ActiveIPs'te")
+	}
+	if !reg.Tombstoned("A", old) {
+		t.Errorf("Deleted = %v", reg.Deleted)
+	}
+	rows, err := NewReader(conn).Devices(ctx, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.Devid == "A" {
+			t.Fatalf("silinen cihaz listede: %+v", r)
+		}
+	}
+	if _, ok, err := da.Get(ctx, "A"); err != nil || ok {
+		t.Fatalf("silinen cihaz Get: %v %v", ok, err)
+	}
+
+	// auto modunda yeniden kaydolma: first_seen silmeden sonra.
+	time.Sleep(5 * time.Millisecond)
+	fresh := time.Now().UTC().Truncate(time.Millisecond)
+	if err := w.UpsertDevices(ctx, []model.Device{{DevID: "A", DevName: "fw-a", SourceIP: ip("10.0.0.1"), Transport: "udp", FirstSeen: fresh, LastSeen: fresh}}); err != nil {
+		t.Fatal(err)
+	}
+	if reg, err = w.LoadRegistry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.Active["A"]; !ok {
+		t.Fatal("yeniden kaydolan cihaz aktif olmalı")
+	}
+	if rows, err = NewReader(conn).Devices(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range rows {
+		if r.Devid == "A" {
+			found = true
+			if r.Status != "active" || r.Origin != "auto" || r.Note != "" {
+				t.Errorf("yeniden kaydolan = %+v", r)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("yeniden kaydolan cihaz listede yok")
+	}
+	if m, ok, err := da.Get(ctx, "A"); err != nil || !ok || m.Origin != "auto" || m.Status != "active" {
+		t.Fatalf("yeniden kaydolan Get: %+v %v %v", m, ok, err)
+	}
+
+	// Elle yeniden ekleme mezar taşını ezer.
+	if err := da.Put(ctx, DeviceMeta{DevID: "B", Note: "elle", Status: "active", Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := da.Delete(ctx, "B"); err != nil {
+		t.Fatal(err)
+	}
+	if err := da.Put(ctx, DeviceMeta{DevID: "B", Note: "yeniden", Status: "active", Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if m, ok, err := da.Get(ctx, "B"); err != nil || !ok || m.Note != "yeniden" {
+		t.Fatalf("yeniden eklenen B: %+v %v %v", m, ok, err)
+	}
+	if reg, err = w.LoadRegistry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.Active["B"]; !ok || reg.Tombstoned("B", time.Time{}) {
+		t.Fatalf("yeniden eklenen B aktif olmalı: %v %v", reg.Active, reg.Deleted)
 	}
 }

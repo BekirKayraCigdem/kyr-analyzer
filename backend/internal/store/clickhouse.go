@@ -203,46 +203,32 @@ func (w *Writer) LoadDevices(ctx context.Context) (map[string]model.Device, erro
 // LoadRegistry kabul kararı için kayıtlı ve engelli cihazları okur.
 // Active: devices'taki her devid + device_meta'da status=active olanlar;
 // Blocked: device_meta status=blocked (engelli, Active'ten düşülür).
+// Deleted: device_meta mezar taşları (deleted=1); first_seen'i mezar taşından eski
+// devices satırı kayıtlı sayılmaz (silmeden sonra collector'ın yeniden yazdığı satır).
 // ActiveIPs: iki tablodaki aktif kayıtların kaynak IP'leri; BlockedIPs: yalnız
 // engelli "ip:" kayıtlarının IP'leri (devid'siz gönderici engeli).
 func (w *Writer) LoadRegistry(ctx context.Context) (*model.DeviceRegistry, error) {
 	reg := &model.DeviceRegistry{
 		Active: map[string]struct{}{}, Blocked: map[string]struct{}{},
 		ActiveIPs: map[netip.Addr]struct{}{}, BlockedIPs: map[netip.Addr]struct{}{},
+		Deleted: map[string]time.Time{},
 	}
-	devIPs := map[string]netip.Addr{}
-	rows, err := w.conn.Query(ctx, "SELECT devid, source_ip FROM devices FINAL")
-	if err != nil {
-		return nil, fmt.Errorf("kayıt defteri devices okuma: %w", err)
-	}
-	for rows.Next() {
-		var id string
-		var ip netip.Addr
-		if err := rows.Scan(&id, &ip); err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("kayıt defteri devices tarama: %w", err)
-		}
-		reg.Active[id] = struct{}{}
-		if ip.IsValid() && !ip.IsUnspecified() {
-			devIPs[id] = fromV6(ip)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
-	mrows, err := w.conn.Query(ctx, "SELECT devid, source_ip, toString(status) FROM device_meta FINAL")
+	mrows, err := w.conn.Query(ctx, "SELECT devid, source_ip, toString(status), deleted, updated_at FROM device_meta FINAL")
 	if err != nil {
 		return nil, fmt.Errorf("kayıt defteri device_meta okuma: %w", err)
 	}
-	defer mrows.Close()
 	for mrows.Next() {
 		var id, status string
 		var ip netip.Addr
-		if err := mrows.Scan(&id, &ip, &status); err != nil {
+		var deleted uint8
+		var at time.Time
+		if err := mrows.Scan(&id, &ip, &status, &deleted, &at); err != nil {
+			mrows.Close()
 			return nil, fmt.Errorf("kayıt defteri device_meta tarama: %w", err)
+		}
+		if deleted != 0 {
+			reg.Deleted[id] = at
+			continue
 		}
 		valid := ip.IsValid() && !ip.IsUnspecified()
 		switch status {
@@ -259,6 +245,33 @@ func (w *Writer) LoadRegistry(ctx context.Context) (*model.DeviceRegistry, error
 		}
 	}
 	if err := mrows.Err(); err != nil {
+		mrows.Close()
+		return nil, err
+	}
+	mrows.Close()
+
+	devIPs := map[string]netip.Addr{}
+	rows, err := w.conn.Query(ctx, "SELECT devid, source_ip, first_seen FROM devices FINAL")
+	if err != nil {
+		return nil, fmt.Errorf("kayıt defteri devices okuma: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var ip netip.Addr
+		var fs time.Time
+		if err := rows.Scan(&id, &ip, &fs); err != nil {
+			return nil, fmt.Errorf("kayıt defteri devices tarama: %w", err)
+		}
+		if reg.Tombstoned(id, fs) {
+			continue
+		}
+		reg.Active[id] = struct{}{}
+		if ip.IsValid() && !ip.IsUnspecified() {
+			devIPs[id] = fromV6(ip)
+		}
+	}
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	// Engelli kayıt Active'ten düşer (engel kazanır); IP'ler de aynı kurala uyar.

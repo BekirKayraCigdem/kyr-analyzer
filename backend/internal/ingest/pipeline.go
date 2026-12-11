@@ -62,6 +62,8 @@ type Pipeline struct {
 	devices map[string]model.Device
 	dirty   map[string]struct{}
 	seed    chan map[string]model.Device // kayıt defteri yalnız Run goroutine'ine aittir
+	// prunedReg silinen cihazların bellekten düşürüldüğü son kabul kayıt defteridir (yalnız Run).
+	prunedReg *model.DeviceRegistry
 
 	// open devre kesicidir: canlı insert hatasında açılır, bir spool aktarımı
 	// başarılı olunca kapanır. Açıkken canlı batch'ler doğrudan spool'a gider.
@@ -400,7 +402,29 @@ func (p *Pipeline) mergeDevices(in map[string]model.Device) {
 	}
 }
 
+// pruneDeleted kabul kayıt defteri değiştiyse panelden silinmiş (mezar taşlı) cihazların
+// silmeden önceki bellek kayıtlarını düşürür; aksi halde bu kayıtlar yenileme veya ad
+// değişikliğiyle devices'a yeniden yazılır ve silinen cihaz geri gelir.
+func (p *Pipeline) pruneDeleted() {
+	reg := p.registry.Load()
+	if reg == p.prunedReg {
+		return
+	}
+	p.prunedReg = reg
+	if reg == nil || len(reg.Deleted) == 0 {
+		return
+	}
+	for id, d := range p.devices {
+		if reg.Tombstoned(id, d.FirstSeen) {
+			delete(p.devices, id)
+			delete(p.dirty, id)
+		}
+	}
+}
+
 func (p *Pipeline) trackDevices(logs []model.Log) {
+	p.pruneDeleted()
+	reg := p.registry.Load()
 	for i := range logs {
 		l := &logs[i]
 		if l.DevID == "" {
@@ -411,6 +435,9 @@ func (p *Pipeline) trackDevices(logs []model.Log) {
 			seen = l.Ts
 		}
 		d, ok := p.devices[l.DevID]
+		if ok && reg.Tombstoned(l.DevID, d.FirstSeen) {
+			ok = false // silinmiş kaydın yerine yeni kayıt (auto modunda yeniden kaydolma)
+		}
 		if !ok {
 			p.devices[l.DevID] = model.Device{DevID: l.DevID, DevName: l.DevName,
 				Transport: l.Transport, SourceIP: l.SourceIP, FirstSeen: seen, LastSeen: seen}
@@ -432,12 +459,23 @@ func (p *Pipeline) trackDevices(logs []model.Log) {
 }
 
 func (p *Pipeline) upsertDevices(ctx context.Context) {
+	p.pruneDeleted()
 	if len(p.dirty) == 0 || p.open.Load() {
 		return
 	}
+	reg := p.registry.Load()
 	devs := make([]model.Device, 0, len(p.dirty))
 	for id := range p.dirty {
-		devs = append(devs, p.devices[id])
+		d := p.devices[id]
+		if reg.Tombstoned(id, d.FirstSeen) {
+			delete(p.devices, id)
+			delete(p.dirty, id)
+			continue
+		}
+		devs = append(devs, d)
+	}
+	if len(devs) == 0 {
+		return
 	}
 	uctx, cancel := context.WithTimeout(ctx, insertTimeout)
 	defer cancel()
