@@ -152,3 +152,5 @@ export type UpdateStatus = {
   last_jobs: UpdateJobRecord[] | null;
 };
 export type BackupRow = { name: string; size: number; created: string };
+
+export type TypeCount = { type: string; subtype: string; count: number };

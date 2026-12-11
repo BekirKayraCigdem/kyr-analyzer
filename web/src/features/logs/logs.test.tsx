@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router";
 import { LogsPage } from "./LogsPage";
+import { LOG_TABS, tabCount } from "./tabs";
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
@@ -248,5 +249,83 @@ describe("LogDetail ham mesaj", () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText("Ham mesaj saklanmıyor")).toBeInTheDocument();
+  });
+});
+
+const COUNTS = [
+  { type: "traffic", subtype: "forward", count: 3443 },
+  { type: "traffic", subtype: "local", count: 10 },
+  { type: "event", subtype: "system", count: 5 },
+  { type: "event", subtype: "user", count: 2 },
+  { type: "event", subtype: "vpn", count: 0 },
+];
+const withCounts = (rows: ReturnType<typeof mk> = mk(["1-a"])) => (u: string) =>
+  u.startsWith("/api/logs/counts") ? ok(COUNTS) : ok({ rows, next: "" });
+const tabOf = (id: string) => LOG_TABS.find((t) => t.id === id)!;
+
+describe("Log sekmeleri", () => {
+  it("renders tabs with 24h counts", async () => {
+    setup(withCounts());
+    expect(await screen.findByText("Trafik 3.453")).toBeInTheDocument();
+    expect(screen.getByText("Sistem 5")).toBeInTheDocument();
+    expect(screen.getByText("Kullanıcı 2")).toBeInTheDocument();
+    expect(screen.getByText("VPN 0")).toBeInTheDocument();
+  });
+
+  it("vpn tab sends event+subtype filter and shows empty hint", async () => {
+    const { logCalls } = setup(withCounts([]), "/logs?range=24h&tab=vpn");
+    expect(await screen.findByText(/Bu aralıkta VPN kaydı yok\. FortiGate'te VPN olay loglamasının/)).toBeInTheDocument();
+    const u = logCalls()[0];
+    expect(u).toContain("type=event");
+    expect(u).toContain("f=subtype%3Avpn");
+  });
+
+  it("user tab excludes vpn and system", async () => {
+    const { logCalls } = setup(withCounts(), "/logs?range=24h&tab=user");
+    await waitFor(() => expect(logCalls().length).toBeGreaterThan(0));
+    const u = logCalls()[0];
+    expect(u).toContain("f=subtype%21%3Avpn");
+    expect(u).toContain("f=subtype%21%3Asystem");
+  });
+
+  it("tab switch keeps user filters", async () => {
+    const { logCalls } = setup(withCounts(), "/logs?range=24h&tab=traffic&f=srcip:10.0.0.1&q=x");
+    await screen.findByText("Trafik 3.453");
+    fireEvent.click(screen.getByRole("tab", { name: "Sistem 5" }));
+    await waitFor(() => expect(screen.getByTestId("loc").textContent).toContain("tab=system"));
+    expect(screen.getByTestId("loc").textContent).toContain("f=srcip%3A10.0.0.1");
+    await waitFor(() => {
+      const u = logCalls().at(-1)!;
+      expect(u).toContain("f=srcip%3A10.0.0.1");
+      expect(u).toContain("q=x");
+      expect(u).toContain("f=subtype%3Asystem");
+    });
+    expect(screen.queryByText(/subtype/i)).toBeNull();
+  });
+
+  it("tab default columns and reset", async () => {
+    setup(withCounts(), "/logs?range=24h&tab=traffic");
+    await screen.findByText("ip-1-a");
+    expect(screen.getByText("Kaynak ülke (DB-IP)", { selector: "th" })).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("duration"));
+    expect(screen.getByTestId("loc").textContent).toContain("cols=");
+    fireEvent.click(screen.getByRole("button", { name: "Varsayılana dön" }));
+    expect(screen.getByTestId("loc").textContent).not.toContain("cols=");
+    expect(await screen.findByText("Kaynak ülke (DB-IP)", { selector: "th" })).toBeInTheDocument();
+    expect(screen.queryByText("duration", { selector: "th" })).toBeNull();
+  });
+
+  it("503 IP veritabanı hatası gösterilir", async () => {
+    setup((u) => (u.startsWith("/api/logs/counts") ? ok(COUNTS) : bad(503, "IP veritabanı hazır değil")), "/logs?tab=traffic");
+    expect(await screen.findByRole("alert", {}, { timeout: 4000 })).toHaveTextContent("IP veritabanı hazır değil");
+  });
+
+  it("tabCount", () => {
+    expect(tabCount(tabOf("traffic"), COUNTS)).toBe(3453);
+    expect(tabCount(tabOf("all"), COUNTS)).toBe(3460);
+    expect(tabCount(tabOf("system"), COUNTS)).toBe(5);
+    expect(tabCount(tabOf("user"), COUNTS)).toBe(2);
+    expect(tabCount(tabOf("vpn"), COUNTS)).toBe(0);
+    expect(tabCount(tabOf("security"), COUNTS)).toBe(0);
   });
 });

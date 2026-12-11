@@ -1,10 +1,10 @@
-import { DEFAULT_COLUMNS, LOG_COLUMNS } from "../../lib/logQuery";
+import { columnLabel, LOG_COLUMNS } from "../../lib/logQuery";
 
-type Props = { cols: string[]; onChange: (cols: string[]) => void };
+type Props = { cols: string[]; defaultCols: string[]; onChange: (cols: string[]) => void };
 
 // cols boşsa varsayılan sütunlar geçerlidir.
-export function ColumnPicker({ cols, onChange }: Props) {
-  const active = cols.length > 0 ? cols : DEFAULT_COLUMNS;
+export function ColumnPicker({ cols, defaultCols, onChange }: Props) {
+  const active = cols.length > 0 ? cols : defaultCols;
   const toggle = (c: string) => {
     const next = active.includes(c) ? active.filter((x) => x !== c) : LOG_COLUMNS.filter((x) => x === c || active.includes(x));
     onChange(next);
@@ -20,7 +20,7 @@ export function ColumnPicker({ cols, onChange }: Props) {
           {LOG_COLUMNS.map((c) => (
             <label key={c}>
               <input type="checkbox" checked={active.includes(c)} onChange={() => toggle(c)} />
-              {c}
+              {columnLabel(c)}
             </label>
           ))}
         </div>

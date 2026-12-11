@@ -8,6 +8,7 @@ const END_THRESHOLD = 20;
 
 type Props = {
   columns: string[];
+  labelOf?: (c: string) => string;
   rows: LogRow[];
   rowKey: (row: LogRow) => string;
   onRowClick: (row: LogRow) => void;
@@ -22,7 +23,7 @@ function cell(col: string, v: unknown): string {
   return formatValue(v);
 }
 
-export function VirtualTable({ columns, rows, rowKey, onRowClick, onEndReached, loading, resetKey }: Props) {
+export function VirtualTable({ columns, labelOf, rows, rowKey, onRowClick, onEndReached, loading, resetKey }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const v = useVirtualizer({
     count: rows.length,
@@ -63,7 +64,7 @@ export function VirtualTable({ columns, rows, rowKey, onRowClick, onEndReached, 
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c}>{c}</th>
+              <th key={c}>{labelOf ? labelOf(c) : c}</th>
             ))}
           </tr>
         </thead>

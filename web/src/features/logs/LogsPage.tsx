@@ -5,10 +5,12 @@ import { apiGet, ApiError } from "../../api/client";
 import type { LogPage } from "../../api/types";
 import { VirtualTable } from "../../components/VirtualTable";
 import { filterToApiParams, parseFilter } from "../../lib/filter";
-import { DEFAULT_COLUMNS, logQueryToApiParams, logQueryToSearch, parseLogQuery, type FieldFilter, type LogQueryState } from "../../lib/logQuery";
+import { columnLabel, logQueryToApiParams, logQueryToSearch, parseLogQuery, type FieldFilter, type LogQueryState } from "../../lib/logQuery";
 import { ColumnPicker } from "./ColumnPicker";
 import { FilterBar } from "./FilterBar";
 import { LogDetail } from "./LogDetail";
+import { LogTabs } from "./LogTabs";
+import { parseSub, tabById, tabFields } from "./tabs";
 
 const LIMIT = "200";
 const rowKey = (r: Record<string, unknown>) => String(r.id);
@@ -38,10 +40,16 @@ export function LogsPage() {
   const [refreshTick, setRefreshTick] = useState(0);
   const searchKey = search.toString();
   const now = useMemo(() => Date.now(), [searchKey, refreshTick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const params = useMemo(
-    () => logQueryToApiParams(state, filterToApiParams(parseFilter(new URLSearchParams(searchKey), now))),
-    [state, searchKey, now],
-  );
+  const tab = tabById(search.get("tab"));
+  const sub = parseSub(search.get("sub"));
+  const params = useMemo(() => {
+    const p = logQueryToApiParams(state, filterToApiParams(parseFilter(new URLSearchParams(searchKey), now)));
+    p.delete("type");
+    for (const t of tab.types) p.append("type", t);
+    for (const f of tabFields(tab, sub)) p.append("f", `${f.field}${f.op === "ne" ? "!" : ""}:${f.value}`);
+    if (tab.id !== "all" && state.cols.length === 0) p.set("columns", tab.columns.join(","));
+    return p;
+  }, [state, searchKey, now, tab, sub]);
   const key = params.toString();
   const query = useInfiniteQuery({
     queryKey: ["logs", key],
@@ -64,11 +72,33 @@ export function LogsPage() {
 
   const error = query.error?.message ?? null;
   const hasRows = rows.length > 0;
-  const columns = state.cols.length > 0 ? state.cols : DEFAULT_COLUMNS;
+  const columns = state.cols.length > 0 ? state.cols : tab.columns;
 
   return (
     <section className="page logs">
       <h2>Log Gezgini</h2>
+      <LogTabs
+        active={tab.id}
+        sub={sub}
+        onTab={(id) =>
+          setSearch((prev) => {
+            const p = new URLSearchParams(prev);
+            p.delete("cols");
+            p.delete("sub");
+            if (id === "all") p.delete("tab");
+            else p.set("tab", id);
+            return p;
+          })
+        }
+        onSub={(s) =>
+          setSearch((prev) => {
+            const p = new URLSearchParams(prev);
+            if (s === "all") p.delete("sub");
+            else p.set("sub", s);
+            return p;
+          })
+        }
+      />
       <FilterBar
         filters={state.filters}
         q={state.q}
@@ -78,7 +108,7 @@ export function LogsPage() {
         onSearch={(q) => update((s) => ({ ...s, q }))}
       />
       <div className="logs-tools">
-        <ColumnPicker cols={state.cols} onChange={(cols) => update((s) => ({ ...s, cols }))} />
+        <ColumnPicker cols={state.cols} defaultCols={tab.columns} onChange={(cols) => update((s) => ({ ...s, cols }))} />
         <button type="button" onClick={() => setRefreshTick((t) => t + 1)}>
           Yenile
         </button>
@@ -86,10 +116,11 @@ export function LogsPage() {
       {query.isLoading ? (
         <p className="muted">Yükleniyor…</p>
       ) : !hasRows ? (
-        !error && <p className="muted">Bu aralıkta eşleşen log yok</p>
+        !error && <p className="muted">{tab.empty ?? "Bu aralıkta eşleşen log yok"}</p>
       ) : (
         <VirtualTable
           columns={columns}
+          labelOf={columnLabel}
           rows={rows}
           rowKey={rowKey}
           onRowClick={(r) => setSelected(rowKey(r))}
