@@ -154,3 +154,29 @@ export type UpdateStatus = {
 export type BackupRow = { name: string; size: number; created: string };
 
 export type TypeCount = { type: string; subtype: string; count: number };
+
+export type IpInfo = {
+  ip: string;
+  scope: "public" | "private" | "reserved";
+  country_code: string;
+  asn: number;
+  org: string;
+  city: string;
+  region: string;
+  fgt_country: string;
+  seen: {
+    first: number | null;
+    last: number | null;
+    count: number;
+    as_src: number;
+    as_dst: number;
+    sent_bytes: number;
+    rcvd_bytes: number;
+    allowed: number;
+    blocked: number;
+  };
+  top_ports: { port: number; count: number }[];
+  top_peers: { ip: string; count: number }[];
+  threats: number;
+  geo: { loaded: boolean; version: string };
+};

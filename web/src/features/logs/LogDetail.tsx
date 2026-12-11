@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "../../api/client";
 import type { LogRow } from "../../api/types";
 import { DetailDrawer } from "../../components/DetailDrawer";
+import { IpLink } from "../ip/IpLink";
+import { IP_COLUMNS } from "../ip/cells";
 import { formatDateTime, formatValue } from "../../lib/format";
 import { FILTER_FIELDS, type FieldFilter } from "../../lib/logQuery";
 
@@ -43,7 +45,7 @@ export function LogDetail({ id, onClose, onAddFilter }: Props) {
                 <tr key={k}>
                   <th scope="row">{k}</th>
                   <td>
-                    <span>{show(k, v)}</span>
+                    <span>{IP_COLUMNS.has(k) && typeof v === "string" ? <IpLink ip={v} /> : show(k, v)}</span>
                     {filterable.has(k) && v !== null && v !== undefined && String(v) !== "" && (
                       <button
                         type="button"

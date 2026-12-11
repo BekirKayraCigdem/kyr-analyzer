@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { apiPost } from "../api/client";
 import { ROLE_LABEL, useMe } from "../app/useMe";
 import { ChangePasswordDialog } from "../features/account/ChangePasswordDialog";
+import { isValidIp, useIpCard } from "../features/ip/useIpCard";
 import { CollectorStatus } from "./CollectorStatus";
 import { DevicePicker } from "./DevicePicker";
 import { ThemeToggle } from "./ThemeToggle";
@@ -16,6 +17,9 @@ export function TopBar() {
   const [menu, setMenu] = useState(false);
   const [changing, setChanging] = useState(false);
   const { me } = useMe();
+  const ipCard = useIpCard();
+  const [ipText, setIpText] = useState("");
+  const [ipError, setIpError] = useState(false);
 
   async function logout() {
     try {
@@ -32,6 +36,36 @@ export function TopBar() {
     <header className="topbar">
       <TimeRangePicker />
       <DevicePicker />
+      <form
+        className="ip-search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const v = ipText.trim();
+          if (!isValidIp(v)) {
+            setIpError(true);
+            return;
+          }
+          setIpError(false);
+          ipCard.open(v);
+          setIpText("");
+        }}
+      >
+        <input
+          type="text"
+          placeholder="IP sorgula"
+          aria-label="IP sorgula"
+          value={ipText}
+          onChange={(e) => {
+            setIpText(e.target.value);
+            setIpError(false);
+          }}
+        />
+        {ipError && (
+          <span role="alert" className="form-error">
+            Geçerli bir IP adresi girin
+          </span>
+        )}
+      </form>
       <span className="spacer" />
       <CollectorStatus />
       <ThemeToggle />

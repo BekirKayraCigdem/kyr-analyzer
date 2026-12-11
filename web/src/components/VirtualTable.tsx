@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { LogRow } from "../api/types";
 import { formatDateTime, formatValue } from "../lib/format";
@@ -9,6 +9,7 @@ const END_THRESHOLD = 20;
 type Props = {
   columns: string[];
   labelOf?: (c: string) => string;
+  renderCell?: (col: string, value: unknown) => ReactNode;
   rows: LogRow[];
   rowKey: (row: LogRow) => string;
   onRowClick: (row: LogRow) => void;
@@ -23,7 +24,7 @@ function cell(col: string, v: unknown): string {
   return formatValue(v);
 }
 
-export function VirtualTable({ columns, labelOf, rows, rowKey, onRowClick, onEndReached, loading, resetKey }: Props) {
+export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRowClick, onEndReached, loading, resetKey }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const v = useVirtualizer({
     count: rows.length,
@@ -79,7 +80,7 @@ export function VirtualTable({ columns, labelOf, rows, rowKey, onRowClick, onEnd
             return (
               <tr key={rowKey(row)} data-row style={{ height: ROW_HEIGHT }} onClick={() => onRowClick(row)}>
                 {columns.map((c) => (
-                  <td key={c}>{cell(c, row[c])}</td>
+                  <td key={c}>{renderCell?.(c, row[c]) ?? cell(c, row[c])}</td>
                 ))}
               </tr>
             );

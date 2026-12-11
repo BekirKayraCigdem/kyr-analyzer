@@ -1,5 +1,7 @@
 import { Link } from "react-router";
 import type { ThreatRow } from "../../api/types";
+import { IpLink } from "../ip/IpLink";
+import { isValidIp } from "../ip/useIpCard";
 import { formatCount } from "../../lib/format";
 import { logQueryToSearch } from "../../lib/logQuery";
 
@@ -35,7 +37,14 @@ export function ThreatTable({
       <tbody>
         {rows.map((r) => (
           <tr key={r.key}>
-            <td>{r.key ? <Link to={logsLink(global, field, r.key)}>{r.key}</Link> : "—"}</td>
+            <td>
+              {r.key ? (
+                <>
+                  <Link to={logsLink(global, field, r.key)}>{r.key}</Link>
+                  {isValidIp(r.key) && <>{" "}<IpLink ip={r.key} /></>}
+                </>
+              ) : "—"}
+            </td>
             <td className="num">{formatCount(r.logs)}</td>
           </tr>
         ))}

@@ -151,3 +151,14 @@ button:disabled { opacity: 0.6; cursor: default; }
 .update-log { max-height: 260px; overflow: auto; margin: 8px 0; padding: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .update-commits { margin: 0 0 12px; padding-left: 20px; }
 button.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; }
+
+.ip-link { background: none; border: 0; padding: 0; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; font: inherit; }
+.ip-card h3 { margin: 12px 0 4px; font-size: 0.875rem; }
+.ip-card p { margin: 4px 0; }
+.ip-card .plain { list-style: none; margin: 0; padding: 0; }
+.ip-card .badge { border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; font-size: 0.75rem; }
+.ip-card .small { font-size: 0.75rem; }
+.ip-actions { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
+.ip-search { position: relative; }
+.ip-search .form-error { position: absolute; top: 100%; left: 0; white-space: nowrap; }
+.db-attrib { font-size: 0.75rem; margin: 4px 0; }

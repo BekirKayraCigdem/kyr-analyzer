@@ -6,6 +6,7 @@ import type { LogPage } from "../../api/types";
 import { VirtualTable } from "../../components/VirtualTable";
 import { filterToApiParams, parseFilter } from "../../lib/filter";
 import { columnLabel, logQueryToApiParams, logQueryToSearch, parseLogQuery, type FieldFilter, type LogQueryState } from "../../lib/logQuery";
+import { renderLogCell, DBIP_COLUMNS } from "../ip/cells";
 import { ColumnPicker } from "./ColumnPicker";
 import { FilterBar } from "./FilterBar";
 import { LogDetail } from "./LogDetail";
@@ -121,6 +122,7 @@ export function LogsPage() {
         <VirtualTable
           columns={columns}
           labelOf={columnLabel}
+          renderCell={renderLogCell}
           rows={rows}
           rowKey={rowKey}
           onRowClick={(r) => setSelected(rowKey(r))}
@@ -129,6 +131,7 @@ export function LogsPage() {
           resetKey={key}
         />
       )}
+      {hasRows && columns.some((c) => DBIP_COLUMNS.has(c)) && <p className="muted db-attrib">IP verisi: DB-IP.com</p>}
       {hasRows && error && (
         <p className="box-error" role="alert">
           {error}{" "}

@@ -1,4 +1,5 @@
 import type { TopRow } from "../../api/types";
+import { IpLink } from "../ip/IpLink";
 import { formatBytes, formatCount } from "../../lib/format";
 import { Box } from "../../components/Box";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
@@ -12,7 +13,7 @@ export function TopList({ title, dim, metric }: { title: string; dim: string; me
       <ol className="toplist">
         {rows.map((r) => (
           <li key={r.key}>
-            <span>{r.key || "—"}</span>
+            <span>{r.key ? <IpLink ip={r.key} /> : "—"}</span>
             <span className="muted">{val(r)}</span>
           </li>
         ))}
