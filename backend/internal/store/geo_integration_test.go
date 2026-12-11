@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"net/netip"
 	"os"
 	"sort"
@@ -264,5 +266,29 @@ func TestImportASN_Swap(t *testing.T) {
 	}
 	if asn != 64500 || org != "Test, Inc." {
 		t.Errorf("asn=%d org=%q", asn, org)
+	}
+}
+
+// TestGeoColumns_MissingDictionary sözlük yokken sanal geo sütunlu aramanın
+// hata döndürdüğünü (API bunu 503'e çevirir), geo'suz aramanın çalıştığını doğrular.
+func TestGeoColumns_MissingDictionary(t *testing.T) {
+	r, conn, flt := geoReader(t)
+	seedGeoLogs(t, conn, "8.8.4.4")
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	if err := conn.Exec(ctx, "DROP DICTIONARY geo_country_dict"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.SearchLogs(ctx, LogQuery{Filter: flt(), Columns: []string{"dst_cc"}})
+	if err == nil {
+		t.Fatal("hata bekleniyordu")
+	}
+	var ex *clickhouse.Exception
+	if !errors.As(err, &ex) {
+		t.Fatalf("err = %T %v", err, err)
+	}
+	t.Logf("code=%d msg=%s", ex.Code, ex.Message)
+	if _, err := r.SearchLogs(ctx, LogQuery{Filter: flt()}); err != nil {
+		t.Errorf("geo'suz arama: %v", err)
 	}
 }

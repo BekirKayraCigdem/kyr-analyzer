@@ -3,9 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,5 +88,35 @@ func TestResetPassword(t *testing.T) {
 	err := resetPassword(context.Background(), st, "yok", time.Now, &out)
 	if err == nil || !strings.Contains(err.Error(), "kullanıcı bulunamadı") {
 		t.Fatalf("eksik kullanıcı: %v", err)
+	}
+}
+
+func TestEnsureGeoLoop_RetriesUntilSuccess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var calls atomic.Int32
+	var ready atomic.Bool
+	done := make(chan struct{})
+	go func() {
+		ensureGeoLoop(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), ready.Load, 5*time.Millisecond, func(context.Context) error {
+			if calls.Add(1) < 3 {
+				return errors.New("izin yok")
+			}
+			return nil
+		})
+		close(done)
+	}()
+	time.Sleep(30 * time.Millisecond)
+	if calls.Load() != 0 {
+		t.Fatalf("hazır olmadan çağrıldı: %d", calls.Load())
+	}
+	ready.Store(true)
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("döngü bitmedi")
+	}
+	if calls.Load() != 3 {
+		t.Errorf("çağrı = %d, want 3", calls.Load())
 	}
 }

@@ -203,6 +203,8 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusGatewayTimeout, "sorgu zaman aşımına uğradı")
 	case chCode(err) == chMemoryLimitExceeded:
 		writeError(w, http.StatusGatewayTimeout, "sorgu çok büyük, aralığı daraltın")
+	case isGeoUnavailable(err):
+		writeError(w, http.StatusServiceUnavailable, "IP veritabanı hazır değil")
 	case errors.As(err, &qe):
 		writeError(w, http.StatusBadRequest, qe.Msg)
 	default:
@@ -216,6 +218,19 @@ const (
 	chTimeoutExceeded     = 159 // max_execution_time
 	chMemoryLimitExceeded = 241 // max_memory_usage
 )
+
+// chBadArguments BAD_ARGUMENTS kodudur; ClickHouse 26.3 eksik sözlüğü bu kodla
+// ("Dictionary (`ad`) not found") bildirir, bu yüzden mesaj da denetlenir.
+const chBadArguments = 36
+
+// isGeoUnavailable hata, eksik GeoIP sözlüğünden mi kaynaklanıyor.
+func isGeoUnavailable(err error) bool {
+	var ex *clickhouse.Exception
+	if !errors.As(err, &ex) || ex.Code != chBadArguments {
+		return false
+	}
+	return strings.Contains(ex.Message, "Dictionary (`geo_") && strings.Contains(ex.Message, "not found")
+}
 
 // chCode hata zincirindeki ClickHouse istisnasının kodunu döndürür; yoksa 0.
 func chCode(err error) int32 {

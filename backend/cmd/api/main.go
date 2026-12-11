@@ -102,13 +102,14 @@ func run(log *slog.Logger) error {
 	// hazır olana dek hazır sayılmaz.
 	var ready atomic.Bool
 	go waitMigrations(sigCtx, log, conn, func(ctx context.Context) error {
-		if err := bootstrapUsers(ctx, log, a, cfg.AdminUser, cfg.AdminPasswordHash); err != nil {
-			return err
-		}
-		// Sözlükler şifre içerdiğinden migration'da değil, şema hazır olunca burada yaratılır
-		// (yazma yetkili bağlantı; salt okunur okuma bağlantısı DDL çalıştıramaz).
-		return store.NewReader(wconn).EnsureGeoDicts(ctx, cfg.ClickHouseDB, cfg.ClickHouseUser, cfg.ClickHousePassword)
+		return bootstrapUsers(ctx, log, a, cfg.AdminUser, cfg.AdminPasswordHash)
 	}, &ready)
+	// GeoIP sözlükleri en iyi çabayla kurulur: başarısızlık API'yi hazırlıksız bırakmaz,
+	// yalnız sanal geo sütunlu sorgular 503 verir; başarana dek arka planda yeniden denenir.
+	// Şifre içerdiğinden migration'da değil burada yaratılır (yazma yetkili bağlantı).
+	go ensureGeoLoop(sigCtx, log, ready.Load, geoRetryEvery, func(ctx context.Context) error {
+		return store.NewReader(wconn).EnsureGeoDicts(ctx, cfg.ClickHouseDB, cfg.ClickHouseUser, cfg.ClickHousePassword)
+	})
 	go a.Run(sigCtx)
 
 	handler := api.NewRouter(api.Options{
@@ -195,6 +196,29 @@ func bootstrapUsers(ctx context.Context, log *slog.Logger, a *auth.Auth, user, h
 		return fmt.Errorf("kullanıcılar yüklenemedi: %w", err)
 	}
 	return nil
+}
+
+// geoRetryEvery GeoIP sözlük kurulumunun yeniden deneme aralığıdır.
+const geoRetryEvery = 60 * time.Second
+
+// ensureGeoLoop API hazır olunca ensure'u başarana dek interval aralığıyla dener;
+// hatalar yalnız uyarı olarak loglanır.
+func ensureGeoLoop(ctx context.Context, log *slog.Logger, ready func() bool, interval time.Duration, ensure func(context.Context) error) {
+	for {
+		if ready() {
+			err := ensure(ctx)
+			if err == nil {
+				log.Info("geoip sözlükleri hazır")
+				return
+			}
+			log.Warn("geoip sözlükleri kurulamadı, yeniden denenecek", "err", err, "retry", interval.String())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(interval):
+		}
+	}
 }
 
 // waitMigrations bekleyen migration kalmayana dek 2 sn aralıkla kontrol eder,
