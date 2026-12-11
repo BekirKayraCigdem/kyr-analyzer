@@ -48,6 +48,13 @@ func TestIPInfo_PublicWithActivity(t *testing.T) {
 	if s.Last == nil || !s.Last.Equal(t2) {
 		t.Errorf("last = %v, want %v", s.Last, t2)
 	}
+	// 8.8.8.8: kaynak 1 log (sent 100, rcvd 10), hedef 3 log (IP gönderen = rcvddelta 10, alan = sentdelta 100).
+	if s.SentBytes != 130 || s.RcvdBytes != 310 {
+		t.Errorf("bayt = sent %d rcvd %d, want 130/310", s.SentBytes, s.RcvdBytes)
+	}
+	if m, err := r.IPInfo(ctx, netip.MustParseAddr("::ffff:8.8.8.8"), now); err != nil || m.Seen.Count != 5 || m.IP != "8.8.8.8" {
+		t.Errorf("eşlenmiş IPv4: %+v err=%v", m.Seen, err)
+	}
 	if got.Threats != 1 {
 		t.Errorf("threats = %d", got.Threats)
 	}
@@ -68,6 +75,9 @@ func TestIPInfo_PublicWithActivity(t *testing.T) {
 	}
 	if len(g2.TopPorts) != 2 || g2.TopPorts[0] != (PortCount{443, 2}) || g2.TopPorts[1] != (PortCount{53, 1}) {
 		t.Errorf("ports = %+v", g2.TopPorts)
+	}
+	if g2.Seen.SentBytes != 300 || g2.Seen.RcvdBytes != 30 {
+		t.Errorf("10.0.0.1 bayt = %d/%d", g2.Seen.SentBytes, g2.Seen.RcvdBytes)
 	}
 	if g2.Scope != "private" || g2.CC != "XL" {
 		t.Errorf("özel = %s %s", g2.Scope, g2.CC)
@@ -134,5 +144,28 @@ func TestTypeCounts(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != (TypeCount{"event", "system", 1}) || got[1] != (TypeCount{"traffic", "forward", 2}) {
 		t.Errorf("got = %+v", got)
+	}
+}
+
+// Son etkinlik eskiyse Last yine doğru bulunur (tarama yalnız o saatin içindedir).
+func TestIPInfo_LastOld(t *testing.T) {
+	r, conn, _ := geoReader(t)
+	now := time.Now().UTC()
+	old := now.Add(-40 * 24 * time.Hour).Truncate(time.Hour).Add(20*time.Minute + 5*time.Second)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	if err := NewWriter(conn).InsertLogs(ctx, []model.Log{
+		ipLog(old, 1, "10.0.0.1", "8.8.8.8", 443, "accept"),
+		ipLog(old.Add(10*time.Minute), 2, "10.0.0.1", "8.8.8.8", 443, "accept"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.IPInfo(ctx, netip.MustParseAddr("8.8.8.8"), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := old.Add(10 * time.Minute)
+	if got.Seen.Last == nil || !got.Seen.Last.Equal(want) || got.Seen.Count != 2 {
+		t.Errorf("last = %v, want %v, seen = %+v", got.Seen.Last, want, got.Seen)
 	}
 }

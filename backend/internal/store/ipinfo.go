@@ -101,11 +101,11 @@ func (r *Reader) IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (IPIn
 		return out, err
 	}
 
-	if err := r.ipSeen(ctx, v6, &out.Seen); err != nil {
+	lctx := clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{"max_execution_time": 10}))
+	if err := r.ipSeen(ctx, lctx, v6, &out.Seen); err != nil {
 		return out, err
 	}
 
-	lctx := clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{"max_execution_time": 10}))
 	since := now.Add(-ipCardWindow)
 	if err := r.ipLogs(lctx, v6, since, &out); err != nil {
 		return out, err
@@ -117,7 +117,12 @@ func (r *Reader) IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (IPIn
 	return out, nil
 }
 
-func (r *Reader) ipSeen(ctx context.Context, v6 string, s *IPSeen) error {
+// ipSeen özet tablolardan Seen'i doldurur. Bayt yönü IP'nin bakış açısındandır:
+// ips_* satırında sent_bytes/rcvd_bytes her iki side için de logun sentdelta/rcvddelta
+// toplamıdır (0009: src ve dst MV'leri aynı ifadeyi kullanır; sentdelta = kaynağın
+// gönderdiği). IP kaynakken Sent=sent_bytes; hedefken Sent=rcvd_bytes (hedefin
+// gönderdiği = logun rcvddelta'sı). lctx, ham logs sorgusu için süre sınırlı bağlamdır.
+func (r *Reader) ipSeen(ctx, lctx context.Context, v6 string, s *IPSeen) error {
 	rows, err := r.conn.Query(ctx, `SELECT toString(side), action, sum(cnt), sum(sent_bytes), sum(rcvd_bytes), min(day)
 FROM ips_1d WHERE ip = toIPv6(?) GROUP BY side, action`, v6)
 	if err != nil {
@@ -173,11 +178,14 @@ FROM ips_1d WHERE ip = toIPv6(?) GROUP BY side, action`, v6)
 	}
 	last := hour.UTC()
 	var ts time.Time
-	if err := r.conn.QueryRow(ctx, "SELECT max(ts) FROM logs WHERE ts >= ? AND (srcip = toIPv6(?) OR dstip = toIPv6(?))",
-		hour, v6, v6).Scan(&ts); err != nil {
-		return err
-	}
-	if ts.After(last) {
+	// Yalnızca o saatin içi taranır; zaman aşımında saat değeri kullanılır.
+	if err := r.conn.QueryRow(lctx, `SELECT max(ts) FROM logs WHERE ts >= ? AND ts < ? + INTERVAL 1 HOUR
+AND (srcip = toIPv6(?) OR dstip = toIPv6(?))`, hour, hour, v6, v6).Scan(&ts); err != nil {
+		var ex *clickhouse.Exception
+		if !errors.As(err, &ex) || ex.Code != 159 {
+			return err
+		}
+	} else if ts.After(last) {
 		last = ts.UTC()
 	}
 	s.Last = &last
