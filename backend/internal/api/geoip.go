@@ -16,6 +16,7 @@ type GeoUpdater interface {
 	Status() geoip.Status
 	Start(ctx context.Context) error
 	Upload(ctx context.Context, name string, r io.Reader) error
+	City() *geoip.CityDB
 }
 
 var _ GeoUpdater = (*geoip.Updater)(nil)

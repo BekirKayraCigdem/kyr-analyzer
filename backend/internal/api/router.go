@@ -35,6 +35,8 @@ type Store interface {
 	System(ctx context.Context, now time.Time) (store.SystemInfo, error)
 	DiskTotal(ctx context.Context) (uint64, error)
 	UnknownSenders(ctx context.Context) ([]model.UnknownSender, error)
+	IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (store.IPInfo, error)
+	TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error)
 }
 
 // DeviceAdmin cihaz yönetimi yazımlarıdır; *store.DeviceAdmin uygular.
@@ -68,6 +70,7 @@ type server struct {
 	Options
 	usersMu sync.Mutex // kullanıcı oku-değiştir-yaz işlemlerini sıralar
 	devMu   sync.Mutex // cihaz oku-değiştir-yaz işlemlerini sıralar
+	counts  countsCache
 }
 
 const maxBody = 4 << 10
@@ -126,6 +129,8 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/stats/top", hf(s.top), authed)
 	route("GET", "/api/threats/top", hf(s.threatsTop), authed)
 	route("GET", "/api/logs", hf(s.logs), authed)
+	route("GET", "/api/logs/counts", hf(s.logCounts), authed)
+	route("GET", "/api/ip/{ip}", hf(s.ipInfo), authed)
 	route("GET", "/api/logs/{id}", hf(s.logByID), authed)
 	route("GET", "/api/devices", hf(s.devices), authed)
 	route("GET", "/api/devices/unknown", hf(s.devicesUnknown), authed)
@@ -158,11 +163,11 @@ func NewRouter(o Options) http.Handler {
 			w.Header().Set("Allow", allow)
 			writeJSON(w, http.StatusMethodNotAllowed, errBody{"yöntem desteklenmiyor"})
 		}
-		if !strings.HasSuffix(path, "/unknown") {
+		if !strings.HasSuffix(path, "/unknown") && path != "/api/logs/counts" {
 			mux.HandleFunc(path, notAllowed)
 			continue
 		}
-		// Yöntemsiz desen, aynı seviyedeki yöntemli {devid} desenleriyle çakışır;
+		// Yöntemsiz desen, aynı seviyedeki yöntemli {devid}/{id} desenleriyle çakışır;
 		// bu yol için kalan yöntemler tek tek kaydedilir.
 		for _, m := range []string{"POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 			if !slices.Contains(allowed[path], m) {

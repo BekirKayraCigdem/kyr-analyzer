@@ -41,6 +41,9 @@ type fakeStore struct {
 	gotQ      store.LogQuery
 	logFound  bool
 	diskTotal uint64
+
+	ipCalls, countCalls int
+	ipInfo              store.IPInfo
 }
 
 func (f *fakeStore) wait(ctx context.Context) error {
@@ -111,6 +114,7 @@ type env struct {
 	auth  *auth.Auth
 	ready bool
 
+	clock    time.Time // Now'ın döndürdüğü zaman; testler ilerletebilir
 	agentDir string
 	geo      *fakeGeo
 }
@@ -124,7 +128,8 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 		t.Fatal(err)
 	}
 	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers(), dev: newFakeDevices()}
-	now := func() time.Time { return fixedNow }
+	e.clock = fixedNow
+	now := func() time.Time { return e.clock }
 	e.agentDir = t.TempDir()
 	e.geo = newFakeGeo(t)
 	for _, sub := range []string{"requests", "jobs", "exports"} {
@@ -553,4 +558,16 @@ func TestClickHouseLimitErrors504(t *testing.T) {
 	if w.Code != 500 || decode(t, w)["error"] != "iç hata" {
 		t.Errorf("diğer hata: %d %s", w.Code, w.Body)
 	}
+}
+
+func (f *fakeStore) IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (store.IPInfo, error) {
+	f.ipCalls++
+	out := f.ipInfo
+	out.IP = ip.String()
+	return out, f.wait(ctx)
+}
+
+func (f *fakeStore) TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error) {
+	f.countCalls++
+	return []store.TypeCount{{Type: "traffic", Subtype: "forward", Count: uint64(f.countCalls)}}, f.wait(ctx)
 }
