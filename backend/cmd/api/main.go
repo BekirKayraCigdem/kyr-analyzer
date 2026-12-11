@@ -102,7 +102,12 @@ func run(log *slog.Logger) error {
 	// hazır olana dek hazır sayılmaz.
 	var ready atomic.Bool
 	go waitMigrations(sigCtx, log, conn, func(ctx context.Context) error {
-		return bootstrapUsers(ctx, log, a, cfg.AdminUser, cfg.AdminPasswordHash)
+		if err := bootstrapUsers(ctx, log, a, cfg.AdminUser, cfg.AdminPasswordHash); err != nil {
+			return err
+		}
+		// Sözlükler şifre içerdiğinden migration'da değil, şema hazır olunca burada yaratılır
+		// (yazma yetkili bağlantı; salt okunur okuma bağlantısı DDL çalıştıramaz).
+		return store.NewReader(wconn).EnsureGeoDicts(ctx, cfg.ClickHouseDB, cfg.ClickHouseUser, cfg.ClickHousePassword)
 	}, &ready)
 	go a.Run(sigCtx)
 

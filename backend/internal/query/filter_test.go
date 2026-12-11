@@ -126,3 +126,25 @@ func TestParse_Lists(t *testing.T) {
 		t.Fatalf("q=%q", f.Q)
 	}
 }
+
+func TestParse_VirtualFields(t *testing.T) {
+	f := mustParse(t, "f=dst_cc:de&f=src_asn!:24940&f=extra.vpntunnel:hq")
+	want := []FieldCond{{Field: "dst_cc", Values: []string{"DE"}}, {Field: "src_asn", Negate: true, Values: []string{"24940"}}, {Field: "extra.vpntunnel", Values: []string{"hq"}}}
+	if !reflect.DeepEqual(f.Fields, want) {
+		t.Fatalf("Fields = %+v, want %+v", f.Fields, want)
+	}
+}
+
+func TestParse_VirtualFieldErrors(t *testing.T) {
+	for _, raw := range []string{"f=dst_cc:DEU", "f=dst_cc:1x", "f=src_asn:abc", "f=src_org:Hetzner", "f=raw_head:x", "f=extra.bogus:x"} {
+		v, err := url.ParseQuery(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = Parse(v, now)
+		var qe *Error
+		if !errors.As(err, &qe) {
+			t.Errorf("%s: err = %v, want *Error", raw, err)
+		}
+	}
+}

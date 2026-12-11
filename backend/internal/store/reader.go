@@ -133,6 +133,21 @@ func fieldCond(fc query.FieldCond) (string, []any, error) {
 			nums[i] = n
 		}
 		cond, args = fc.Field+" IN (?)", []any{nums}
+	case virtualCols[fc.Field].filterable:
+		v := virtualCols[fc.Field]
+		if v.kind == "u32" {
+			nums := make([]uint64, len(fc.Values))
+			for i, s := range fc.Values {
+				n, err := strconv.ParseUint(s, 10, 32)
+				if err != nil {
+					return "", nil, fmt.Errorf("store: %s sayısal değil: %w", fc.Field, err)
+				}
+				nums[i] = n
+			}
+			cond, args = v.expr+" IN (?)", []any{nums}
+		} else {
+			cond, args = v.expr+" IN (?)", []any{fc.Values}
+		}
 	case ipCols[fc.Field]:
 		parts := make([]string, len(fc.Values))
 		for i, v := range fc.Values {

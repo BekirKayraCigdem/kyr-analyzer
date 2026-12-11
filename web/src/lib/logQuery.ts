@@ -36,6 +36,20 @@ export const FILTER_FIELDS: { name: string; label: string }[] = [
   { name: "trans_port", label: "NAT port" },
   { name: "proto", label: "Protokol" },
   { name: "sessionid", label: "Oturum ID" },
+  { name: "src_cc", label: "Kaynak ülke (DB-IP)" },
+  { name: "dst_cc", label: "Hedef ülke (DB-IP)" },
+  { name: "src_asn", label: "Kaynak ASN" },
+  { name: "dst_asn", label: "Hedef ASN" },
+  { name: "extra.vpntunnel", label: "VPN tüneli" },
+  { name: "extra.tunnelid", label: "Tünel ID" },
+  { name: "extra.tunneltype", label: "Tünel türü" },
+  { name: "extra.remip", label: "Uzak IP" },
+  { name: "extra.locip", label: "Yerel IP" },
+  { name: "extra.xauthuser", label: "VPN kullanıcısı" },
+  { name: "extra.xauthgroup", label: "VPN grubu" },
+  { name: "extra.assignip", label: "Atanan IP" },
+  { name: "extra.status", label: "Durum" },
+  { name: "extra.reason", label: "Neden" },
 ];
 
 // backend/internal/store/logs.go logColKinds (sabit kopya).
@@ -48,6 +62,9 @@ export const LOG_COLUMNS: string[] = [
   "devid", "devname", "vd", "logid", "type", "subtype", "level", "action", "policyname", "poluuid", "service",
   "srcintf", "dstintf", "srcintfrole", "dstintfrole", "srccountry", "dstcountry", "app", "appcat", "user",
   "hostname", "url", "attack", "severity", "virus", "crlevel", "msg", "trandisp", "transport",
+  "src_cc", "dst_cc", "src_asn", "dst_asn", "src_org", "dst_org",
+  "extra.vpntunnel", "extra.tunnelid", "extra.tunneltype", "extra.remip", "extra.locip", "extra.xauthuser", "extra.xauthgroup", "extra.assignip", "extra.status", "extra.reason",
+  "raw_head",
 ];
 
 // backend defaultLogColumns.

@@ -44,7 +44,7 @@ describe("logQuery", () => {
     expect(logQueryToApiParams({ filters: [], q: "", cols: ["srcip", "dstip"] }, g).get("columns")).toBe("srcip,dstip");
   });
   it("listeler tutarlı", () => {
-    expect(FILTER_FIELDS).toHaveLength(33);
+    expect(FILTER_FIELDS).toHaveLength(47);
     expect(LOG_COLUMNS).toContain("ts");
     for (const c of DEFAULT_COLUMNS) expect(LOG_COLUMNS).toContain(c);
   });

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -287,4 +289,44 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 func ctxT(t *testing.T) (context.Context, context.CancelFunc) {
 	t.Helper()
 	return context.WithTimeout(context.Background(), 30*time.Second)
+}
+
+func TestLogColumns_Virtual(t *testing.T) {
+	cols, err := logColumns([]string{"src_cc", "dst_org", "extra.remip", "raw_head"})
+	if err != nil || len(cols) != 5 {
+		t.Fatalf("cols = %v err = %v", cols, err)
+	}
+	for _, bad := range []string{"extra.bogus", "extra", "src_cc; DROP"} {
+		var qe *query.Error
+		if _, err := logColumns([]string{bad}); !errors.As(err, &qe) {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+}
+
+func TestBuildWhere_VirtualField(t *testing.T) {
+	f := query.Filter{From: time.Unix(0, 0), To: time.Unix(10, 0), Fields: []query.FieldCond{
+		{Field: "dst_cc", Values: []string{"DE"}},
+		{Field: "src_asn", Values: []string{"64500"}},
+		{Field: "extra.vpntunnel", Values: []string{"hq"}},
+	}}
+	sql, args, err := buildWhere(f, query.Raw, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		"dictGetOrDefault('geo_country_dict','cc', dstip, '') IN (?)",
+		"dictGetOrDefault('geo_asn_dict','asn', srcip, toUInt32(0)) IN (?)",
+		"extra['vpntunnel'] IN (?)",
+	} {
+		if !strings.Contains(sql, w) {
+			t.Errorf("SQL %q içermiyor: %s", w, w)
+		}
+	}
+	if !reflect.DeepEqual(args[2], []string{"DE"}) {
+		t.Errorf("args = %v", args)
+	}
+	if _, _, err := buildWhere(query.Filter{From: f.From, To: f.To, Fields: []query.FieldCond{{Field: "src_org", Values: []string{"x"}}}}, query.Raw, false); err == nil {
+		t.Error("src_org süzgeci hata vermeli")
+	}
 }

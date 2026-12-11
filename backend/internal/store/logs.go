@@ -71,7 +71,7 @@ func logColumns(req []string) ([]string, error) {
 	cols := []string{"ts"}
 	seen := map[string]bool{"ts": true}
 	for _, c := range req {
-		if _, ok := logColKinds[c]; !ok {
+		if _, ok := colKind(c); !ok {
 			return nil, &query.Error{Msg: fmt.Sprintf("geçersiz kolon: %q", c)}
 		}
 		if !seen[c] {
@@ -208,7 +208,7 @@ func (r *Reader) SearchLogs(ctx context.Context, q LogQuery) (LogPage, error) {
 		w2 += " AND (ts < fromUnixTimestamp64Milli(?, 'UTC') OR (ts = fromUnixTimestamp64Milli(?, 'UTC') AND " + rowHash + " < ?))"
 		a2 = append(a2, curTs, curTs, curH)
 	}
-	sql := "SELECT " + strings.Join(cols, ", ") + ", " + rowHash + " AS h FROM logs WHERE " + w2 +
+	sql := "SELECT " + selectExprs(cols) + ", " + rowHash + " AS h FROM logs WHERE " + w2 +
 		" ORDER BY ts DESC, h DESC LIMIT " + lim
 	out, err := r.queryRows(ctx, sql, a2, cols, nil)
 	if err != nil {
@@ -235,7 +235,7 @@ func (r *Reader) queryRows(ctx context.Context, sql string, args []any, cols []s
 		dests := make([]any, 0, len(names)+1)
 		convs := make([]func() any, 0, len(names))
 		for _, c := range names {
-			kind := logColKinds[c]
+			kind, _ := colKind(c)
 			switch c {
 			case "extra":
 				kind = "map"

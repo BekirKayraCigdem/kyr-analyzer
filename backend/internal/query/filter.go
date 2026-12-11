@@ -49,6 +49,7 @@ const (
 	kindString fieldKind = iota
 	kindIP
 	kindUint
+	kindCC // 2 harf ülke kodu (büyük harfe çevrilir)
 )
 
 // bits yalnızca kindUint için tip genişliğidir.
@@ -74,7 +75,19 @@ func init() {
 	allowedFields["trans_port"] = fieldSpec{kindUint, 16}
 	allowedFields["proto"] = fieldSpec{kindUint, 8}
 	allowedFields["sessionid"] = fieldSpec{kindUint, 64}
+	// Sanal alanlar (store.virtualCols ile aynı adlar). src_org/dst_org/raw_head süzülemez.
+	allowedFields["src_cc"] = fieldSpec{kind: kindCC}
+	allowedFields["dst_cc"] = fieldSpec{kind: kindCC}
+	allowedFields["src_asn"] = fieldSpec{kindUint, 32}
+	allowedFields["dst_asn"] = fieldSpec{kindUint, 32}
+	for _, k := range ExtraKeys {
+		allowedFields["extra."+k] = fieldSpec{kind: kindString}
+	}
 }
+
+// ExtraKeys extra map'inden sanal alan olarak açılan sabit anahtarlardır
+// (VPN sekmesi).
+var ExtraKeys = strings.Fields("vpntunnel tunnelid tunneltype remip locip xauthuser xauthgroup assignip status reason")
 
 // Parse sorgu parametrelerini doğrular. Hatalar *Error döner.
 func Parse(v url.Values, now time.Time) (Filter, error) {
@@ -176,6 +189,11 @@ func (f *Filter) addField(raw string) error {
 	case kindUint:
 		if _, err := strconv.ParseUint(val, 10, spec.bits); err != nil {
 			return errf("geçersiz sayısal değer: " + name)
+		}
+	case kindCC:
+		val = strings.ToUpper(val)
+		if len(val) != 2 || val[0] < 'A' || val[0] > 'Z' || val[1] < 'A' || val[1] > 'Z' {
+			return errf("geçersiz ülke kodu (2 harf): " + name)
 		}
 	}
 	for i := range f.Fields {
