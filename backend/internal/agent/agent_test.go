@@ -147,9 +147,14 @@ func TestBackupDownload_ServesZip(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(ex, "kyr-20261210-010000.zip"), []byte("newer"), 0o644)
 	_ = os.WriteFile(filepath.Join(ex, "kyr-20261210-010000.zip.tmp"), []byte("x"), 0o644)
 	_ = os.WriteFile(filepath.Join(ex, "baska.txt"), []byte("x"), 0o644)
+	// Ad yerel saatle (host TZ) yazılır; Created dosyanın mtime'ından gelir.
+	mt := time.Date(2026, 12, 9, 22, 0, 5, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(ex, "kyr-20261210-010000.zip"), mt, mt); err != nil {
+		t.Fatal(err)
+	}
 	l, err := c.Backups()
 	if err != nil || len(l) != 2 || l[0].Name != "kyr-20261210-010000.zip" || l[0].Size != 5 ||
-		!l[0].Created.Equal(time.Date(2026, 12, 10, 1, 0, 0, 0, time.UTC)) {
+		!l[0].Created.Equal(mt) {
 		t.Fatalf("liste: %+v %v", l, err)
 	}
 	f, fi, err := c.OpenBackup("kyr-20261209-010000.zip")
@@ -216,7 +221,7 @@ func TestStatus_RealAgentOutput(t *testing.T) {
 	run("aaa111|2026-12-10T10:00:00+03:00|bir\nbbb222|bozuk-tarih|iki\n", "check", "1", "", "2",
 		"ccc333|2026-12-10T09:00:00+00:00|cur", "ddd444|2026-12-10T11:00:00+00:00|rem")
 	run("", "job", "20261210-110000-abc123", "update", "1", "2026-12-10T11:00:00Z", "2026-12-10T11:01:00Z", "admin", "p1", "n1", "")
-	run("", "running", "backup", "20261210-120000-abc123", "2026-12-10T12:00:00Z", "admin")
+	run("", "running", "backup", "20261210-120000-abc123", time.Now().UTC().Format(time.RFC3339), "admin")
 	st, err := c.Status()
 	if err != nil {
 		t.Fatalf("gerçek status.json okunamadı: %v", err)
@@ -257,5 +262,27 @@ func TestOpen_RefusesSymlinkAndFifo(t *testing.T) {
 	}
 	if _, err := c.JobLog(id2); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("fifo log: %v", err)
+	}
+}
+
+func TestStatus_StaleRunningIgnored(t *testing.T) {
+	c := newClient(t)
+	// 2 saatten eski "running": ajan öldürülmüş sayılır (yeniden başlatmasız kill).
+	writeStatus(t, c, t0, `{"job":"update","id":"20261210-095900-abc123","started":"2026-12-10T09:59:00Z","requested_by":"a"}`)
+	st, err := c.Status()
+	if err != nil || st.Running != nil {
+		t.Fatalf("bayat running: %+v %v", st.Running, err)
+	}
+	if _, err := c.Request("check", "admin"); err != nil {
+		t.Fatalf("bayat running isteği engellememeli: %v", err)
+	}
+	// 2 saatten genç: sürüyor sayılır.
+	c2 := newClient(t)
+	writeStatus(t, c2, t0, `{"job":"update","id":"20261210-100100-abc123","started":"2026-12-10T10:01:00Z","requested_by":"a"}`)
+	if st, err := c2.Status(); err != nil || st.Running == nil {
+		t.Fatalf("taze running: %+v %v", st.Running, err)
+	}
+	if _, err := c2.Request("check", "admin"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("taze running: %v", err)
 	}
 }

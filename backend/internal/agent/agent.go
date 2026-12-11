@@ -27,12 +27,16 @@ var (
 const (
 	// StaleAfter bu süreden eski kalp atışı ajanı yok sayar (ajan en fazla 6 saatte bir yazar).
 	StaleAfter = 7 * time.Hour
+	// RunningStaleAfter bu süreden eski "running" kaydı yok sayılır: ajan yeniden başlatmasız
+	// öldürüldüyse (systemctl stop, OOM) kayıt ajan kilidi yeniden alana dek kalır ve panel
+	// isteği hiç yazamaz. En uzun iş (güncelleme derlemesi) bunun çok altındadır.
+	RunningStaleAfter = 2 * time.Hour
 	logTail    = 64 << 10
 )
 
 var (
 	idRe     = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z0-9]{6}$`)
-	backupRe = regexp.MustCompile(`^kyr-([0-9]{8}-[0-9]{6})\.zip$`)
+	backupRe = regexp.MustCompile(`^kyr-[0-9]{8}-[0-9]{6}\.zip$`)
 	jobs     = []string{"check", "update", "backup"}
 )
 
@@ -118,6 +122,9 @@ func (c *Client) Status() (Status, error) {
 	}
 	if c.now().Sub(st.AgentHeartbeat) > StaleAfter {
 		return Status{}, ErrNoAgent
+	}
+	if r := st.Running; r != nil && r.Started != nil && c.now().Sub(*r.Started) > RunningStaleAfter {
+		st.Running = nil
 	}
 	return st, nil
 }
@@ -206,19 +213,15 @@ func (c *Client) Backups() ([]Backup, error) {
 	}
 	out := []Backup{}
 	for _, e := range ents {
-		m := backupRe.FindStringSubmatch(e.Name())
-		if m == nil || !e.Type().IsRegular() {
+		if !backupRe.MatchString(e.Name()) || !e.Type().IsRegular() {
 			continue
 		}
 		fi, err := e.Info()
 		if err != nil {
 			continue
 		}
-		t, err := time.Parse("20060102-150405", m[1])
-		if err != nil {
-			continue
-		}
-		out = append(out, Backup{Name: e.Name(), Size: fi.Size(), Created: t})
+		// Addaki zaman host'un yerel saatidir (konteyner UTC); mtime gerçek oluşturma anıdır.
+		out = append(out, Backup{Name: e.Name(), Size: fi.Size(), Created: fi.ModTime().UTC()})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
 	return out, nil
