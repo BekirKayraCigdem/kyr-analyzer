@@ -77,3 +77,11 @@ export async function apiPatch(path: string, body: unknown): Promise<void> {
 export async function apiDelete(path: string): Promise<void> {
   await request(path, { method: "DELETE" });
 }
+
+// Çok parçalı dosya yükleme. Content-Type ayarlanmaz: tarayıcı multipart sınırını kendisi koyar.
+export async function apiUpload<T>(path: string, file: File): Promise<T> {
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await request(path, { method: "POST", body: fd });
+  return (await readBody(res)) as T;
+}

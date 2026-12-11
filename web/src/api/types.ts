@@ -180,3 +180,12 @@ export type IpInfo = {
   threats: number;
   geo: { loaded: boolean; version: string };
 };
+
+export type GeoSet = { version: string; loaded_at: string | null; rows: number; size: number };
+export type GeoipStatus = {
+  sets: { country: GeoSet; asn: GeoSet; city: GeoSet };
+  last_check: string | null;
+  last_error: string;
+  running: boolean;
+  auto_update: boolean;
+};

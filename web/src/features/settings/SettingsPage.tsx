@@ -9,6 +9,7 @@ import { CollectorHealth } from "./CollectorHealth";
 import { DiskStatus } from "./DiskStatus";
 import { BackupsTab } from "./BackupsTab";
 import { UsersPage } from "../users/UsersPage";
+import { GeoipSection } from "./GeoipSection";
 import { SettingsForm } from "./SettingsForm";
 
 type Tab = "general" | "users" | "backups";
@@ -77,6 +78,9 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
           </>
         )}
       </Box>
+      <AdminOnly>
+        <GeoipSection />
+      </AdminOnly>
       <Box title="Toplayıcı sağlığı" isLoading={sys.isLoading} error={sys.error} empty={!s}>
         {s && <CollectorHealth sys={s} />}
       </Box>

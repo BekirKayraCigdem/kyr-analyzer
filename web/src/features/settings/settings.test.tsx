@@ -302,3 +302,85 @@ describe("Kabul modu genel formda değiştirilmez", () => {
     expect(link.closest("p")).toHaveTextContent("Cihaz kabul modu Cihazlar sayfasından değiştirilir");
   });
 });
+
+describe("IP veritabanı bölümü", () => {
+  const set = (version: string, rows = 0, size = 0) => ({ version, loaded_at: version ? "2026-12-01T10:00:00Z" : null, rows, size });
+  const status = (o: object = {}) => ({
+    sets: { country: set("2026-12", 250000, 5e6), asn: set(""), city: set("2026-11", 100, 1024) },
+    last_check: "2026-12-10T08:00:00Z", last_error: "", running: false, auto_update: true, ...o,
+  });
+  function geoSetup(o: { role?: string; statuses?: object[]; update?: () => Response; upload?: (f: File) => Response } = {}) {
+    const seq = [...(o.statuses ?? [status()])];
+    const calls: { url: string; init?: RequestInit }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url === "/api/auth/me") return ok({ username: "k", role: o.role ?? "yonetici" });
+      if (url === "/api/geoip/update") return o.update ? o.update() : new Response(JSON.stringify({ data: { started: true } }), { status: 202 });
+      if (url === "/api/geoip/upload") return o.upload ? o.upload((init!.body as FormData).get("file") as File) : ok(status());
+      if (url === "/api/geoip") return ok(seq.length > 1 ? seq.shift() : seq[0]);
+      if (url === "/api/settings/schema") return ok({ defs, presets });
+      if (url === "/api/settings") return ok({ values, applied });
+      if (url.startsWith("/api/system")) return ok(system());
+      return ok([]);
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><SettingsPage /></QueryClientProvider>);
+    return { calls };
+  }
+
+  it("geoip section shows versions and error", async () => {
+    geoSetup({ statuses: [status({ last_error: "indirme başarısız" })] });
+    expect(await screen.findByText("IP veritabanı (DB-IP Lite)")).toBeTruthy();
+    const country = (await screen.findByText("Ülke")).closest("tr")!;
+    expect(within(country).getByText("2026-12")).toBeTruthy();
+    const asn = screen.getByText("Kurum (ASN)").closest("tr")!;
+    expect(within(asn).getByText("Yüklenmedi")).toBeTruthy();
+    expect(screen.getByText("Şehir")).toBeTruthy();
+    expect(screen.getByText(/Son denetim/)).toBeTruthy();
+    expect(screen.getByText(/indirme başarısız/).className).toMatch(/form-error/);
+    expect(screen.getByText("IP verisi: DB-IP.com")).toBeTruthy();
+  });
+
+  it("update now polls until not running", async () => {
+    const { calls } = geoSetup({ statuses: [status(), status({ running: true }), status({ running: true }), status({ running: false })] });
+    const btn = await screen.findByRole("button", { name: "Şimdi güncelle" });
+    fireEvent.click(btn);
+    const busy = await screen.findByRole("button", { name: "Güncelleniyor…" });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(calls.some((c) => c.url === "/api/geoip/update" && c.init?.method === "POST")).toBe(true);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Şimdi güncelle" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 12000 });
+  }, 15000);
+
+  it("update now shows 409 message", async () => {
+    geoSetup({ update: () => new Response(JSON.stringify({ error: "Güncelleme zaten sürüyor" }), { status: 409 }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Şimdi güncelle" }));
+    expect(await screen.findByText("Güncelleme zaten sürüyor")).toBeTruthy();
+  });
+
+  it("upload sends multipart and shows result", async () => {
+    const { calls } = geoSetup({
+      upload: (f) => f.name.startsWith("bad")
+        ? new Response(JSON.stringify({ error: "Dosya adı tanınmadı" }), { status: 400 })
+        : ok(status()),
+    });
+    const input = (await screen.findByLabelText("Dosya yükle")) as HTMLInputElement;
+    expect(input.multiple).toBe(true);
+    expect(input.accept).toBe(".csv,.gz,.mmdb");
+    const a = new File(["x"], "dbip-country-lite-2026-12.csv.gz");
+    const b = new File(["y"], "bad.csv");
+    fireEvent.change(input, { target: { files: [a, b] } });
+    expect(await screen.findByText(/dbip-country-lite-2026-12\.csv\.gz/)).toBeTruthy();
+    expect(await screen.findByText(/bad\.csv.*Dosya adı tanınmadı/)).toBeTruthy();
+    const ups = calls.filter((c) => c.url === "/api/geoip/upload");
+    expect(ups).toHaveLength(2);
+    expect(ups[0].init?.body).toBeInstanceOf(FormData);
+    expect((ups[0].init?.headers as Record<string, string> | undefined)?.["Content-Type"]).toBeUndefined();
+  });
+
+  it("viewer does not see section", async () => {
+    const { calls } = geoSetup({ role: "izleyici" });
+    await screen.findByTestId("settings-form");
+    expect(screen.queryByText("IP veritabanı (DB-IP Lite)")).toBeNull();
+    expect(calls.some((c) => c.url === "/api/geoip")).toBe(false);
+  });
+});
