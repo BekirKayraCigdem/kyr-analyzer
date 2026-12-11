@@ -9,6 +9,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
+	"kyr-analyzer/backend/internal/geoip"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
 )
@@ -146,5 +147,122 @@ func TestGeoMigrationMatchesPrivateRanges(t *testing.T) {
 			t.Errorf("got %v want %v", got, want)
 			break
 		}
+	}
+}
+
+func countRows(t *testing.T, conn driver.Conn, table string) uint64 {
+	t.Helper()
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	var n uint64
+	q1(t, ctx, conn, "SELECT count() FROM "+table, &n)
+	return n
+}
+
+func dictCC(t *testing.T, conn driver.Conn, ip string) string {
+	t.Helper()
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	var cc string
+	q1(t, ctx, conn, "SELECT dictGetOrDefault('geo_country_dict','cc', toIPv6('::ffff:"+ip+"'), '')", &cc)
+	return cc
+}
+
+func TestImportCountry_SwapAndReload(t *testing.T) {
+	old := minImportRows
+	minImportRows = 2
+	t.Cleanup(func() { minImportRows = old })
+	r, conn, _ := geoReader(t)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	n, err := r.ImportCountry(ctx, func(emit func(geoip.CountryRow) error) error {
+		for _, row := range []geoip.CountryRow{{Prefix: "::ffff:1.2.3.0/120", CC: "DE"}, {Prefix: "::ffff:5.6.0.0/112", CC: "FR"}, {Prefix: "2a00::/16", CC: "SE"}} {
+			if err := emit(row); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil || n != 3 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if got := countRows(t, conn, "geo_country"); got != uint64(3+len(PrivateRanges)) {
+		t.Errorf("geo_country satır = %d", got)
+	}
+	if cc := dictCC(t, conn, "1.2.3.9"); cc != "DE" {
+		t.Errorf("1.2.3.9 = %q", cc)
+	}
+	if cc := dictCC(t, conn, "192.168.1.1"); cc != "XL" {
+		t.Errorf("tohum korunmalı: %q", cc)
+	}
+	// ikinci içe aktarma eski satırları atar
+	if _, err := r.ImportCountry(ctx, func(emit func(geoip.CountryRow) error) error {
+		for _, p := range []string{"::ffff:9.9.9.0/120", "::ffff:9.9.8.0/120"} {
+			if err := emit(geoip.CountryRow{Prefix: p, CC: "US"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if cc := dictCC(t, conn, "1.2.3.9"); cc != "" {
+		t.Errorf("eski satır kalmamalı: %q", cc)
+	}
+	if cc := dictCC(t, conn, "9.9.9.9"); cc != "US" {
+		t.Errorf("9.9.9.9 = %q", cc)
+	}
+}
+
+func TestImportCountry_TooFewRowsKeepsOld(t *testing.T) {
+	r, conn, _ := geoReader(t) // minImportRows varsayılan (10000)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	if err := conn.Exec(ctx, "INSERT INTO geo_country (prefix, cc) VALUES ('::ffff:1.2.3.0/120', 'DE')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ReloadGeoDicts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := countRows(t, conn, "geo_country")
+	_, err := r.ImportCountry(ctx, func(emit func(geoip.CountryRow) error) error {
+		return emit(geoip.CountryRow{Prefix: "::ffff:7.7.7.0/120", CC: "XX"})
+	})
+	if err == nil {
+		t.Fatal("hata bekleniyordu")
+	}
+	if got := countRows(t, conn, "geo_country"); got != before {
+		t.Errorf("satır %d -> %d", before, got)
+	}
+	if cc := dictCC(t, conn, "1.2.3.9"); cc != "DE" {
+		t.Errorf("eski sözlük bozuldu: %q", cc)
+	}
+	if cc := dictCC(t, conn, "7.7.7.7"); cc != "" {
+		t.Errorf("yeni veri sızdı: %q", cc)
+	}
+}
+
+func TestImportASN_Swap(t *testing.T) {
+	old := minImportRows
+	minImportRows = 1
+	t.Cleanup(func() { minImportRows = old })
+	r, conn, _ := geoReader(t)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	n, err := r.ImportASN(ctx, func(emit func(geoip.ASNRow) error) error {
+		return emit(geoip.ASNRow{Prefix: "::ffff:1.2.3.0/120", ASN: 64500, Org: "Test, Inc."})
+	})
+	if err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	var asn uint32
+	var org string
+	ctx2, c2 := ctxT(t)
+	defer c2()
+	if err := conn.QueryRow(ctx2, "SELECT dictGet('geo_asn_dict','asn', toIPv6('::ffff:1.2.3.4')), dictGet('geo_asn_dict','org', toIPv6('::ffff:1.2.3.4'))").Scan(&asn, &org); err != nil {
+		t.Fatal(err)
+	}
+	if asn != 64500 || org != "Test, Inc." {
+		t.Errorf("asn=%d org=%q", asn, org)
 	}
 }

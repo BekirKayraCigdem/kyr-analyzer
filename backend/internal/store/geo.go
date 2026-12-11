@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"kyr-analyzer/backend/internal/geoip"
 	"kyr-analyzer/backend/internal/query"
 )
 
@@ -97,4 +98,102 @@ func (r *Reader) ReloadGeoDicts(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// minImportRows içe aktarmada kabul edilen en az satır sayısıdır; bunun altı
+// bozuk/boş dosya sayılır ve takas yapılmaz. Testlerde düşürülebilir.
+var minImportRows = 10000
+
+const geoBatchSize = 50000
+
+// ImportCountry geo_country tablosunu rows'tan gelen satırlarla (ve PrivateRanges ile)
+// stage tablosu üzerinden atomik olarak yeniler, sonra sözlükleri yeniden yükler.
+func (r *Reader) ImportCountry(ctx context.Context, rows func(emit func(geoip.CountryRow) error) error) (int, error) {
+	return importGeo(ctx, r, "geo_country", "(prefix, cc)", rows,
+		func(b interface{ Append(...any) error }, v geoip.CountryRow) error { return b.Append(v.Prefix, v.CC) },
+		func(add func(geoip.CountryRow) error) error {
+			for _, pr := range PrivateRanges {
+				if err := add(geoip.CountryRow{Prefix: pr.Prefix, CC: pr.CC}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+}
+
+// ImportASN geo_asn tablosunu ImportCountry ile aynı yöntemle yeniler.
+func (r *Reader) ImportASN(ctx context.Context, rows func(emit func(geoip.ASNRow) error) error) (int, error) {
+	return importGeo(ctx, r, "geo_asn", "(prefix, asn, org)", rows,
+		func(b interface{ Append(...any) error }, v geoip.ASNRow) error {
+			return b.Append(v.Prefix, v.ASN, v.Org)
+		},
+		nil)
+}
+
+// importGeo ortak içe aktarma akışıdır: stage'i boşalt, doldur, eşik kontrolü, EXCHANGE, sözlük yenile.
+// Dönen sayı, kaynaktan gelen satır sayısıdır (tohum/özel aralıklar hariç).
+func importGeo[T any](ctx context.Context, r *Reader, table, cols string,
+	rows func(emit func(T) error) error,
+	appendRow func(b interface{ Append(...any) error }, v T) error,
+	seeds func(add func(T) error) error,
+) (int, error) {
+	stage := table + "_stage"
+	if err := r.conn.Exec(ctx, "CREATE TABLE IF NOT EXISTS "+stage+" AS "+table); err != nil {
+		return 0, fmt.Errorf("geo stage tablosu: %w", err)
+	}
+	if err := r.conn.Exec(ctx, "TRUNCATE TABLE "+stage); err != nil {
+		return 0, fmt.Errorf("geo stage temizlenemedi: %w", err)
+	}
+	batch, err := r.conn.PrepareBatch(ctx, "INSERT INTO "+stage+" "+cols)
+	if err != nil {
+		return 0, fmt.Errorf("geo toplu ekleme: %w", err)
+	}
+	pending, sent := 0, false
+	add := func(v T) error {
+		if err := appendRow(batch, v); err != nil {
+			return err
+		}
+		pending++
+		if pending >= geoBatchSize {
+			if err := batch.Send(); err != nil {
+				return err
+			}
+			sent = true
+			pending = 0
+			if batch, err = r.conn.PrepareBatch(ctx, "INSERT INTO "+stage+" "+cols); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	n := 0
+	fail := func(err error) (int, error) {
+		_ = batch.Abort()
+		return 0, err
+	}
+	if err := rows(func(v T) error { n++; return add(v) }); err != nil {
+		return fail(err)
+	}
+	if n < minImportRows {
+		return fail(fmt.Errorf("geo dosyası çok az satır içeriyor (%d < %d); mevcut veri korundu", n, minImportRows))
+	}
+	if seeds != nil {
+		if err := seeds(add); err != nil {
+			return fail(err)
+		}
+	}
+	if pending > 0 || !sent {
+		if err := batch.Send(); err != nil {
+			return 0, fmt.Errorf("geo toplu ekleme: %w", err)
+		}
+	} else {
+		_ = batch.Abort()
+	}
+	if err := r.conn.Exec(ctx, "EXCHANGE TABLES "+stage+" AND "+table); err != nil {
+		return 0, fmt.Errorf("geo tabloları takas edilemedi: %w", err)
+	}
+	if err := r.ReloadGeoDicts(ctx); err != nil {
+		return n, err
+	}
+	return n, nil
 }
