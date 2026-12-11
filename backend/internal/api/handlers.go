@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/internal/geoip"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
@@ -257,5 +258,10 @@ func (s *server) system(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, envelope{Data: toSystem(si)})
+	sys := toSystem(si)
+	if s.GeoIP != nil {
+		gs := s.GeoIP.Status()
+		sys.GeoipVersion, sys.GeoipError = gs.Sets[geoip.SetCountry].Version, gs.LastError
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: sys})
 }

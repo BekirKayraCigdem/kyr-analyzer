@@ -76,6 +76,9 @@ func TestLoadAPI_Defaults(t *testing.T) {
 	if c.AgentDir != "/data/agent" {
 		t.Errorf("AgentDir = %q", c.AgentDir)
 	}
+	if c.GeoIPDir != "/data/geoip" {
+		t.Errorf("GeoIPDir = %q", c.GeoIPDir)
+	}
 	if c.ClickHouseAddr != "clickhouse:9000" || c.ClickHouseDB != "kyr" || c.ClickHouseUser != "kyr" || c.ClickHousePassword != "pw" {
 		t.Errorf("clickhouse varsayilanlari: %+v", c)
 	}

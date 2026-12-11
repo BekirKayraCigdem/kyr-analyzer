@@ -43,4 +43,7 @@ var defs = []Def{
 		Help: "Yalnız kayıtlı cihazlar seçilirse kayıtsız göndericilerin logları saklanmaz; sayılır ve Cihazlar sayfasında listelenir.",
 		Kind: KindEnum, Default: "auto", Enum: []EnumOpt{
 			{"auto", "Herkesi kabul et"}, {"registered", "Yalnız kayıtlı cihazlar"}}},
+	{Key: "geoip.auto_update", Module: "geoip", Label: "IP veritabanını otomatik güncelle",
+		Help: "Açıkken DB-IP Lite verisi ayda bir indirilir. Kapalıyken yalnızca elle yükleme yapılır.",
+		Kind: KindBool, Default: true},
 }

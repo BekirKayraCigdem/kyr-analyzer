@@ -230,6 +230,9 @@ var writeRoutes = []struct{ Method, Path string }{
 	{"POST", "/api/backups"},
 	{"GET", "/api/backups"},
 	{"GET", "/api/backups/kyr-20261210-120000.zip"},
+	{"GET", "/api/geoip"},
+	{"POST", "/api/geoip/update"},
+	{"POST", "/api/geoip/upload"},
 }
 
 func TestViewerGets403OnEveryWrite(t *testing.T) {

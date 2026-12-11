@@ -20,6 +20,7 @@ import (
 	"kyr-analyzer/backend/internal/api"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/config"
+	"kyr-analyzer/backend/internal/geoip"
 	"kyr-analyzer/backend/internal/settings"
 	"kyr-analyzer/backend/internal/store"
 	"kyr-analyzer/backend/migrations"
@@ -112,8 +113,31 @@ func run(log *slog.Logger) error {
 	})
 	go a.Run(sigCtx)
 
+	// Yalnız API indirir; içe aktarma yazma yetkili bağlantıyla yapılır. Otomatik güncelleme ayarı canlı okunur.
+	setStore := settings.NewStore(wconn)
+	geoUpd := geoip.NewUpdater(cfg.GeoIPDir, store.NewReader(wconn), func(ctx context.Context) bool {
+		v, err := setStore.Load(ctx)
+		if err != nil {
+			return false
+		}
+		b, ok := v["geoip.auto_update"].(bool)
+		return ok && b
+	}, time.Now, geoip.DefaultBaseURL, nil)
+	defer geoUpd.Close()
+	go func() {
+		// Sözlükler hazır olmadan içe aktarma denenmesin.
+		for !ready.Load() {
+			select {
+			case <-sigCtx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		}
+		geoUpd.Run(sigCtx)
+	}()
+
 	handler := api.NewRouter(api.Options{
-		Store: store.NewReader(conn), Settings: settings.NewStore(wconn), Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
+		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})

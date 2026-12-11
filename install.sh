@@ -518,6 +518,9 @@ prepare_data_dirs() {
   run mkdir -p "$d/agent/requests" "$d/agent/jobs" "$d/agent/exports"
   run chmod 0755 "$d/agent" "$d/agent/requests" "$d/agent/jobs" "$d/agent/exports"
   run chown "$API_UID:$API_UID" "$d/agent/requests"
+  # IP veritabanı (DB-IP Lite) dosyaları: yalnız API yazar.
+  run mkdir -p "$d/geoip"
+  run chown "$API_UID:$API_UID" "$d/geoip"
 }
 
 # agent.env yazar (mevcut olana dokunulmaz). Git kullanıcısı = klonun sahibi (root'a ait klonda root).

@@ -112,6 +112,7 @@ type env struct {
 	ready bool
 
 	agentDir string
+	geo      *fakeGeo
 }
 
 func newEnv(t *testing.T) *env { return newEnvTimeout(t, time.Second) }
@@ -125,6 +126,7 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers(), dev: newFakeDevices()}
 	now := func() time.Time { return fixedNow }
 	e.agentDir = t.TempDir()
+	e.geo = newFakeGeo(t)
 	for _, sub := range []string{"requests", "jobs", "exports"} {
 		if err := os.Mkdir(filepath.Join(e.agentDir, sub), 0o755); err != nil {
 			t.Fatal(err)
@@ -148,6 +150,7 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 		Users:        e.users,
 		Devices:      e.dev,
 		Agent:        &agent.Client{Dir: e.agentDir, Now: now},
+		GeoIP:        e.geo,
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },

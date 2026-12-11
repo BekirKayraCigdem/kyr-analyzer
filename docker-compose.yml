@@ -68,11 +68,13 @@ services:
     env_file: .env
     environment:
       KYR_AGENT_DIR: /data/agent
+      KYR_GEOIP_DIR: /data/geoip
       # web ile aynı kaynaktan (kabuk veya .env): Secure çerez TLS moduyla tutarlı kalır.
       KYR_TLS_MODE: ${KYR_TLS_MODE:-off}
     volumes:
       - ./data/agent:/data/agent:ro
       - ./data/agent/requests:/data/agent/requests
+      - ./data/geoip:/data/geoip
     entrypoint: ["/api"]
     expose: ["8080"]
     depends_on:

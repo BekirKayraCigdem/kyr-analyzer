@@ -127,6 +127,7 @@ type APIConfig struct {
 	CookieSecure      bool
 	QueryTimeout      time.Duration
 	AgentDir          string // host ajanı dizini (status.json, requests/, jobs/, exports/)
+	GeoIPDir          string // DB-IP dosyaları ve state.json
 }
 
 // tlsEnabled KYR_TLS_MODE değerinin TLS sonlandırdığını (internal, acme) söyler.
@@ -149,6 +150,7 @@ func LoadAPI() (APIConfig, error) {
 		CookieSecure: env.boolean("KYR_COOKIE_SECURE", tlsEnabled(os.Getenv("KYR_TLS_MODE"))),
 		QueryTimeout: env.dur("KYR_QUERY_TIMEOUT", 15*time.Second),
 		AgentDir:     str("KYR_AGENT_DIR", "/data/agent"),
+		GeoIPDir:     str("KYR_GEOIP_DIR", "/data/geoip"),
 	}
 	if c.ClickHousePassword == "" {
 		env.errs = append(env.errs, errors.New("CLICKHOUSE_PASSWORD zorunlu"))

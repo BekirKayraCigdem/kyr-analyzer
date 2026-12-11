@@ -163,6 +163,8 @@ type systemJSON struct {
 	Filtered24h    uint64       `json:"filtered_24h"`
 	Rejected1h     uint64       `json:"rejected_1h"`
 	Rejected24h    uint64       `json:"rejected_24h"`
+	GeoipVersion   string       `json:"geoip_version"`
+	GeoipError     string       `json:"geoip_error"`
 }
 
 func toSystem(s store.SystemInfo) systemJSON {
@@ -172,5 +174,5 @@ func toSystem(s store.SystemInfo) systemJSON {
 	}
 	return systemJSON{s.DiskTotal, s.DiskFree, s.DiskCap, tb, s.Ratio, ms(s.OldestLog), s.DailyGrowth, s.DaysLeft,
 		ms(s.CollectorLast), s.CollectorAlive, toCounters(s.Last1h), toCounters(s.Last24h),
-		s.Last1h.Filtered, s.Last24h.Filtered, s.Last1h.Rejected, s.Last24h.Rejected}
+		s.Last1h.Filtered, s.Last24h.Filtered, s.Last1h.Rejected, s.Last24h.Rejected, "", ""}
 }

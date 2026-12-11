@@ -57,6 +57,7 @@ type Options struct {
 	Users        auth.UserStore
 	Devices      DeviceAdmin
 	Agent        AgentClient
+	GeoIP        GeoUpdater
 	Now          func() time.Time
 	Log          *slog.Logger
 	QueryTimeout time.Duration
@@ -148,6 +149,9 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/backups", hf(s.backupsList), adminOnly)
 	route("POST", "/api/backups", s.requestJob("backup"), adminOnly)
 	route("GET", "/api/backups/{name}", hf(s.backupDownload), adminOnly)
+	route("GET", "/api/geoip", hf(s.geoipStatus), adminOnly)
+	route("POST", "/api/geoip/update", hf(s.geoipUpdate), adminOnly)
+	route("POST", "/api/geoip/upload", hf(s.geoipUpload), adminOnly)
 	for _, path := range order {
 		allow := strings.Join(allowed[path], ", ")
 		notAllowed := func(w http.ResponseWriter, r *http.Request) {
