@@ -7,7 +7,7 @@ type Props = { active: LogTabId; sub: TrafficSub; onTab: (id: LogTabId) => void;
 
 const nf = new Intl.NumberFormat("tr-TR", { useGrouping: true });
 const SUBS: { id: TrafficSub; label: string }[] = [
-  { id: "all", label: "Hepsi" },
+  { id: "all", label: "Tümü" },
   { id: "forward", label: "Forward" },
   { id: "local", label: "Local" },
 ];

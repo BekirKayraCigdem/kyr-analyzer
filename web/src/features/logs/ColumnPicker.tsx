@@ -6,7 +6,7 @@ type Props = { cols: string[]; defaultCols: string[]; onChange: (cols: string[])
 export function ColumnPicker({ cols, defaultCols, onChange }: Props) {
   const active = cols.length > 0 ? cols : defaultCols;
   const toggle = (c: string) => {
-    const next = active.includes(c) ? active.filter((x) => x !== c) : LOG_COLUMNS.filter((x) => x === c || active.includes(x));
+    const next = active.includes(c) ? active.filter((x) => x !== c) : [...active, c];
     onChange(next);
   };
   return (

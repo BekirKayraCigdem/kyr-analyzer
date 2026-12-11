@@ -71,7 +71,7 @@ export const LOG_COLUMNS: string[] = [
 export const DEFAULT_COLUMNS: string[] =
   "ts devname vd type subtype level action srcip srcport dstip dstport service app msg".split(" ");
 
-const EXTRA_LABELS: Record<string, string> = { src_org: "Kaynak kuruluş", dst_org: "Hedef kuruluş", raw_head: "Ham başlangıcı" };
+const EXTRA_LABELS: Record<string, string> = { src_org: "Kaynak kurum", dst_org: "Hedef kurum", raw_head: "Ham satır (ilk 300)" };
 export const columnLabel = (name: string): string =>
   FILTER_FIELDS.find((f) => f.name === name)?.label ?? EXTRA_LABELS[name] ?? name;
 

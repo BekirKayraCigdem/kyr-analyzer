@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { LogsPage } from "./LogsPage";
 import { LOG_TABS, tabCount } from "./tabs";
 
@@ -21,7 +21,15 @@ const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 2
 const bad = (status: number, error: string) => new Response(JSON.stringify({ error }), { status });
 
 function Loc() {
-  return <div data-testid="loc">{useLocation().search}</div>;
+  const nav = useNavigate();
+  return (
+    <>
+      <div data-testid="loc">{useLocation().search}</div>
+      <button type="button" onClick={() => nav(-1)}>
+        geri-test
+      </button>
+    </>
+  );
 }
 
 function setup(handler: (url: string) => Response, path = "/logs?range=24h") {
@@ -301,6 +309,9 @@ describe("Log sekmeleri", () => {
       expect(u).toContain("f=subtype%3Asystem");
     });
     expect(screen.queryByText(/subtype/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "geri-test" }));
+    await waitFor(() => expect(screen.getByTestId("loc").textContent).toContain("tab=traffic"));
+    expect(screen.getByTestId("loc").textContent).not.toContain("tab=system");
   });
 
   it("tab default columns and reset", async () => {
@@ -313,6 +324,15 @@ describe("Log sekmeleri", () => {
     expect(screen.getByTestId("loc").textContent).not.toContain("cols=");
     expect(await screen.findByText("Kaynak ülke (DB-IP)", { selector: "th" })).toBeInTheDocument();
     expect(screen.queryByText("duration", { selector: "th" })).toBeNull();
+  });
+
+  it("sütun seçimi mevcut sırayı korur: ekleme sona, çıkarma yerinde", async () => {
+    setup(withCounts(), "/logs?range=24h&cols=ts,srcip,dstip");
+    await screen.findByText("ip-1-a");
+    fireEvent.click(screen.getByLabelText("devname"));
+    expect(decodeURIComponent(screen.getByTestId("loc").textContent!)).toContain("cols=ts,srcip,dstip,devname");
+    fireEvent.click(screen.getByLabelText("Kaynak IP"));
+    expect(decodeURIComponent(screen.getByTestId("loc").textContent!)).toContain("cols=ts,dstip,devname");
   });
 
   it("503 IP veritabanı hatası gösterilir", async () => {
