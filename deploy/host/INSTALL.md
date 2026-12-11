@@ -151,3 +151,10 @@ journalctl -u kyr-agent.service -u kyr-agent-check.service -n 30
 ```
 
 Ajan yalnızca sabit işleri (`check`, `update`, `backup`) çalıştırır; git komutlarını `KYR_GIT_USER` ile, `docker compose` ve `make backup`'ı root ile çalıştırır. İş günlükleri `data/agent/jobs/<id>.log` altındadır.
+
+Güvenlik notları:
+
+- **`KYR_GIT_USER` bu sunucuda fiilen root yetkisindedir.** Ajan root olarak depodaki `deploy/host/kyr-agent.sh` dosyasını çalıştırır ve `git pull` ile gelen kodu root olarak derler; depoya yazabilen kullanıcı root olarak komut çalıştırabilir. Bu kullanıcıyı yalnız sunucu yöneticisine verin (install.sh kurulumlarında depo ve kullanıcı root'tur).
+- Ajan her çalışmada `data/agent`, `data/agent/jobs` ve `data/agent/exports` dizinlerini `root:root` yapar; yalnız `requests/` API'nin UID'ine ait kalır. `status.json` geçici dosyası symlink izlenmeden açılır.
+- Panelden alınan yedek, `data/clickhouse/backups/` içindeki zip'e sabit bağ (hardlink) olarak `exports/`'a konur; ek disk kullanmaz. Sabit bağ kurulamazsa kopya yalnızca boş yer zip boyutu + 1 GiB'tan fazlaysa yapılır, aksi halde iş "yedek kopyası için boş disk yetersiz" hatasıyla biter.
+- `kyr-agent.path` ve `kyr-agent.service` birimlerinde `StartLimitIntervalSec=0` vardır; `process` modu kilidi en çok 900 sn bekler, `git fetch`/`pull` `KYR_GIT_TIMEOUT` (varsayılan 300 sn) ile sınırlıdır. Bu birimleri daha önce kurduysanız yukarıdaki 3. adımı yeniden çalıştırıp `sudo systemctl daemon-reload` yapın.

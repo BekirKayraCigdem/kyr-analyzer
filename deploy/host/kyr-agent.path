@@ -1,5 +1,6 @@
 [Unit]
 Description=kyr-analyzer: panel istek dizinini izle
+StartLimitIntervalSec=0
 
 [Path]
 PathChanged=<KYR_DIR>/data/agent/requests

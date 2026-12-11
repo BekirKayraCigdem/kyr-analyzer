@@ -71,6 +71,22 @@ F
 #!/usr/bin/env bash
 echo "chown \$*" >> "$T/chown.log"
 F
+  cat > "$T/bin/timeout" <<F
+#!/usr/bin/env bash
+echo "timeout \$*" >> "\$KYR_FAKE_LOG"
+exec "$(command -v timeout)" "\$@"
+F
+  cat > "$T/bin/ln" <<F
+#!/usr/bin/env bash
+echo "ln \$*" >> "\$KYR_FAKE_LOG"
+[ -z "\${FAKE_LN_FAIL:-}" ] || { echo "ln: sahte hata" >&2; exit 1; }
+exec "$(command -v ln)" "\$@"
+F
+  cat > "$T/bin/df" <<F
+#!/usr/bin/env bash
+if [ -n "\${FAKE_DF_AVAIL:-}" ]; then printf 'Avail\\n%s\\n' "\$FAKE_DF_AVAIL"; exit 0; fi
+exec "$(command -v df)" "\$@"
+F
   chmod +x "$T/bin/"*
   cat > "$T/agent.env" <<E
 KYR_DIR=$T/repo
@@ -133,7 +149,7 @@ push_commit "yeni ozellik"
 prev=$(head_of)
 jreq $ID1 update
 agent process >"$T/out" 2>&1
-want=$'docker compose build api collector web\ndocker compose up -d --no-deps --force-recreate --wait collector\nconntrack\ndocker compose up -d --no-deps --force-recreate --wait api\ndocker compose up -d --no-deps --force-recreate --wait web'
+want=$'docker image inspect kyr-backend:local\ndocker tag kyr-backend:local kyr-backend:prev\ndocker image inspect kyr-web:local\ndocker tag kyr-web:local kyr-web:prev\ndocker compose build api collector web\ndocker compose up -d --no-deps --force-recreate --wait collector\nconntrack\ndocker compose up -d --no-deps --force-recreate --wait api\ndocker compose up -d --no-deps --force-recreate --wait web'
 check "update-ok: cagri sirasi" test "$(calls_of)" = "$want"
 check "update-ok: HEAD ilerledi" test "$(head_of)" = "$(git -C "$T/origin.git" rev-parse main)"
 check "update-ok: sonuc ok" pj_eq 's["last_jobs"][0]["ok"]' True
@@ -141,9 +157,10 @@ check "update-ok: prev/new" pj_eq 's["last_jobs"][0]["prev"]+">"+s["last_jobs"][
 check "update-ok: son denetim behind 0" pj_eq 's["behind"]' 0
 check "update-ok: running null" pj_eq 's["running"]' None
 check "update-ok: istek sahibi" pj_eq 's["last_jobs"][0]["requested_by"]' admin
+check "update-ok: git fetch/pull timeout ile" test "$(grep -cE '^timeout .* git -C .* (fetch|pull) ' "$CALLS")" -ge 3
 check "ownership-unchanged: her git runuser ile" test -s "$T/git.log" -a "$(grep -vc '^1 ' "$T/git.log")" -eq 0
 check "ownership-unchanged: runuser cagrildi" grep -q "^runuser -u $ME -- git -C $T/repo" "$CALLS"
-check "ownership-unchanged: chown yok" test ! -s "$T/chown.log"
+check "ownership-unchanged: yalniz ajan dizinleri root:root" test "$(cat "$T/chown.log")" = "chown root:root $A $A/jobs $A/exports"
 after=$(find "$T/repo" -path "$T/repo/.git" -prune -o -printf '%u %p\n' | grep -v "/data/agent" | sort)
 check "ownership-unchanged: depo dosya sahibi ayni" test "$(grep -v '/data/agent' <<<"$before")" = "$after"
 
@@ -188,6 +205,8 @@ check "update-build-fails-resets: HEAD geri" test "$(head_of)" = "$prev"
 check "update-build-fails-resets: mesaj" pj_eq 's["last_jobs"][0]["error"]' "derleme başarısız; önceki sürüme dönüldü"
 check "update-build-fails-resets: failed" pj_eq 's["last_jobs"][0]["ok"]' False
 check "update-build-fails-resets: up cagrilmadi" test "$(calls_of | grep -c 'up -d')" -eq 0
+want=$'docker image inspect kyr-backend:local\ndocker tag kyr-backend:local kyr-backend:prev\ndocker image inspect kyr-web:local\ndocker tag kyr-web:local kyr-web:prev\ndocker compose build api collector web\ndocker tag kyr-backend:prev kyr-backend:local\ndocker tag kyr-web:prev kyr-web:local'
+check "update-build-fails-resets: imajlar :prev'den geri etiketlendi" test "$(calls_of)" = "$want"
 check "update-build-fails-resets: izlenmeyen dosya duruyor" test -f "$T/repo/u.txt" -a "$untracked_before" -eq 1
 
 # --- update-wait-fails-no-rollback
@@ -205,7 +224,6 @@ setup
 jreq $ID1 "rm -rf /"
 req $ID2 '{bozuk json'
 jreq "kotu id" check
-printf '{"job":"check"}' > "$A/requests/20261210-150000-aaaaaa.json.tmp"
 agent process >"$T/out" 2>&1
 check "unknown-job: mesaj" pj_eq '[j["error"] for j in s["last_jobs"] if j["id"]=="'$ID1'"][0]' "bilinmeyen iş"
 check "unknown-job: istek silindi" test ! -e "$A/requests/$ID1.json"
@@ -214,21 +232,48 @@ check "bad-json: failed kaydi" pj_eq '[j["ok"] for j in s["last_jobs"] if j["id"
 check "bad-json: istek silindi" test ! -e "$A/requests/$ID2.json"
 check "bad-id: reddedildi ve silindi" test ! -e "$A/requests/kotu id.json"
 check "bad-id: is kaydi yok" pj_eq 'len(s["last_jobs"])' 2
-check "ignores-tmp: tmp dokunulmadi" test -e "$A/requests/20261210-150000-aaaaaa.json.tmp"
 
-# --- busy-lock
+# --- stale-tmp-deleted: 120 sn'den eski .tmp silinir, servis donmez
+setup
+printf '{"job":"check"}' > "$A/requests/20261210-150000-aaaaaa.json.tmp"
+touch -d '-5 minutes' "$A/requests/20261210-150000-aaaaaa.json.tmp"
+start=$SECONDS
+timeout 20 env PATH="$T/bin:$PATH" KYR_AGENT_ENV="$T/agent.env" KYR_FAKE_LOG="$CALLS" "$AGENT" process >"$T/out" 2>&1; rc=$?
+check "stale-tmp: cikis 0" test "$rc" -eq 0
+check "stale-tmp: hizli" test $((SECONDS - start)) -lt 10
+check "stale-tmp: silindi" test ! -e "$A/requests/20261210-150000-aaaaaa.json.tmp"
+check "stale-tmp: requests bos" test -z "$(ls -A "$A/requests")"
+
+# --- fresh-tmp-waited: taze .tmp silinmez; API yeniden adlandirinca islenir
+setup
+printf '{"job":"check","requested_by":"admin"}' > "$A/requests/$ID1.json.tmp"
+start=$SECONDS
+( timeout 30 env PATH="$T/bin:$PATH" KYR_AGENT_ENV="$T/agent.env" KYR_FAKE_LOG="$CALLS" "$AGENT" process >"$T/out" 2>&1; echo $? > "$T/rc" ) & runner=$!
+sleep 2
+mv "$A/requests/$ID1.json.tmp" "$A/requests/$ID1.json"; mvrc=$?
+wait "$runner"
+check "fresh-tmp: taze tmp silinmedi" test "$mvrc" -eq 0
+check "fresh-tmp: cikis 0" test "$(cat "$T/rc")" -eq 0
+check "fresh-tmp: istek islendi" pj_eq 's["last_jobs"][0]["id"]+":"+str(s["last_jobs"][0]["ok"])' "$ID1:True"
+check "fresh-tmp: requests bos" test -z "$(ls -A "$A/requests")"
+check "fresh-tmp: sinirli sure" test $((SECONDS - start)) -lt 20
+
+# --- held-lock: process kilidi bekler (cikip path birimini dongüye sokmaz); check-timer beklemez
 setup
 mkdir -p "$A"
 jreq $ID1 check
-( exec 9>"$A/.lock"; flock 9; sleep 6 ) & holder=$!
+( exec 9>"$A/.lock"; flock 9; sleep 3 ) & holder=$!
 sleep 0.5
-agent process >"$T/out" 2>&1; rc=$?
-check "busy-lock: cikis 0" test "$rc" -eq 0
-check "busy-lock: istek yerinde" test -e "$A/requests/$ID1.json"
-check "busy-lock: is calismadi" test ! -e "$A/jobs/$ID1.log"
-kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
-agent process >"$T/out" 2>&1
-check "busy-lock: kilit acilinca islenir" test ! -e "$A/requests/$ID1.json"
+start=$SECONDS
+agent check-timer >"$T/out" 2>&1; rc=$?
+check "held-lock: check-timer hemen cikar" test "$rc" -eq 0 -a $((SECONDS - start)) -lt 2
+check "held-lock: check-timer istegi islemez" test -e "$A/requests/$ID1.json"
+timeout 30 env PATH="$T/bin:$PATH" KYR_AGENT_ENV="$T/agent.env" KYR_FAKE_LOG="$CALLS" "$AGENT" process >"$T/out" 2>&1; rc=$?
+wait "$holder" 2>/dev/null
+check "held-lock: process cikis 0" test "$rc" -eq 0
+check "held-lock: kilidi bekledi" test $((SECONDS - start)) -ge 2
+check "held-lock: istek islendi" test ! -e "$A/requests/$ID1.json"
+check "held-lock: is kaydi" pj_eq 's["last_jobs"][0]["id"]+":"+str(s["last_jobs"][0]["ok"])' "$ID1:True"
 
 # --- backup-copies-and-prunes
 setup
@@ -245,6 +290,27 @@ check "backup: yeni zip kopyalandi" test "$(cat "$newest")" = zip
 check "backup: mod 0644" test "$(stat -c %a "$newest")" = 644
 check "backup: is ok" pj_eq 's["last_jobs"][0]["ok"]' True
 check "backup: docker cagrilmadi" test -z "$(calls_of)"
+src=$(find "$T/repo/data/clickhouse/backups" -name 'kyr-*.zip' | sort | tail -1)
+check "backup: sabit bag (ayni inode, kopya yok)" test "$(stat -c %i "$newest")" = "$(stat -c %i "$src")"
+
+# --- backup-copy-fallback: ln basarisiz, yer yeterli -> kopya
+setup
+jreq $ID1 backup
+agent process FAKE_LN_FAIL=1 FAKE_DF_AVAIL=$((5 * 1024 * 1024 * 1024)) >"$T/out" 2>&1
+newest=$(find "$A/exports" -name 'kyr-*.zip' | sort | tail -1)
+src=$(find "$T/repo/data/clickhouse/backups" -name 'kyr-*.zip' | sort | tail -1)
+check "backup-fallback: is ok" pj_eq 's["last_jobs"][0]["ok"]' True
+check "backup-fallback: kopya var" test -n "$newest" -a "$(cat "$newest" 2>/dev/null)" = zip
+check "backup-fallback: ayri inode" test "$(stat -c %i "$newest")" != "$(stat -c %i "$src")"
+check "backup-fallback: mod 0644" test "$(stat -c %a "$newest")" = 644
+
+# --- backup-no-space: ln basarisiz, bos yer < zip + 1 GiB -> is basarisiz, kopya yok
+setup
+jreq $ID1 backup
+agent process FAKE_LN_FAIL=1 FAKE_DF_AVAIL=$((512 * 1024 * 1024)) >"$T/out" 2>&1
+check "backup-no-space: failed" pj_eq 's["last_jobs"][0]["ok"]' False
+check "backup-no-space: Turkce hata" pj_eq 's["last_jobs"][0]["error"].startswith("yedek kopyası için boş disk yetersiz")' True
+check "backup-no-space: exports bos" test -z "$(find "$A/exports" -name 'kyr-*' 2>/dev/null)"
 
 # --- backup basarisiz
 setup
@@ -311,13 +377,45 @@ timeout 20 env PATH="$T/bin:$PATH" KYR_AGENT_ENV="$T/agent.env" KYR_FAKE_LOG="$C
 check "non-regular: bitti (timeout yok)" test "$rc" -eq 0
 check "non-regular: hizli" test $((SECONDS - start)) -lt 10
 check "non-regular: gecerli istek islendi" pj_eq 's["last_jobs"][0]["id"]' 20261210-140200-aaaaaa
-check "non-regular: dizin duruyor" test -d "$A/requests/$ID1.json"
-check "non-regular: uyari bir kez" test "$(grep -c "atlandı: $ID1.json" "$T/out")" -eq 1
+check "non-regular: dizin kaldirildi" test ! -e "$A/requests/$ID1.json"
+check "non-regular: fifo kaldirildi" test ! -e "$A/requests/$ID2.json"
+check "non-regular: requests bos" test -z "$(ls -A "$A/requests")"
+
+# --- invalid-names-removed: .json olmayan duzenli dosya, gizli dosya ve symlink requests/'te kalmaz
+setup
+echo x > "$A/requests/notlar.txt"
+echo x > "$A/requests/.gizli"
+ln -s /etc/passwd "$A/requests/$ID1.json"
+timeout 20 env PATH="$T/bin:$PATH" KYR_AGENT_ENV="$T/agent.env" KYR_FAKE_LOG="$CALLS" "$AGENT" process >"$T/out" 2>&1; rc=$?
+check "invalid-names: cikis 0" test "$rc" -eq 0
+check "invalid-names: requests bos" test -z "$(ls -A "$A/requests")"
 
 # --- requests-created-chown-api-uid
 setup
 rmdir "$A/requests"
 agent check-timer >"$T/out" 2>&1
-check "requests-chown: yalniz requests chown" test "$(cat "$T/chown.log")" = "chown 1000 $A/requests"
+check "requests-chown: requests API UID'ine, ajan dizinleri root'a" test "$(cat "$T/chown.log")" = "chown 1000 $A/requests
+chown root:root $A $A/jobs $A/exports"
+
+# --- status-tmp-symlink: status.json.tmp symlink'i izlenmez (hedef dosya degismez)
+setup
+mkdir -p "$A"
+echo hedef > "$T/hedef.txt"; chmod 0600 "$T/hedef.txt"
+ln -s "$T/hedef.txt" "$A/status.json.tmp"
+agent check-timer >"$T/out" 2>&1
+check "status-tmp-symlink: hedef degismedi" test "$(cat "$T/hedef.txt")" = hedef -a "$(stat -c %a "$T/hedef.txt")" = 600
+check "status-tmp-symlink: status yazildi" pj_eq 'bool(s["agent_heartbeat"])' True
+
+# --- lock-symlink: .lock symlink'i izlenmez
+setup
+mkdir -p "$A"
+echo hedef > "$T/hedef2.txt"
+ln -s "$T/hedef2.txt" "$A/.lock"
+agent check-timer >"$T/out" 2>&1
+check "lock-symlink: hedef kesilmedi" test "$(cat "$T/hedef2.txt")" = hedef
+
+# --- systemd: baslatma siniri kapali (path birimi start-limit-hit'e dusmez)
+check "units: servis StartLimitIntervalSec=0" grep -q '^StartLimitIntervalSec=0' "$ROOT/deploy/host/kyr-agent.service"
+check "units: path StartLimitIntervalSec=0" grep -q '^StartLimitIntervalSec=0' "$ROOT/deploy/host/kyr-agent.path"
 
 exit "$fail"

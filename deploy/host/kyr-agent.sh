@@ -6,7 +6,8 @@
 #
 # Yapılandırma: ${KYR_AGENT_ENV:-/etc/kyr-analyzer/agent.env}
 #   KYR_DIR, KYR_BRANCH=main, KYR_GIT_USER (depo sahibi), KYR_API_UID=1000,
-#   KYR_KEEP_JOBS=20, KYR_KEEP_EXPORTS=7
+#   KYR_KEEP_JOBS=20, KYR_KEEP_EXPORTS=7, KYR_GIT_TIMEOUT=300 (git fetch/pull üst sınırı, sn)
+#   KYR_TMP_MAX_AGE=120 (requests/ içindeki yarım *.tmp bu kadar saniyeden eskiyse silinir)
 #
 # Ajan root çalışır. Yalnızca git komutları depo sahibiyle (runuser) çalışır; docker/make root'tur.
 # Sabit iş listesi dışında hiçbir şey çalıştırılmaz. Ajanın yazdığı dosyalar 0644, dizinler 0755'tir.
@@ -29,11 +30,15 @@ load_config() {
   KYR_API_UID=${KYR_API_UID:-1000}
   KYR_KEEP_JOBS=${KYR_KEEP_JOBS:-20}
   KYR_KEEP_EXPORTS=${KYR_KEEP_EXPORTS:-7}
+  KYR_GIT_TIMEOUT=${KYR_GIT_TIMEOUT:-300}
+  KYR_TMP_MAX_AGE=${KYR_TMP_MAX_AGE:-120}
   [ -n "${KYR_DIR:-}" ] && [ -d "$KYR_DIR" ] || die "KYR_DIR geçersiz: '${KYR_DIR:-}'"
   [ -n "${KYR_GIT_USER:-}" ] || die "KYR_GIT_USER boş"
   [[ "$KYR_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]] || die "KYR_BRANCH geçersiz"
   [[ "$KYR_KEEP_JOBS" =~ ^[1-9][0-9]*$ ]] || die "KYR_KEEP_JOBS pozitif tam sayı olmalı"
   [[ "$KYR_KEEP_EXPORTS" =~ ^[1-9][0-9]*$ ]] || die "KYR_KEEP_EXPORTS pozitif tam sayı olmalı"
+  [[ "$KYR_GIT_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "KYR_GIT_TIMEOUT pozitif tam sayı olmalı"
+  [[ "$KYR_TMP_MAX_AGE" =~ ^[1-9][0-9]*$ ]] || die "KYR_TMP_MAX_AGE pozitif tam sayı olmalı"
   AGENT_DIR="$KYR_DIR/data/agent"
 }
 
@@ -115,10 +120,16 @@ order = ["agent_version", "agent_heartbeat", "current", "remote", "behind", "com
          "last_check", "running", "last_jobs"]
 out = {k: s[k] for k in order}
 tmp = path + ".tmp"
-with open(tmp, "w") as f:
+# Eski/planlanmış tmp (symlink dahil) silinir; yeni dosya symlink izlenmeden, yalnız yeni olarak açılır.
+try:
+    os.unlink(tmp)
+except FileNotFoundError:
+    pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+with os.fdopen(fd, "w") as f:
+    os.fchmod(f.fileno(), 0o644)
     json.dump(out, f, ensure_ascii=False, indent=1)
     f.write("\n")
-os.chmod(tmp, 0o644)
 os.replace(tmp, path)
 PY
 
@@ -128,6 +139,8 @@ status_set() {
 
 # --- git (depo sahibiyle) ------------------------------------------------------
 kgit() { runuser -u "$KYR_GIT_USER" -- git -C "$KYR_DIR" "$@"; }
+# kgit_net: ağa çıkan git komutları (fetch/pull) asılı kalıp kilidi tutmasın diye süre sınırlıdır.
+kgit_net() { runuser -u "$KYR_GIT_USER" -- timeout -k 10 "$KYR_GIT_TIMEOUT" git -C "$KYR_DIR" "$@"; }
 kcompose() { (cd "$KYR_DIR" && docker compose "$@"); }
 
 JOB_ERR="" JOB_PREV="" JOB_NEW=""
@@ -136,7 +149,7 @@ JOB_ERR="" JOB_PREV="" JOB_NEW=""
 check_job() {
   local err cur rem behind
   say "denetim: git fetch origin $KYR_BRANCH"
-  if ! err=$(kgit fetch origin "$KYR_BRANCH" 2>&1); then
+  if ! err=$(kgit_net fetch origin "$KYR_BRANCH" 2>&1); then
     printf '%s\n' "$err"
     JOB_ERR="git fetch başarısız"
     status_set check 0 "$JOB_ERR" 0 "" "" </dev/null
@@ -150,6 +163,30 @@ check_job() {
   say "denetim tamam: $behind yeni commit"
 }
 
+IMAGES=(kyr-backend kyr-web)
+PREV_TAGGED=()
+
+# tag_prev_images: var olan <imaj>:local etiketlerini <imaj>:prev olarak kopyalar.
+tag_prev_images() {
+  local img
+  PREV_TAGGED=()
+  for img in "${IMAGES[@]}"; do
+    docker image inspect "$img:local" >/dev/null 2>&1 || continue
+    say "docker tag $img:local $img:prev"
+    docker tag "$img:local" "$img:prev" || return 1
+    PREV_TAGGED+=("$img")
+  done
+}
+
+# restore_prev_images: :prev etiketlerini :local'a geri taşır (compose up'tan önce çağrılmalı).
+restore_prev_images() {
+  local img
+  for img in "${PREV_TAGGED[@]}"; do
+    say "docker tag $img:prev $img:local"
+    docker tag "$img:prev" "$img:local" || say "UYARI: $img:prev geri etiketlenemedi"
+  done
+}
+
 update_job() {
   local prev prev_short svc
   if [ -n "$(kgit status --porcelain --untracked-files=no)" ]; then
@@ -159,18 +196,27 @@ update_job() {
   prev_short=$(kgit rev-parse --short HEAD)
   JOB_PREV=$prev_short
   say "git fetch origin $KYR_BRANCH"
-  kgit fetch origin "$KYR_BRANCH" || { JOB_ERR="git fetch başarısız"; return 1; }
+  kgit_net fetch origin "$KYR_BRANCH" || { JOB_ERR="git fetch başarısız"; return 1; }
   if ! kgit merge-base --is-ancestor HEAD "origin/$KYR_BRANCH"; then
     JOB_ERR="dal ileri sarılamıyor"; return 1
   fi
   say "git pull --ff-only (önceki: $prev_short)"
-  kgit pull --ff-only origin "$KYR_BRANCH" || { JOB_ERR="git pull başarısız"; return 1; }
+  kgit_net pull --ff-only origin "$KYR_BRANCH" || { JOB_ERR="git pull başarısız"; return 1; }
   JOB_NEW=$(kgit rev-parse --short HEAD)
 
+  # Derleme sabit etiketlere (:local) yazar; başarısız derleme yarım yeni imaj bırakabilir.
+  # Önceki imajlar :prev olarak saklanır ve hata durumunda geri etiketlenir.
+  if ! tag_prev_images; then
+    kgit reset --hard "$prev" || say "UYARI: reset --hard başarısız"
+    JOB_NEW=$(kgit rev-parse --short HEAD)
+    JOB_ERR="önceki imajlar etiketlenemedi; önceki sürüme dönüldü"
+    return 1
+  fi
   say "docker compose build api collector web"
   if ! kcompose build api collector web; then
     say "derleme başarısız; git reset --hard $prev_short"
     kgit reset --hard "$prev" || say "UYARI: reset --hard başarısız"
+    restore_prev_images
     JOB_NEW=$(kgit rev-parse --short HEAD)
     JOB_ERR="derleme başarısız; önceki sürüme dönüldü"
     return 1
@@ -208,9 +254,27 @@ backup_job() {
     JOB_ERR="yedek dosyası bulunamadı"; return 1
   fi
   mkdir -p "$exp" && chmod 0755 "$exp"
-  say "kopyalanıyor: $name"
-  if ! install -m 0644 "$newest" "$exp/$name.tmp" || ! mv -f "$exp/$name.tmp" "$exp/$name"; then
-    JOB_ERR="yedek kopyalanamadı"; return 1
+  rm -f -- "$exp/$name.tmp"
+  # Aynı dosya sisteminde sabit bağ: ek disk kullanmaz. Olmazsa kopya, ancak boş yer
+  # zip boyutu + 1 GiB'tan fazlaysa (disk dolarsa ClickHouse yazamaz, log kaybolur).
+  if ln -- "$newest" "$exp/$name.tmp" 2>/dev/null; then
+    say "sabit bağ oluşturuldu: $name"
+    chmod 0644 "$exp/$name.tmp" || { rm -f -- "$exp/$name.tmp"; JOB_ERR="yedek izni ayarlanamadı"; return 1; }
+  else
+    local size free need
+    size=$(stat -c %s -- "$newest") || { JOB_ERR="yedek boyutu okunamadı"; return 1; }
+    free=$(df --output=avail -B1 -- "$exp" | tail -n 1 | tr -dc 0-9)
+    need=$((size + 1073741824))
+    if [ -z "$free" ] || [ "$free" -lt "$need" ]; then
+      JOB_ERR="yedek kopyası için boş disk yetersiz (gerekli $need bayt, boş ${free:-?} bayt)"; return 1
+    fi
+    say "kopyalanıyor: $name"
+    if ! install -m 0644 "$newest" "$exp/$name.tmp"; then
+      rm -f -- "$exp/$name.tmp"; JOB_ERR="yedek kopyalanamadı"; return 1
+    fi
+  fi
+  if ! mv -f "$exp/$name.tmp" "$exp/$name"; then
+    rm -f -- "$exp/$name.tmp"; JOB_ERR="yedek kopyalanamadı"; return 1
   fi
   drop_extra "$exp" 'kyr-*.zip' "$KYR_KEEP_EXPORTS"
   say "yedek hazır: $name"
@@ -270,29 +334,41 @@ reject_job() {
   record_job "$1" unknown 0 "$2" "$(now)" "$3"
 }
 
-# Yalnızca düzenli dosyalar işlenir. Dizin, FIFO vb. bir kez uyarıyla atlanır; yeniden taranmaz.
+# process_requests: requests/ boşalana dek işler. Hiçbir girdi requests/'te kalıcı olarak
+# bırakılmaz (path birimi DirectoryNotEmpty ile yeniden tetikler, kalan girdi döngü yaratır):
+#  - *.tmp (API yazıyor): KYR_TMP_MAX_AGE sn'den gençse beklenir (servis açık kalır), eskiyse silinir;
+#  - symlink, düzenli olmayan girdi (dizin, FIFO…), geçersiz ad: silinir;
+#  - <id>.json: okunur, silinir, iş çalıştırılır veya reddedildi kaydı yazılır.
 process_requests() {
-  local f base id parsed job rb t found
-  local -A warned=()
+  local f base id parsed job rb t found waiting age
+  shopt -s nullglob dotglob
   while :; do
-    found=0
-    for f in "$AGENT_DIR"/requests/*.json; do
-      [ -e "$f" ] || [ -L "$f" ] || continue
-      base=${f##*/}; id=${base%.json}
+    found=0 waiting=0
+    for f in "$AGENT_DIR"/requests/*; do
+      base=${f##*/}
       if [ -L "$f" ]; then
         say "symlink istek reddedildi: $base" >&2
-        rm -f -- "${f:?}" && found=1
+        rm -f -- "${f:?}"; found=1
         continue
       fi
       if [ ! -f "$f" ]; then
-        if [ -z "${warned[$base]:-}" ]; then
-          warned[$base]=1
-          say "düzenli dosya olmayan girdi atlandı: $base" >&2
+        say "düzenli dosya olmayan girdi kaldırıldı: $base" >&2
+        rm -rf -- "${f:?}"; found=1
+        continue
+      fi
+      if [[ "$base" == *.tmp ]]; then
+        age=$(( $(date +%s) - $(stat -c %Y -- "$f" 2>/dev/null || echo 0) ))
+        if [ "$age" -lt "$KYR_TMP_MAX_AGE" ]; then
+          waiting=1
+        else
+          say "yarım kalmış geçici dosya silindi: $base" >&2
+          rm -f -- "${f:?}"; found=1
         fi
         continue
       fi
       found=1
-      if ! [[ "$id" =~ $ID_RE ]]; then
+      id=${base%.json}
+      if [[ "$base" != *.json ]] || ! [[ "$id" =~ $ID_RE ]]; then
         say "geçersiz istek reddedildi: $base" >&2
         rm -f -- "${f:?}"
         continue
@@ -313,8 +389,11 @@ process_requests() {
         *) reject_job "$id" "$t" "$rb" "bilinmeyen iş" ;;
       esac
     done
-    [ "$found" -eq 1 ] || break
+    if [ "$found" -eq 1 ]; then continue; fi
+    [ "$waiting" -eq 1 ] || break
+    sleep 1
   done
+  shopt -u nullglob dotglob
 }
 
 main() {
@@ -326,9 +405,20 @@ main() {
     # requests/ API'nin UID'ine yazılabilir olmalı (yalnızca bu dizin; depo dosyalarına dokunulmaz).
     mkdir -p "$AGENT_DIR/requests" && chown "$KYR_API_UID" "$AGENT_DIR/requests"
   fi
-  chmod 0755 "$AGENT_DIR/jobs" "$AGENT_DIR/exports"
+  # Root'un yazdığı dizinler root'a ait olmalı (requests/ hariç: onu API yazar); aksi halde
+  # dizin sahibi .lock/günlük yerine symlink koyup root'a başka dosya yazdırabilir.
+  chown root:root "$AGENT_DIR" "$AGENT_DIR/jobs" "$AGENT_DIR/exports" || say "UYARI: ajan dizinleri root'a verilemedi" >&2
+  chmod 0755 "$AGENT_DIR" "$AGENT_DIR/jobs" "$AGENT_DIR/exports"
+  if [ -L "$AGENT_DIR/.lock" ] || { [ -e "$AGENT_DIR/.lock" ] && [ ! -f "$AGENT_DIR/.lock" ]; }; then
+    rm -rf -- "${AGENT_DIR:?}/.lock"
+  fi
   exec 9>"$AGENT_DIR/.lock"
-  flock -n 9 || { say "başka bir iş çalışıyor; çıkılıyor (path birimi yeniden tetikler)"; exit 0; }
+  if [ "$mode" = process ]; then
+    # Bekle: hemen çıkmak path birimini yeniden tetikler ve başlatma sınırına düşürür.
+    flock -w 900 9 || { say "kilit 900 sn içinde alınamadı; çıkılıyor" >&2; exit 1; }
+  else
+    flock -n 9 || { say "başka bir iş çalışıyor; denetim atlandı"; exit 0; }
+  fi
   # Kilit alındıysa canlı iş yoktur: çökme/yeniden başlatmadan kalan "running" temizlenir.
   status_set recover "ajan yeniden başlatıldı; iş yarıda kaldı"
   case "$mode" in
