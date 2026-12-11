@@ -8,7 +8,9 @@ import { Modal } from "../../components/Modal";
 import { formatAgo, formatDateTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 
-export const JOB_LABEL: Record<string, string> = { check: "denetim", update: "güncelleme", backup: "yedek" };
+export const JOB_LABEL: Record<string, string> = { check: "denetim", update: "güncelleme", backup: "yedek", unknown: "bilinmeyen iş" };
+// jobLabel bilinmeyen iş adında "undefined" yerine adın kendisini döndürür.
+export const jobLabel = (job: string) => JOB_LABEL[job] ?? job;
 const POLL_MS = 2000;
 const SLOW_POLL_MS = 10_000;
 
@@ -182,7 +184,7 @@ export function UpdatePage() {
       {polling && (
         <div className="update-progress" role="status">
           <p>
-            {JOB_LABEL[running?.job ?? watch?.job ?? "update"]} sürüyor…
+            {jobLabel(running?.job ?? watch?.job ?? "update")} sürüyor…
             {reconnecting && <> <strong>Yeniden bağlanıyor…</strong></>}
           </p>
           <LogView id={activeId!} live />
@@ -193,7 +195,7 @@ export function UpdatePage() {
           <p role="status" className="update-done">
             {outcome.job === "update"
               ? "Güncelleme tamamlandı. Yeni sürümü yüklemek için sayfayı yenileyin."
-              : `İşlem tamamlandı (${JOB_LABEL[outcome.job]}).`}{" "}
+              : `İşlem tamamlandı (${jobLabel(outcome.job)}).`}{" "}
             {outcome.job === "update" && (
               <button type="button" onClick={() => window.location.reload()}>
                 Sayfayı yenile
@@ -202,7 +204,7 @@ export function UpdatePage() {
           </p>
         ) : (
           <p role="alert" className="form-error">
-            İşlem başarısız ({JOB_LABEL[outcome.job]}){outcome.error ? `: ${outcome.error}` : ""}
+            İşlem başarısız ({jobLabel(outcome.job)}){outcome.error ? `: ${outcome.error}` : ""}
           </p>
         ))}
 
@@ -217,7 +219,7 @@ export function UpdatePage() {
                 {jobs.map((j) => (
                   <tr key={j.id}>
                     <td>{when(j.started)}</td>
-                    <td>{JOB_LABEL[j.job] ?? j.job}</td>
+                    <td>{jobLabel(j.job)}</td>
                     <td>{j.ok ? "başarılı" : "başarısız"}</td>
                     <td>{j.requested_by}</td>
                     <td>{j.prev || j.new ? `${j.prev || "—"} → ${j.new || "—"}` : ""}</td>

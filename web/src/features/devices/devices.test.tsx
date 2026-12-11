@@ -263,6 +263,17 @@ describe("Cihaz yönetimi", () => {
     expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ url: "/api/devices/ip%3A10.3.3.3", body: { status: "blocked" } });
   });
 
+  it("Ekle 409 alırsa (engelli kayıt) mevcut kaydı PATCH ile etkinleştirir", async () => {
+    const calls = setupAdmin({
+      unknown: [{ source_ip: "10.3.3.3", devid: "FGT7", devname: "", count: 2, first_seen: 1, last_seen: 2, sample: "" }],
+      onWrite: (c) => (c.method === "POST" ? new Response(JSON.stringify({ error: "cihaz zaten kayıtlı" }), { status: 409 }) : undefined),
+    });
+    fireEvent.click(await within(await screen.findByTestId("unknown-senders")).findByRole("button", { name: "Ekle" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")).toBeTruthy());
+    expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ url: "/api/devices/FGT7", body: { status: "active" } });
+    expect(screen.queryByText(/eklenemedi/)).toBeNull();
+  });
+
   it("Engelle başarısız olursa göndericiyi adlandıran iletiyi gösterir", async () => {
     setupAdmin({
       unknown: [{ source_ip: "10.3.3.3", devid: "FGT9", devname: "", count: 2, first_seen: 1, last_seen: 2, sample: "" }],

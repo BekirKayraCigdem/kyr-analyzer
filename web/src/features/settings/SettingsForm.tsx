@@ -39,6 +39,8 @@ export function consequences(body: Record<string, unknown>, old: Record<string, 
   return out;
 }
 
+const DEVICE_PAGE_KEYS = new Set(["devices.accept_mode"]);
+
 const PROFILE_RAW_WARN = "Bu profil ham mesaj saklamayı kapatır: yeni loglarda ham mesaj saklanmaz.";
 
 type Props = { schema: SettingsSchema; state: SettingsState; used?: number; readOnly?: boolean };
@@ -110,8 +112,12 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
     schema.presets[String(edits.profile)]?.["ingest.store_raw"] === false &&
     cur("ingest.store_raw") === false &&
     state.values["ingest.store_raw"] !== false;
-  const basic = schema.defs.filter((d) => !d.advanced && d.key !== "profile");
-  const advanced = schema.defs.filter((d) => d.advanced);
+  // Kabul modu yalnız Cihazlar sayfasında değiştirilir: kayıtlı cihaz yokken "yalnız kayıtlı"
+  // moduna geçiş orada onay ister (§4 kendini kilitleme); genel form bu onayı bilmez.
+  const formDefs = schema.defs.filter((d) => !DEVICE_PAGE_KEYS.has(d.key));
+  const acceptDef = schema.defs.find((d) => d.key === "devices.accept_mode");
+  const basic = formDefs.filter((d) => !d.advanced && d.key !== "profile");
+  const advanced = formDefs.filter((d) => d.advanced);
 
   return (
     <form
@@ -159,6 +165,11 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
       )}
       <fieldset disabled={readOnly} className="plain-fieldset">
         {basic.map(field)}
+        {acceptDef && (
+          <p className="muted" data-key="devices.accept_mode">
+            {acceptDef.label} <a href="/devices">Cihazlar</a> sayfasından değiştirilir.
+          </p>
+        )}
         <details>
           <summary>Gelişmiş</summary>
           {advanced.map(field)}

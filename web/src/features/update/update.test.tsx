@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
-import { UpdatePage } from "./UpdatePage";
+import { UpdatePage, jobLabel } from "./UpdatePage";
 import { BackupsTab } from "../settings/BackupsTab";
 
 const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ data }), { status });
@@ -144,6 +144,31 @@ describe("UpdatePage", () => {
     expect(screen.getByText("Güncelleme tamamlandı. Yeni sürümü yüklemek için sayfayı yenileyin.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sayfayı yenile" })).toBeInTheDocument();
     expect(screen.queryByText("Yeniden bağlanıyor…")).toBeNull();
+  });
+});
+
+describe("UpdatePage iş etiketi", () => {
+  it("bilinmeyen iş adı undefined yerine okunur bir etiketle gösterilir", async () => {
+    const id = "20261211-100000-unk001";
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/auth/me") return me("yonetici");
+      if (url === "/api/update/status") {
+        return ok(status({ last_jobs: [
+          { id, job: "unknown", ok: false, started: iso(60000), finished: iso(1000), requested_by: "u", prev: "", new: "", error: "bilinmeyen iş" },
+        ] }));
+      }
+      return ok([]);
+    }));
+    wrap(<UpdatePage />);
+    const row = (await screen.findByText("bilinmeyen iş", { selector: "td" })).closest("tr")!;
+    expect(row).toBeTruthy();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+  });
+
+  it("jobLabel bilinmeyen adı kendisiyle döndürür", () => {
+    expect(jobLabel("update")).toBe("güncelleme");
+    expect(jobLabel("unknown")).toBe("bilinmeyen iş");
+    expect(jobLabel("baska")).toBe("baska");
   });
 });
 

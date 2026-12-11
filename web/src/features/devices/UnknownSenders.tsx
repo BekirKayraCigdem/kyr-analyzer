@@ -22,12 +22,13 @@ export function UnknownSenders() {
     try {
       await apiPost("/api/devices", blocked ? { ...base, status: "blocked" } : base);
     } catch (e) {
-      if (blocked && e instanceof ApiError && e.status === 409) {
-        // Zaten kayıtlı: kaydı engelli yap.
+      if (e instanceof ApiError && e.status === 409) {
+        // Zaten kayıtlı: Engelle kaydı engeller; Ekle (ör. auto modunda listede görünen
+        // engelli cihaz) engeli kaldırır.
         try {
-          await apiPatch(devicePath(u.devid || `ip:${u.source_ip}`), { status: "blocked" });
+          await apiPatch(devicePath(u.devid || `ip:${u.source_ip}`), { status: blocked ? "blocked" : "active" });
         } catch (e2) {
-          setError(`${who} engellenemedi: ${e2 instanceof ApiError ? e2.message : "işlem başarısız"}`);
+          setError(`${who} ${blocked ? "engellenemedi" : "eklenemedi"}: ${e2 instanceof ApiError ? e2.message : "işlem başarısız"}`);
         }
       } else {
         setError(`${who} ${blocked ? "engellenemedi" : "eklenemedi"}: ${e instanceof ApiError ? e.message : "işlem başarısız"}`);

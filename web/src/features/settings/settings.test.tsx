@@ -12,12 +12,13 @@ const defs = [
   { key: "retention.minute_days", module: "retention", label: "Dakika özeti saklama süresi", help: "", kind: "int", default: 90, advanced: true, enum: [], min: 1, max: 365, unit: "gün" },
   { key: "retention.hour_days", module: "retention", label: "Saat özeti saklama süresi", help: "", kind: "int", default: 730, advanced: true, enum: [], min: 30, max: 3650, unit: "gün" },
   { key: "filters.rules", module: "filters", label: "Filtre kuralları", help: "", kind: "rules", default: [], advanced: true, enum: [], min: null, max: null, unit: "" },
+  { key: "devices.accept_mode", module: "devices", label: "Cihaz kabul modu", help: "", kind: "enum", default: "auto", advanced: false, enum: [{ value: "auto", label: "Herkesi kabul et" }, { value: "registered", label: "Yalnız kayıtlı cihazlar" }], min: null, max: null, unit: "" },
 ];
 const presets = {
   long: { "compression.level": "9", "ingest.store_raw": false },
   balanced: { "compression.level": "3", "ingest.store_raw": true },
 };
-const values = { "retention.raw_days": 0, "retention.disk_cap_gb": 0, profile: "balanced", "compression.level": "3", "ingest.store_raw": true, "retention.minute_days": 90, "retention.hour_days": 730, "filters.rules": [] };
+const values = { "devices.accept_mode": "auto", "retention.raw_days": 0, "retention.disk_cap_gb": 0, profile: "balanced", "compression.level": "3", "ingest.store_raw": true, "retention.minute_days": 90, "retention.hour_days": 730, "filters.rules": [] };
 const applied: Record<string, string> = { "retention.raw_days": "0", "compression.level": '"3"', "ingest.store_raw": "true", "retention.minute_days": "90", "retention.hour_days": "730", "filters.rules": "[]" };
 const ctr = { received: 10, parsed: 9, parse_errors: 1, truncated: 0, written: 9, spooled: 2, spool_replayed: 0, dropped: 0, udp_kernel_drops: 0 };
 const system = (o: object = {}) => ({
@@ -288,5 +289,16 @@ describe("Ayarlar", () => {
     setup({ vals: { "filters.rules": rules }, applied: { ...applied, "filters.rules": '[{"type":"a\\u0026b","subtype":"\\u003cx\\u003e","action":""}]' } });
     const f = (await screen.findByLabelText("Kural 1 tip")).closest(".field") as HTMLElement;
     expect(within(f).queryByText("uygulanıyor")).toBeNull();
+  });
+});
+
+describe("Kabul modu genel formda değiştirilmez", () => {
+  it("devices.accept_mode alanı çizilmez, Cihazlar sayfasına yönlendirir", async () => {
+    setup();
+    await screen.findByLabelText(/Ham log saklama süresi/);
+    expect(screen.queryByLabelText(/Cihaz kabul modu/)).toBeNull();
+    const link = screen.getByRole("link", { name: "Cihazlar" });
+    expect(link).toHaveAttribute("href", "/devices");
+    expect(link.closest("p")).toHaveTextContent("Cihaz kabul modu Cihazlar sayfasından değiştirilir");
   });
 });
