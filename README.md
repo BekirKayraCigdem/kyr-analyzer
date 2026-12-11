@@ -212,7 +212,7 @@ Panelden: Ayarlar > Yedekler sekmesi (yalnız `yonetici`) "Şimdi yedek al" ile 
 
 ### HTTPS
 
-`.env`'deki `KYR_TLS_MODE` ile seçilir (`install.sh --tls ...` bunu yazar). `web` imajı tek Caddyfile ile üç modu destekler; mod yapılandırması `web/caddy/modes/` altındadır.
+`.env`'deki `KYR_TLS_MODE` ile seçilir (`install.sh --tls ...` bunu yazar). Değer küçük harfle yazılmalıdır (`off`, `internal`, `acme`); `Internal` gibi bir değer Caddy yapılandırmasını bulamaz ve `web` başlamaz. Compose değeri hem `web`'e hem `api`'ye aynı kaynaktan verir. `web` imajı tek Caddyfile ile üç modu destekler; mod yapılandırması `web/caddy/modes/` altındadır.
 
 | Mod | Davranış |
 |---|---|
@@ -222,7 +222,7 @@ Panelden: Ayarlar > Yedekler sekmesi (yalnız `yonetici`) "Şimdi yedek al" ile 
 
 Compose 443'ü `WEB_TLS_PORT` (varsayılan 443) ile yayınlar. Sınır: `internal` ve `acme` modunda 80 → 443 yönlendirmesi özel bir `WEB_TLS_PORT` değerini taşımaz (yönlendirme `https://<alan>/...` adresine gider, 443'e). Özel TLS portu kullanıyorsanız adresi elle `https://<alan>:<port>` yazın. `acme` modunda `WEB_TLS_PORT` varsayılan 443 kalmalıdır; Let's Encrypt doğrulaması dışarıdan 443'e erişir.
 
-TLS açıkken oturum çerezi `Secure` olur (`KYR_COOKIE_SECURE` verilmemişse `internal`/`acme` için `true`). Kendi ters vekil sunucunuzun (TLS sonlandırıcı) arkasında çalışıyorsanız `KYR_TLS_MODE=off` ve `KYR_COOKIE_SECURE=true` kullanın.
+TLS açıkken oturum çerezi `Secure` olur (`KYR_COOKIE_SECURE` verilmemişse `internal`/`acme` için `true`). Kendi ters vekil sunucunuzun (TLS sonlandırıcı) arkasında çalışıyorsanız `KYR_TLS_MODE=off` ve `KYR_COOKIE_SECURE=true` kullanın. Compose 443'ü `KYR_TLS_MODE=off` iken de yayınlar: ters vekil sunucunuz zaten 443'ü dinliyorsa güncellemeden sonra `web` başlayamaz. Bu kurulumda `.env`'de `WEB_TLS_PORT`'u boş bir porta verin (örn. `WEB_TLS_PORT=8443`) ya da yalnız yerel arayüze bağlayın (`WEB_TLS_PORT=127.0.0.1:8443`).
 
 `internal` modunda tarayıcı uyarısını gidermek için Caddy'nin iç kök sertifikasını alıp istemcilerde güvenilir kök olarak ekleyin:
 

@@ -68,6 +68,8 @@ services:
     env_file: .env
     environment:
       KYR_AGENT_DIR: /data/agent
+      # web ile aynı kaynaktan (kabuk veya .env): Secure çerez TLS moduyla tutarlı kalır.
+      KYR_TLS_MODE: ${KYR_TLS_MODE:-off}
     volumes:
       - ./data/agent:/data/agent:ro
       - ./data/agent/requests:/data/agent/requests
