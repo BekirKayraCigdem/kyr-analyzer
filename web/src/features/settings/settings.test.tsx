@@ -12,6 +12,7 @@ const defs = [
   { key: "retention.minute_days", module: "retention", label: "Dakika özeti saklama süresi", help: "", kind: "int", default: 90, advanced: true, enum: [], min: 1, max: 365, unit: "gün" },
   { key: "retention.hour_days", module: "retention", label: "Saat özeti saklama süresi", help: "", kind: "int", default: 730, advanced: true, enum: [], min: 30, max: 3650, unit: "gün" },
   { key: "filters.rules", module: "filters", label: "Filtre kuralları", help: "", kind: "rules", default: [], advanced: true, enum: [], min: null, max: null, unit: "" },
+  { key: "geoip.auto_update", module: "geoip", label: "IP veritabanını otomatik güncelle", help: "Kapalıyken yalnızca elle yükleme yapılır.", kind: "bool", default: true, advanced: false, enum: [], min: null, max: null, unit: "" },
   { key: "devices.accept_mode", module: "devices", label: "Cihaz kabul modu", help: "", kind: "enum", default: "auto", advanced: false, enum: [{ value: "auto", label: "Herkesi kabul et" }, { value: "registered", label: "Yalnız kayıtlı cihazlar" }], min: null, max: null, unit: "" },
 ];
 const presets = {
@@ -338,7 +339,18 @@ describe("IP veritabanı bölümü", () => {
     expect(screen.getByText("Şehir")).toBeTruthy();
     expect(screen.getByText(/Son denetim/)).toBeTruthy();
     expect(screen.getByText(/indirme başarısız/).className).toMatch(/form-error/);
-    expect(screen.getByText("IP verisi: DB-IP.com")).toBeTruthy();
+    const link = screen.getByText("IP verisi: DB-IP.com").closest("a")!;
+    expect(link.getAttribute("href")).toBe("https://db-ip.com");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(await screen.findByLabelText(/IP veritabanını otomatik güncelle/)).toBeTruthy();
+  });
+
+  it("upload shows 413 error with file name", async () => {
+    geoSetup({ upload: () => new Response(JSON.stringify({ error: "Dosya çok büyük (en fazla 300 MiB)" }), { status: 413 }) });
+    const input = (await screen.findByLabelText("Dosya yükle")) as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["x"], "dbip-city-lite-2026-12.mmdb")] } });
+    expect(await screen.findByText(/dbip-city-lite-2026-12\.mmdb.*Dosya çok büyük/)).toBeTruthy();
   });
 
   it("update now polls until not running", async () => {

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiPost, apiGet, apiUpload } from "../../api/client";
 import type { Envelope, GeoSet, GeoipStatus } from "../../api/types";
@@ -41,7 +41,9 @@ export function GeoipSection() {
   const st = q.data?.data;
   const running = started || !!st?.running;
   // Sunucu çalışmıyor diyorsa yerel "başlatıldı" bayrağı düşer.
-  if (started && st && !st.running && q.dataUpdatedAt > startedAt.current) setStarted(false);
+  useEffect(() => {
+    if (started && st && !st.running && q.dataUpdatedAt > startedAt.current) setStarted(false);
+  }, [started, st, q.dataUpdatedAt]);
 
   async function update() {
     setMsg("");
@@ -116,16 +118,20 @@ export function GeoipSection() {
         </label>
       </p>
       {results.length > 0 && (
-        <ul>
-          {results.map((r) => (
-            <li key={r.name} className={r.ok ? undefined : "form-error"}>
+        <ul aria-live="polite">
+          {results.map((r, i) => (
+            <li key={i} className={r.ok ? undefined : "form-error"}>
               {r.name}: {r.text}
             </li>
           ))}
         </ul>
       )}
       <p className="muted">İnternete kapalı kurulumlarda dosyaları db-ip.com/db/lite'tan indirip buradan yükleyin.</p>
-      <p className="muted">IP verisi: DB-IP.com</p>
+      <p className="muted">
+        <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">
+          IP verisi: DB-IP.com
+        </a>
+      </p>
     </div>
   );
 }
