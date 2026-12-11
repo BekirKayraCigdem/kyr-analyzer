@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"net/netip"
 	"os"
@@ -290,5 +292,72 @@ func TestGeoColumns_MissingDictionary(t *testing.T) {
 	t.Logf("code=%d msg=%s", ex.Code, ex.Message)
 	if _, err := r.SearchLogs(ctx, LogQuery{Filter: flt()}); err != nil {
 		t.Errorf("geo'suz arama: %v", err)
+	}
+}
+
+func TestImportCountry_MultiBatch(t *testing.T) {
+	oldMin, oldBatch := minImportRows, geoBatchSize
+	minImportRows, geoBatchSize = 2, 2
+	t.Cleanup(func() { minImportRows, geoBatchSize = oldMin, oldBatch })
+	r, conn, _ := geoReader(t)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	const total = 7
+	n, err := r.ImportCountry(ctx, func(emit func(geoip.CountryRow) error) error {
+		for i := 0; i < total; i++ {
+			if err := emit(geoip.CountryRow{Prefix: fmt.Sprintf("::ffff:20.0.%d.0/120", i), CC: "NL"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil || n != total {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if got := countRows(t, conn, "geo_country"); got != uint64(total+len(PrivateRanges)) {
+		t.Errorf("satır = %d", got)
+	}
+	if cc := dictCC(t, conn, "20.0.6.1"); cc != "NL" {
+		t.Errorf("20.0.6.1 = %q", cc)
+	}
+}
+
+func TestImportCountry_ReloadFailureRollsBack(t *testing.T) {
+	oldMin, oldReload := minImportRows, geoReload
+	minImportRows = 1
+	t.Cleanup(func() { minImportRows, geoReload = oldMin, oldReload })
+	r, conn, _ := geoReader(t)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	if err := conn.Exec(ctx, "INSERT INTO geo_country (prefix, cc) VALUES ('::ffff:1.2.3.0/120', 'DE')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ReloadGeoDicts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	geoReload = func(ctx context.Context, r *Reader) error {
+		calls++
+		if calls == 1 {
+			return errors.New("enjekte hata")
+		}
+		return r.ReloadGeoDicts(ctx)
+	}
+	n, err := r.ImportCountry(ctx, func(emit func(geoip.CountryRow) error) error {
+		return emit(geoip.CountryRow{Prefix: "::ffff:7.7.7.0/120", CC: "XX"})
+	})
+	if err == nil || n != 0 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if calls != 2 {
+		t.Errorf("reload çağrısı = %d", calls)
+	}
+	var cnt uint64
+	q1(t, ctx, conn, "SELECT count() FROM geo_country WHERE cc = 'XX'", &cnt)
+	if cnt != 0 {
+		t.Errorf("yeni veri geri alınmalıydı")
+	}
+	if cc := dictCC(t, conn, "1.2.3.9"); cc != "DE" {
+		t.Errorf("eski sözlük = %q", cc)
 	}
 }

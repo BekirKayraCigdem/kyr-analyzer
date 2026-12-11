@@ -10,11 +10,55 @@ import (
 
 // RangeToPrefixes [start,end] aralığını en az sayıda CIDR'a böler.
 // Uçlar aynı aileden olmalı ve start <= end olmalıdır.
+//
+// Uçların ikisi de IPv4-mapped (::ffff:a.b.c.d) ise IPv4 sayılır. Aksi halde IPv6
+// aralığı ::ffff:0:0/96 bloğuyla kesişiyorsa o blok çıkarılır (IPv4 satırları
+// zaten kapsar; çakışan IPv6 anahtarı IPv4 anahtarlarıyla karışırdı).
 func RangeToPrefixes(start, end netip.Addr) ([]netip.Prefix, error) {
-	start, end = start.Unmap(), end.Unmap()
 	if !start.IsValid() || !end.IsValid() {
 		return nil, errors.New("geçersiz adres")
 	}
+	v4like := func(a netip.Addr) bool { return a.Is4() || a.Is4In6() }
+	if v4like(start) && v4like(end) {
+		start, end = start.Unmap(), end.Unmap()
+	} else if start.Is6() && end.Is6() {
+		return clipMapped(start, end)
+	}
+	return rangeToPrefixes(start, end)
+}
+
+var (
+	mappedLo = netip.MustParseAddr("::ffff:0.0.0.0")
+	mappedHi = netip.MustParseAddr("::ffff:255.255.255.255")
+)
+
+// clipMapped IPv6 aralığından ::ffff:0:0/96 bloğunu çıkarıp kalan parçaları böler.
+func clipMapped(start, end netip.Addr) ([]netip.Prefix, error) {
+	if start.Compare(end) > 0 {
+		return nil, fmt.Errorf("başlangıç bitişten büyük: %s - %s", start, end)
+	}
+	if end.Compare(mappedLo) < 0 || start.Compare(mappedHi) > 0 {
+		return rangeToPrefixes(start, end)
+	}
+	var out []netip.Prefix
+	if start.Compare(mappedLo) < 0 {
+		ps, err := rangeToPrefixes(start, mappedLo.Prev())
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ps...)
+	}
+	if end.Compare(mappedHi) > 0 {
+		ps, err := rangeToPrefixes(mappedHi.Next(), end)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ps...)
+	}
+	return out, nil
+}
+
+func rangeToPrefixes(start, end netip.Addr) ([]netip.Prefix, error) {
 	if start.Is4() != end.Is4() {
 		return nil, fmt.Errorf("karışık adres ailesi: %s - %s", start, end)
 	}
