@@ -127,9 +127,9 @@ sudoedit /etc/kyr-analyzer/agent.env          # KYR_DIR ve KYR_GIT_USER'i düzel
 #    Bunu api konteyneri yeni compose ayarıyla başlamadan ÖNCE yapın; yoksa Docker dizini
 #    root'a ait oluşturur ve panel iş kuyruğa yazamaz (düzeltme: sudo chown 1000:1000 data/agent/requests).
 cd /opt/kyr-analyzer
-sudo mkdir -p data/agent/requests data/agent/jobs data/agent/exports
+sudo mkdir -p data/agent/requests data/agent/jobs data/agent/exports data/geoip
 sudo chmod 0755 data/agent data/agent/requests data/agent/jobs data/agent/exports
-sudo chown 1000:1000 data/agent/requests
+sudo chown 1000:1000 data/agent/requests data/geoip   # data/geoip: IP veritabanı (DB-IP), yalnız API yazar
 
 # 3) Birimler (<KYR_DIR> yer tutucusu depo yolu ile değiştirilir)
 for u in kyr-agent.service kyr-agent.path kyr-agent-check.service kyr-agent-check.timer; do

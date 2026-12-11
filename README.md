@@ -17,13 +17,15 @@ Betik Docker'ı kurar (cihazların gerçek kaynak IP'sini görmek için `userlan
 ```
 cp .env.example .env        # CLICKHOUSE_PASSWORD'u değiştirin: openssl rand -hex 16
 mkdir -p data/{clickhouse,spool,caddy,logs}
-mkdir -p data/agent/{requests,jobs,exports}
-sudo chown 1000:1000 data/agent/requests     # API konteynerinin UID'i; api başlamadan önce yapın
+mkdir -p data/agent/{requests,jobs,exports} data/geoip
+sudo chown 1000:1000 data/agent/requests data/geoip     # API konteynerinin UID'i; api başlamadan önce yapın
 make up
 make ch Q="SELECT version(), currentDatabase()"
 ```
 
 Panelden güncelleme ve yedek için host ajanının da elle kurulması gerekir: [deploy/host/INSTALL.md](deploy/host/INSTALL.md) bölüm 7. Önemli: `data/agent/requests` dizini api konteyneri başlamadan önce UID 1000'e ait olmalıdır; yoksa Docker onu root'a ait oluşturur ve panel iş kuyruğa yazamaz. Kurulumdan sonra bir kez `sudo systemctl start kyr-agent-check.service` çalıştırıp `data/agent/status.json` dosyasının oluştuğunu doğrulayın.
+
+**Mevcut sunucuda yükseltme (Faz 8):** api konteyneri yeniden oluşturulmadan (`make up` veya panelden güncelleme) önce `data/geoip` dizinini UID 1000'e ait oluşturun: `mkdir -p data/geoip && sudo chown 1000:1000 data/geoip`. Yoksa Docker dizini root'a ait oluşturur ve api IP veritabanı dosyalarını yazamaz. `install.sh` yeni kurulumda bunu kendisi yapar.
 
 ## Make hedefleri
 
@@ -39,7 +41,9 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Oturum (çerez `kyr_session`) |
 | `GET /api/stats/summary`, `/api/stats/timeseries`, `/api/stats/top` | Genel bakış istatistikleri |
 | `GET /api/threats/top` | Tehdit (`type='utm'`) top-N |
-| `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı |
+| `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı. DB-IP sütunları (`src_cc` vb.) veya süzgeçleri kullanılırken IP sözlükleri hazır değilse `503` ("IP veritabanı hazır değil") |
+| `GET /api/logs/counts` | Son 24 saatte `type`/`subtype` başına kayıt sayıları (`[{"type","subtype","count"}]`); yanıt 60 sn önbelleğe alınır, sekme rozetlerini besler. Herkes |
+| `GET /api/ip/{ip}` | IP bilgi kartı verisi: kapsam (`public`/`private`/`reserved`), ülke, ASN ve kurum, şehir/bölge, FortiGate ülkesi, bizde görülme, en çok portlar ve karşı IP'ler, tehdit sayısı, `geo.loaded`/`geo.version`. Geçersiz IP için `400` ("Geçersiz IP adresi"). Herkes |
 | `GET /api/devices`, `GET /api/system` | Cihazlar ve sistem durumu |
 | `GET /api/devices/unknown` | Kayıtsız (reddedilen) göndericiler (herkes): `source_ip`, `devid`, `devname`, `count`, `first_seen`, `last_seen`, `sample` |
 | `POST /api/devices` | Cihaz ekler (`devid` veya `source_ip`, `devname`, `note`, `status`); `201`, aynı anahtar varsa `409`. Yalnız `yonetici` |
@@ -57,6 +61,9 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/backups` | `data/agent/exports/` altındaki yedekler. Yalnız `yonetici` |
 | `POST /api/backups` | Yedek işi ister; `202`, meşgulse `409`, ajan yoksa `503`. Yalnız `yonetici` |
 | `GET /api/backups/{name}` | Yedek zip'ini indirir (ad `kyr-YYYYMMDD-HHMMSS.zip`; geçersizse `400`). Yalnız `yonetici` |
+| `GET /api/geoip` | IP veritabanı durumu: `sets` (`country`, `asn`, `city`; her biri `version`, `loaded_at`, `rows`, `size`), `last_check`, `last_error`, `running`, `auto_update`. Güncelleyici kapalıysa `503`. Yalnız `yonetici` |
+| `POST /api/geoip/update` | Güncellemeyi arka planda başlatır (`{"data":{"started":true}}`); `202`, zaten sürüyorsa `409` ("Güncelleme zaten sürüyor"), güncelleyici kapalıysa `503`. Yalnız `yonetici` |
+| `POST /api/geoip/upload` | Elle dosya yükler (`multipart/form-data`, alan adı `file`; ad `dbip-<country|asn|city>-lite-YYYY-AA.<csv|csv.gz|mmdb|mmdb.gz>` biçiminde olmalı); başarıda `200` ve güncel durum. `400` (multipart değil, dosya alanı yok, ad tanınmadı, dosya geçersiz: mevcut veri korunur), `409` (güncelleme sürüyor), `413` (300 MiB üstü), `503` (güncelleyici kapalı). Yalnız `yonetici` |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
 | `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`) (`GET` herkes); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
 
@@ -71,10 +78,10 @@ Aşağıdaki parametreler `backend/internal/query` ve `backend/internal/api` kod
 | `from`, `to` | tümü (filtre) | Unix ms (yalnızca rakam) veya RFC 3339. `to` boşsa şimdi (en çok 1 dk ilerisi), `from` boşsa `to`'dan 1 sa önce. `from < to` olmalı, aralık en çok 731 gün; `to` hariçtir |
 | `devid` | filtre | Tekrarlanabilir (`devid=A&devid=B`); değerler kendi aralarında OR |
 | `vd`, `type`, `action` | filtre | Tekrarlanabilir; aynı kural. Ham tabloya geçiş değere değil tabloya bağlıdır: `type` filtresi, `type` kolonu olmayan bir rollup'ta ham tabloyu zorlar; `action` ham tabloyu zorlamaz |
-| `f=<alan>[!]:<değer>` | filtre | Alan filtresi, tekrarlanabilir. Alan adının sonuna `!` eklenirse olumsuz (`f=srcip!:10.0.0.1`). Aynı alan ve aynı yön için değerler OR, farklı koşullar AND. IP alanları (`srcip`, `dstip`, `transip`, `source_ip`) IP veya CIDR, sayısal alanlar (`policyid`, `srcport`, `dstport`, `trans_port`, `proto`, `sessionid`) tam sayı kabul eder. Diğer alanlar: `action type logid subtype level policyname service srcintf dstintf srcintfrole dstintfrole srccountry dstcountry app appcat user hostname url attack severity virus crlevel trandisp` |
+| `f=<alan>[!]:<değer>` | filtre | Alan filtresi, tekrarlanabilir. Alan adının sonuna `!` eklenirse olumsuz (`f=srcip!:10.0.0.1`). Aynı alan ve aynı yön için değerler OR, farklı koşullar AND. IP alanları (`srcip`, `dstip`, `transip`, `source_ip`) IP veya CIDR, sayısal alanlar (`policyid`, `srcport`, `dstport`, `trans_port`, `proto`, `sessionid`) tam sayı kabul eder. DB-IP alanları: `src_cc`, `dst_cc` (2 harfli ülke kodu, büyük harfe çevrilir; özel ağ `XL`, ayrılmış `XR`) ve `src_asn`, `dst_asn` (sayı). Diğer alanlar: `action type logid subtype level policyname service srcintf dstintf srcintfrole dstintfrole srccountry dstcountry app appcat user hostname url attack severity virus crlevel trandisp` |
 | `q` | filtre | Serbest metin arama, en çok 256 karakter. UTF-8 büyük/küçük harf duyarsızdır (Türkçe `İ`/`ı` hariç) |
 | `limit` | `logs`: 1-500 (varsayılan 100); `stats/top`, `threats/top`: 1-100 (varsayılan 10) | Satır sayısı |
-| `columns` | `logs` | Virgülle ayrılmış sütun listesi; boşsa varsayılan sütunlar |
+| `columns` | `logs` | Virgülle ayrılmış sütun listesi; boşsa varsayılan sütunlar. DB-IP sanal sütunları: `src_cc`, `dst_cc`, `src_asn`, `dst_asn`, `src_org`, `dst_org` (`*_org` yalnız sütundur, süzgeç değildir) |
 | `cursor` | `logs` | Sayfalama imleci: önceki yanıttaki `next` değeri (son satırın id'si); sonuç `limit`'ten azsa `next` boştur |
 | `dim` | `stats/top`: `srcip dstip app appcat srccountry dstcountry action type subtype devid vd`; `threats/top`: `signature srcip dstip severity subtype` | Gruplama boyutu |
 | `metric` | `stats/top` | `logs` (varsayılan), `sessions`, `bytes` |
@@ -110,15 +117,54 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 `web` servisi 6 sayfalık bir arayüz sunar (oturum açılır, her sayfada zaman aralığı seçilir):
 
 - **Genel Bakış**: özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri.
-- **Log Gezgini**: filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama.
+- **Log Gezgini**: sekmeler (bkz. [Log sekmeleri](#log-sekmeleri)), filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama. Üst çubuktaki "IP sorgula" kutusu ve tablolardaki IP'ler IP bilgi kartını açar (bkz. [IP bilgisi](#ip-bilgisi)).
 - **Tehditler**: `type='utm'` kayıtlarından imza, kaynak/hedef IP ve önem derecesine göre top-N.
 - **Cihazlar**: FortiGate listesi, son log zamanı, aktarım türü (TCP/UDP) ve durum; cihaz ekleme/düzenleme/engelleme/silme, kabul modu ve kayıtsız göndericiler (bkz. [Cihazlar](#cihazlar)).
 - **Güncelleme**: kurulu ve son sürüm, yeni commit listesi, "Denetle" ve "Güncelle" düğmeleri, son işlemler (bkz. [Güncelleme](#güncelleme-panelden)).
-- **Ayarlar**: saklama süreleri, disk üst sınırı, profil, sıkıştırma, ham mesaj saklama, filtre kuralları ve cihaz kabul modu; collector sağlık sayaçları (alınan/yazılan/spool/düşen/filtrelenen/reddedilen) ve disk durumu. Değişiklikler `PUT /api/settings` ile uygulanır. `yonetici` için ayrıca **Kullanıcılar** ve **Yedekler** sekmeleri vardır. Sağ üst menüde herkes için "Parolamı değiştir" bulunur.
+- **Ayarlar**: saklama süreleri, disk üst sınırı, profil, sıkıştırma, ham mesaj saklama, filtre kuralları ve cihaz kabul modu; collector sağlık sayaçları (alınan/yazılan/spool/düşen/filtrelenen/reddedilen) ve disk durumu. Değişiklikler `PUT /api/settings` ile uygulanır. `yonetici` için ayrıca "IP veritabanı" bölümü (bkz. [IP veritabanı](#ip-veritabanı)) ve **Kullanıcılar** ile **Yedekler** sekmeleri vardır. Sağ üst menüde herkes için "Parolamı değiştir" bulunur.
 
 `izleyici` rolü yazma düğmelerini görmez; asıl denetim API'dedir.
 
 **UDP uyarısı**: UDP ile log gönderen bir cihaz varsa Cihazlar ve Genel Bakış sayfalarında uyarı gösterilir (UDP'de teslim onayı yoktur, kayıp tespit edilemez); TCP'ye geçilmesi önerilir.
+
+## Log sekmeleri
+
+Log Gezgini'nin üstündeki sekmeler logları türe göre ayırır; her sekmenin kendi varsayılan sütunları vardır. Rozet sayıları `GET /api/logs/counts`'tan (son 24 saat) gelir. Sekme, URL'de `tab` parametresidir; "Tümü" için parametre yoktur.
+
+| Sekme | Koşul | Varsayılan sütunlar |
+|---|---|---|
+| Tümü | koşul yok | genel varsayılan sütunlar |
+| Trafik | `type=traffic` (alt düğmeler: Forward / Local = `subtype`) | `ts devname srcip src_cc dstip dst_cc dstport service app action sentbyte rcvdbyte policyname` |
+| VPN | `type=event` ve `subtype=vpn` | `ts devname action msg extra.vpntunnel extra.xauthuser extra.remip extra.status` |
+| Güvenlik | `type` `utm` veya `anomaly` | `ts devname subtype attack virus url severity action srcip dstip` |
+| Sistem | `type=event` ve `subtype=system` | `ts devname level logid msg` |
+| Kullanıcı | `type=event`, `subtype` `vpn` ve `system` dışında | `ts devname subtype user action msg` |
+| Diğer | `type=unparsed` (ayrıştırılamayan satırlar) | `ts source_ip raw_head` |
+
+VPN sekmesi boşsa FortiGate'te VPN olay loglamasının açık olduğunu denetleyin. Sekme değiştirince sütunlar o sekmenin varsayılanına döner (URL'deki `cols` temizlenir; sütun seçimi sekmeler arasında hatırlanmaz). Tarayıcının geri düğmesi önceki sekmeyi ve sütun seçimini geri getirir.
+
+## IP bilgisi
+
+IP'ler (Log Gezgini, Tehditler, Genel Bakış) tıklanabilir; tıklayınca ya da üst çubuktaki "IP sorgula" kutusuna IP yazınca IP bilgi kartı açılır (`GET /api/ip/{ip}`). Kart şunları gösterir: kapsam (genel IP, yerel ağ, ayrılmış), ülke, ASN ve kurum, şehir/bölge (yalnız genel IP'ler), FortiGate'in bildirdiği ülke, bizde ilk/son görülme ve kayıt sayısı, son 7 günün en çok portları ve karşı IP'leri, tehdit sayısı.
+
+DB-IP verisi loglara sanal sütun ve süzgeç olarak da bağlanır. Bunlar sorgu anında hesaplanır, tabloda saklanmaz:
+
+- Sütunlar: `src_cc`, `dst_cc` (ülke kodu), `src_asn`, `dst_asn`, `src_org`, `dst_org` (kurum adı).
+- Süzgeçler (`f=`): `src_cc`, `dst_cc`, `src_asn`, `dst_asn`. Örnek: `f=dst_cc:DE`, `f=src_cc!:TR`.
+- Özel ağ adresleri (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, loopback, link-local, `fc00::/7`, `fe80::/10`) `XL`, ayrılmış adresler (çok noktaya yayın, `0.0.0.0/8`, belgeleme aralıkları vb.) `XR` kodunu alır; kurum alanları boş kalır.
+- FortiGate'in kendi `srccountry`/`dstcountry` alanları ayrıdır ve loga olduğu gibi yazılır (genelde İngilizce ülke adı, ör. `Germany`). DB-IP sütunları bunlardan bağımsızdır; kart ikisi farklıysa ikisini de gösterir.
+
+DB-IP sütunu veya süzgeci içeren bir arama, IP sözlükleri hazır değilken `503` ("IP veritabanı hazır değil") döner. API sözlükleri kurmayı başarana dek her 60 sn'de arka planda yeniden dener; o sırada `/api/ip` çalışmaya devam eder (`geo.loaded=false`). DB-IP sütunu ve süzgeci içermeyen aramalar bu hatadan etkilenmez.
+
+## IP veritabanı
+
+Ülke, ASN ve şehir bilgisi [DB-IP Lite](https://db-ip.com) verisinden gelir (lisans: CC BY 4.0; arayüz DB-IP.com'a atıf bağlantısı gösterir, DB-IP sütunlu tablolarda ve Ayarlar'da).
+
+- **Otomatik güncelleme**: `geoip.auto_update` ayarı (Ayarlar, "IP veritabanını otomatik güncelle", varsayılan açık). Açıkken api 6 saatte bir, bir küme o ayın sürümünden eskiyse `https://download.db-ip.com/free/` adresinden `dbip-country-lite`, `dbip-asn-lite` (csv.gz) ve `dbip-city-lite` (mmdb.gz) dosyalarını indirir; bu ayın dosyası henüz yoksa bir önceki ayı dener. Sunucunun `download.db-ip.com` adresine internet erişimi olmalıdır. Her dosya en çok 300 MiB olabilir.
+- **Elle**: Ayarlar > "IP veritabanı" bölümünde "Şimdi güncelle" (`POST /api/geoip/update`) veya "Dosya yükle" (`POST /api/geoip/upload`). İnternete kapalı kurulumlarda dosyaları db-ip.com/db/lite'tan indirip yükleyin; dosya adı `dbip-<country|asn|city>-lite-YYYY-AA.<csv|csv.gz|mmdb|mmdb.gz>` biçiminde kalmalıdır. Geçersiz veya çok az satırlı (10.000 altı) dosya reddedilir, mevcut veri korunur.
+- **Dosyalar**: `data/geoip/` (api konteynerinde `/data/geoip`, `KYR_GEOIP_DIR`): `city.mmdb` ve güncelleme durumunu tutan `state.json`. Ülke ve ASN satırları ClickHouse'ta `geo_country` ve `geo_asn` tablolarına alınır, bunlardan IP_TRIE sözlükleri kurulur.
+- **Bellek**: sözlükler ClickHouse belleğinde durur; ölçülen kullanım: <ölçülecek>.
+- **Yedek**: `data/geoip` yedeğe girmez, gerekirse yeniden indirilir (bkz. [docs/backup.md](docs/backup.md)).
 
 ## Cihazlar
 
@@ -238,7 +284,7 @@ docker compose exec web cat /data/caddy/pki/authorities/local/root.crt > kyr-roo
 
 ## Dizinler
 
-- `data/` kalıcı veri (git dışı): `clickhouse`, `spool`, `caddy`, `logs`, `agent` (ajan istekleri, durum, iş günlükleri, indirilebilir yedekler)
+- `data/` kalıcı veri (git dışı): `clickhouse`, `spool`, `caddy`, `logs`, `agent` (ajan istekleri, durum, iş günlükleri, indirilebilir yedekler), `geoip` (DB-IP dosyaları, UID 1000'e ait)
 - `deploy/` servis yapılandırmaları (`deploy/host/`: host ajanı ve systemd birimleri)
 - `docs/` tasarım ve planlar
 

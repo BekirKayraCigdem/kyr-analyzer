@@ -14,6 +14,7 @@ ana makinede `data/clickhouse/backups/` olarak görünür. Ek bir volume gerekme
 - `.env`: sırlar (parolalar, yönetici parola hash'i) içerir. Ayrıca yedekleyin ve gizli tutun.
 - `data/spool`: collector'ın henüz ClickHouse'a yazılmamış geçici kuyruğu.
 - `data/caddy` (TLS sertifikaları) ve `data/logs`.
+- `data/geoip` (DB-IP dosyaları: `city.mmdb`, `state.json`): `make backup` yalnız `kyr` veritabanını yedekler. Geri yüklemeden sonra Ayarlar > "IP veritabanı" bölümünden "Şimdi güncelle" ile (ya da otomatik güncelleme açıksa en geç 6 saat içinde) yeniden indirilir. Ülke ve ASN satırları (`geo_country`, `geo_asn`) `kyr` içinde olduğundan yedekle gelir; yalnız şehir dosyası ve durum kaydı yeniden indirilir.
 
 ## Panelden yedek
 
