@@ -57,10 +57,10 @@ function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void }) {
                 <strong>{`${countryName(d.country_code)}${place}`}</strong>
               </p>
               <p className="ip-sub">
-                {d.asn > 0 && <span>{`AS${d.asn} ${d.org}`}</span>}{" "}
+                {d.asn > 0 && <span>{`AS${d.asn} ${d.org}`.trim()}</span>}{" "}
                 <span className="badge">{SCOPE_LABEL[d.scope] ?? d.scope}</span>
               </p>
-              {d.fgt_country && fgtDiffers(d.fgt_country, d.country_code) && (
+              {d.scope === "public" && d.fgt_country && fgtDiffers(d.fgt_country, d.country_code) && (
                 <p className="muted small">{`FortiGate: ${d.fgt_country}`}</p>
               )}
             </>
@@ -122,7 +122,7 @@ function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void }) {
               </a>
             )}
           </div>
-          <p className="muted small">IP verisi: DB-IP.com</p>
+          <p className="muted small"><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP verisi: DB-IP.com</a></p>
         </div>
       )}
     </DetailDrawer>

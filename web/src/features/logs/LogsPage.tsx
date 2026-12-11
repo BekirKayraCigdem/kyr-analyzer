@@ -131,7 +131,7 @@ export function LogsPage() {
           resetKey={key}
         />
       )}
-      {hasRows && columns.some((c) => DBIP_COLUMNS.has(c)) && <p className="muted db-attrib">IP verisi: DB-IP.com</p>}
+      {hasRows && columns.some((c) => DBIP_COLUMNS.has(c)) && <p className="muted db-attrib"><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP verisi: DB-IP.com</a></p>}
       {hasRows && error && (
         <p className="box-error" role="alert">
           {error}{" "}

@@ -1,13 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
+import { LogsPage } from "../logs/LogsPage";
+import { LogDetail } from "../logs/LogDetail";
+import { ThreatTable } from "../threats/ThreatTable";
+import { TopList } from "../overview/TopList";
 import { TopBar } from "../../components/TopBar";
 import { IpCard } from "./IpCard";
 import { IpLink } from "./IpLink";
 import { countryFlag, countryName } from "./country";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const info = (over: Record<string, unknown> = {}, seen: Record<string, unknown> = {}) => ({
   ip: "185.1.2.3", scope: "public", country_code: "DE", asn: 24940, org: "Hetzner Online GmbH",
@@ -17,10 +24,10 @@ const info = (over: Record<string, unknown> = {}, seen: Record<string, unknown> 
   geo: { loaded: true, version: "2026-12" }, ...over,
 });
 
-function setup(data: unknown, path = "/") {
+function setup(data: unknown, path = "/", role = "yonetici") {
   const fetchMock = vi.fn(async (url: string) => {
     if (url.startsWith("/api/ip/")) return new Response(JSON.stringify({ data }), { status: 200 });
-    if (url === "/api/auth/me") return new Response(JSON.stringify({ data: { username: "k", role: "yonetici" } }), { status: 200 });
+    if (url === "/api/auth/me") return new Response(JSON.stringify({ data: { username: "k", role } }), { status: 200 });
     if (url.startsWith("/api/system")) return new Response(JSON.stringify({ data: { collector_alive: true } }), { status: 200 });
     if (url.startsWith("/api/devices")) return new Response(JSON.stringify({ data: [] }), { status: 200 });
     return new Response(null, { status: 204 });
@@ -106,5 +113,114 @@ describe("log hücreleri", () => {
     );
     expect(container.textContent).toContain("🇩🇪 Almanya");
     expect(screen.getByRole("button", { name: "185.1.2.3" })).toBeInTheDocument();
+  });
+});
+
+const DBIP = "IP verisi: DB-IP.com";
+const expectDbipLink = (el: HTMLElement) => {
+  expect(el.closest("a")?.getAttribute("href")).toBe("https://db-ip.com");
+  expect(el.closest("a")?.getAttribute("rel")).toBe("noopener noreferrer");
+};
+
+describe("IP kartı ek", () => {
+  it("DB-IP atfı bağlantıdır", async () => {
+    setup(info(), "/?ip=185.1.2.3");
+    expectDbipLink(await screen.findByText(DBIP));
+  });
+
+  it("FortiGate notu: farklıysa görünür, aynıysa gizli, özel IP'de gizli", async () => {
+    setup(info({ fgt_country: "United States" }), "/?ip=185.1.2.3");
+    expect(await screen.findByText("FortiGate: United States")).toBeInTheDocument();
+  });
+  it("FortiGate notu eşleşince gizli", async () => {
+    setup(info({ fgt_country: "Germany" }), "/?ip=185.1.2.3");
+    await screen.findByText(DBIP);
+    expect(screen.queryByText(/FortiGate:/)).toBeNull();
+  });
+  it("FortiGate notu özel IP'de gizli", async () => {
+    setup(info({ scope: "reserved", country_code: "XR", fgt_country: "Reserved" }), "/?ip=185.1.2.3");
+    await screen.findByText(DBIP);
+    expect(screen.queryByText(/FortiGate:/)).toBeNull();
+  });
+
+  it("izleyici kartı açabilir", async () => {
+    setup(info(), "/", "izleyici");
+    fireEvent.click(screen.getByRole("button", { name: "185.1.2.3" }));
+    expect(await screen.findByText("AS24940 Hetzner Online GmbH")).toBeInTheDocument();
+  });
+});
+
+function renderIn(ui: React.ReactNode, path = "/") {
+  function Loc() {
+    return <div data-testid="loc">{useLocation().search}</div>;
+  }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        {ui}
+        <Loc />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("IP bağlantıları entegrasyon", () => {
+  it("Loglar satırında IpLink; tıklayınca ip= URL'ye yazılır, satır ayrıntısı açılmaz", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(32);
+    const row = { id: "1-a", ts: 1_765_289_109_000, srcip: "185.1.2.3", src_cc: "DE", action: "deny" };
+    vi.stubGlobal("fetch", vi.fn(async (u: string) =>
+      u.startsWith("/api/ip/") ? new Response(JSON.stringify({ data: info() }), { status: 200 })
+      : new Response(JSON.stringify({ data: { rows: [row], next: "" } }), { status: 200 })));
+    renderIn(<><LogsPage /><IpCard /></>, "/logs?range=24h&cols=srcip,src_cc");
+    fireEvent.click(await screen.findByRole("button", { name: "185.1.2.3" }));
+    expect(screen.getByTestId("loc").textContent).toContain("ip=185.1.2.3");
+    expect(await screen.findByText("AS24940 Hetzner Online GmbH")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Log ayrıntısı" })).toBeNull();
+    expect(screen.getByText("🇩🇪 Almanya")).toBeInTheDocument();
+  });
+
+  it("Loglar DB-IP atfı: DB-IP sütunu varken bağlantı, yokken yok", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(32);
+    const row = { id: "1-a", ts: 1_765_289_109_000, srcip: "185.1.2.3", src_cc: "DE", action: "deny" };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: { rows: [row], next: "" } }), { status: 200 })));
+    renderIn(<LogsPage />, "/logs?range=24h&cols=srcip,src_cc");
+    expectDbipLink(await screen.findByText(DBIP));
+  });
+  it("Loglar DB-IP atfı: DB-IP sütunu yokken görünmez", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(32);
+    const row = { id: "1-a", ts: 1_765_289_109_000, srcip: "185.1.2.3", action: "deny" };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: { rows: [row], next: "" } }), { status: 200 })));
+    renderIn(<LogsPage />, "/logs?range=24h&cols=srcip,action");
+    await screen.findByRole("button", { name: "185.1.2.3" });
+    expect(screen.queryByText(DBIP)).toBeNull();
+  });
+
+  it("LogDetail srcip alanı IpLink", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: { id: "1-a", ts: 1, srcip: "185.1.2.3" } }), { status: 200 })));
+    renderIn(<LogDetail id="1-a" onClose={() => {}} onAddFilter={() => {}} />);
+    expect(await screen.findByRole("button", { name: "185.1.2.3" })).toBeInTheDocument();
+  });
+
+  it("ThreatTable IP anahtarı IpLink", () => {
+    renderIn(<ThreatTable rows={[{ key: "185.1.2.3", logs: 5 } as never]} field="srcip" global={new URLSearchParams()} label="IP" />);
+    expect(screen.getByRole("button", { name: "185.1.2.3" })).toBeInTheDocument();
+  });
+
+  it("TopList IP anahtarı IpLink", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ meta: {}, data: [{ key: "185.1.2.3", logs: 5, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 }] }), { status: 200 })));
+    renderIn(<TopList title="Kaynak IP" dim="srcip" metric="logs" />, "/?range=24h");
+    expect(await screen.findByRole("button", { name: "185.1.2.3" })).toBeInTheDocument();
+  });
+
+  it("baştaki sıfırlı IPv4 geçersiz", async () => {
+    const { isValidIp } = await import("./useIpCard");
+    expect(isValidIp("01.2.3.4")).toBe(false);
+    expect(isValidIp("1.2.3.4")).toBe(true);
   });
 });
