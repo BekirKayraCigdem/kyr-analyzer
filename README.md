@@ -41,7 +41,7 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Oturum (çerez `kyr_session`) |
 | `GET /api/stats/summary`, `/api/stats/timeseries`, `/api/stats/top` | Genel bakış istatistikleri |
 | `GET /api/threats/top` | Tehdit (`type='utm'`) top-N |
-| `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı. DB-IP sütunları (`src_cc` vb.) veya süzgeçleri kullanılırken IP sözlükleri hazır değilse `503` ("IP veritabanı hazır değil") |
+| `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı. DB-IP sütunları (`src_cc` vb.) veya süzgeçleri kullanılırken IP sözlükleri hazır değilse `503` ("IP veritabanı hazır değil"); aynı süzgeçleri kabul eden tüm uç noktalar (istatistik, tehdit, log) için geçerlidir |
 | `GET /api/logs/counts` | Son 24 saatte `type`/`subtype` başına kayıt sayıları (`[{"type","subtype","count"}]`); yanıt 60 sn önbelleğe alınır, sekme rozetlerini besler. Herkes |
 | `GET /api/ip/{ip}` | IP bilgi kartı verisi: kapsam (`public`/`private`/`reserved`), ülke, ASN ve kurum, şehir/bölge, FortiGate ülkesi, bizde görülme, en çok portlar ve karşı IP'ler, tehdit sayısı, `geo.loaded`/`geo.version`. Geçersiz IP için `400` ("Geçersiz IP adresi"). Herkes |
 | `GET /api/devices`, `GET /api/system` | Cihazlar ve sistem durumu |
@@ -63,7 +63,7 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/backups/{name}` | Yedek zip'ini indirir (ad `kyr-YYYYMMDD-HHMMSS.zip`; geçersizse `400`). Yalnız `yonetici` |
 | `GET /api/geoip` | IP veritabanı durumu: `sets` (`country`, `asn`, `city`; her biri `version`, `loaded_at`, `rows`, `size`), `last_check`, `last_error`, `running`, `auto_update`. Güncelleyici kapalıysa `503`. Yalnız `yonetici` |
 | `POST /api/geoip/update` | Güncellemeyi arka planda başlatır (`{"data":{"started":true}}`); `202`, zaten sürüyorsa `409` ("Güncelleme zaten sürüyor"), güncelleyici kapalıysa `503`. Yalnız `yonetici` |
-| `POST /api/geoip/upload` | Elle dosya yükler (`multipart/form-data`, alan adı `file`; ad `dbip-<country|asn|city>-lite-YYYY-AA.<csv|csv.gz|mmdb|mmdb.gz>` biçiminde olmalı); başarıda `200` ve güncel durum. `400` (multipart değil, dosya alanı yok, ad tanınmadı, dosya geçersiz: mevcut veri korunur), `409` (güncelleme sürüyor), `413` (300 MiB üstü), `503` (güncelleyici kapalı). Yalnız `yonetici` |
+| `POST /api/geoip/upload` | Elle dosya yükler (`multipart/form-data`, alan adı `file`; ad `dbip-<country|asn|city>-lite-YYYY-AA.<csv|csv.gz|mmdb|mmdb.gz>` biçiminde olmalı); başarıda `200` ve güncel durum. `400` (multipart değil, dosya alanı yok, ad tanınmadı, dosya geçersiz: mevcut veri korunur), `409` (güncelleme sürüyor), `413` (300 MiB üstü), `500` ("İçe aktarma başarısız: …"), `503` (güncelleyici kapalı). Yalnız `yonetici` |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
 | `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`) (`GET` herkes); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
 
@@ -154,11 +154,11 @@ DB-IP verisi loglara sanal sütun ve süzgeç olarak da bağlanır. Bunlar sorgu
 - Özel ağ adresleri (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, loopback, link-local, `fc00::/7`, `fe80::/10`) `XL`, ayrılmış adresler (çok noktaya yayın, `0.0.0.0/8`, belgeleme aralıkları vb.) `XR` kodunu alır; kurum alanları boş kalır.
 - FortiGate'in kendi `srccountry`/`dstcountry` alanları ayrıdır ve loga olduğu gibi yazılır (genelde İngilizce ülke adı, ör. `Germany`). DB-IP sütunları bunlardan bağımsızdır; kart ikisi farklıysa ikisini de gösterir.
 
-DB-IP sütunu veya süzgeci içeren bir arama, IP sözlükleri hazır değilken `503` ("IP veritabanı hazır değil") döner. API sözlükleri kurmayı başarana dek her 60 sn'de arka planda yeniden dener; o sırada `/api/ip` çalışmaya devam eder (`geo.loaded=false`). DB-IP sütunu ve süzgeci içermeyen aramalar bu hatadan etkilenmez.
+DB-IP sütunu veya süzgeci içeren bir istek (log araması, istatistik, tehdit), IP sözlükleri hazır değilken `503` ("IP veritabanı hazır değil") döner. API sözlükleri kurmayı başarana dek her 60 sn'de arka planda yeniden dener; o sırada `/api/ip` çalışmaya devam eder (`geo.loaded=false`). DB-IP sütunu ve süzgeci içermeyen aramalar bu hatadan etkilenmez.
 
 ## IP veritabanı
 
-Ülke, ASN ve şehir bilgisi [DB-IP Lite](https://db-ip.com) verisinden gelir (lisans: CC BY 4.0; arayüz DB-IP.com'a atıf bağlantısı gösterir, DB-IP sütunlu tablolarda ve Ayarlar'da).
+Ülke, ASN ve şehir bilgisi [DB-IP Lite](https://db-ip.com) verisinden gelir (lisans: CC BY 4.0; arayüz DB-IP.com'a atıf bağlantısı gösterir, DB-IP sütunlu tablolarda, IP bilgi kartında ve Ayarlar'da).
 
 - **Otomatik güncelleme**: `geoip.auto_update` ayarı (Ayarlar, "IP veritabanını otomatik güncelle", varsayılan açık). Açıkken api 6 saatte bir, bir küme o ayın sürümünden eskiyse `https://download.db-ip.com/free/` adresinden `dbip-country-lite`, `dbip-asn-lite` (csv.gz) ve `dbip-city-lite` (mmdb.gz) dosyalarını indirir; bu ayın dosyası henüz yoksa bir önceki ayı dener. Sunucunun `download.db-ip.com` adresine internet erişimi olmalıdır. Her dosya en çok 300 MiB olabilir.
 - **Elle**: Ayarlar > "IP veritabanı" bölümünde "Şimdi güncelle" (`POST /api/geoip/update`) veya "Dosya yükle" (`POST /api/geoip/upload`). İnternete kapalı kurulumlarda dosyaları db-ip.com/db/lite'tan indirip yükleyin; dosya adı `dbip-<country|asn|city>-lite-YYYY-AA.<csv|csv.gz|mmdb|mmdb.gz>` biçiminde kalmalıdır. Geçersiz veya çok az satırlı (10.000 altı) dosya reddedilir, mevcut veri korunur.
@@ -217,8 +217,8 @@ sudo install -d -m 0755 /etc/kyr-analyzer
 sudo install -m 0644 deploy/host/agent.env.example /etc/kyr-analyzer/agent.env
 sudoedit /etc/kyr-analyzer/agent.env      # KYR_DIR ve KYR_GIT_USER (depo sahibi) düzeltilir
 cd /opt/kyr-analyzer
-sudo mkdir -p data/agent/requests data/agent/jobs data/agent/exports
-sudo chown 1000:1000 data/agent/requests  # api konteyneri başlamadan önce
+sudo mkdir -p data/agent/requests data/agent/jobs data/agent/exports data/geoip
+sudo chown 1000:1000 data/agent/requests data/geoip  # api konteyneri başlamadan önce (data/geoip: IP veritabanı)
 # Birimleri <KYR_DIR> yer tutucusunu depo yoluyla değiştirerek /etc/systemd/system'e kopyalayın (sed komutu: deploy/host/INSTALL.md bölüm 7, adım 3)
 sudo systemctl daemon-reload
 sudo systemctl enable --now kyr-agent.path kyr-agent-check.timer
