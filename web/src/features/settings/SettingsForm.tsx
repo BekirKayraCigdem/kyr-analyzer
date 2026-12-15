@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiPut } from "../../api/client";
+import { useT, type TKey } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import type { SettingsSchema, SettingsState } from "../../api/types";
+import { defLabel, optLabel } from "./defText";
 import { FieldControl } from "./FieldControl";
 
 // Uygulama kancası olmayan ayarlar için "uygulanıyor" rozeti çıkmaz.
@@ -17,35 +20,35 @@ function appliedMatches(applied: string | undefined, value: unknown): boolean {
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-// consequences kaydedilecek değişikliklerin veri silen sonuçlarını Türkçe listeler.
+// consequences kaydedilecek değişikliklerin veri silen sonuçlarını etkin dilde listeler.
 // used: kyr'in diskteki baytı (bilinmiyorsa disk sınırı karşılaştırması yapılmaz).
-export function consequences(body: Record<string, unknown>, old: Record<string, unknown>, used?: number): string[] {
+type T = (key: TKey, vars?: Record<string, string | number>) => string;
+export function consequences(body: Record<string, unknown>, old: Record<string, unknown>, used: number | undefined, t: T): string[] {
   const out: string[] = [];
   const num = (v: unknown) => (typeof v === "number" ? v : NaN);
   const cap = num(body["retention.disk_cap_gb"]);
   if (used !== undefined && cap * 1e9 < used) {
-    out.push("Disk sınırı mevcut kullanımın altında: en eski günler ~5 dk içinde silinir.");
+    out.push(t("settings.cons.disk"));
   }
   const raw = num(body["retention.raw_days"]);
   const oldRaw = num(old["retention.raw_days"]);
-  if (raw > 0 && (oldRaw === 0 || raw < oldRaw)) out.push(`${raw} günden eski ham loglar silinir.`);
-  const lowered = (k: string, what: string) => {
+  if (raw > 0 && (oldRaw === 0 || raw < oldRaw)) out.push(t("settings.cons.raw", { n: raw }));
+  const lowered = (k: string, key: "settings.cons.minute" | "settings.cons.hour") => {
     const v = num(body[k]);
-    if (v < num(old[k])) out.push(`${v} günden eski ${what} silinir.`);
+    if (v < num(old[k])) out.push(t(key, { n: v }));
   };
-  lowered("retention.minute_days", "dakika özetleri");
-  lowered("retention.hour_days", "saat özetleri");
-  if (body["ingest.store_raw"] === false && old["ingest.store_raw"] !== false) out.push("Yeni loglarda ham mesaj saklanmaz.");
+  lowered("retention.minute_days", "settings.cons.minute");
+  lowered("retention.hour_days", "settings.cons.hour");
+  if (body["ingest.store_raw"] === false && old["ingest.store_raw"] !== false) out.push(t("settings.cons.storeRaw"));
   return out;
 }
 
 const DEVICE_PAGE_KEYS = new Set(["devices.accept_mode"]);
 
-const PROFILE_RAW_WARN = "Bu profil ham mesaj saklamayı kapatır: yeni loglarda ham mesaj saklanmaz.";
-
 type Props = { schema: SettingsSchema; state: SettingsState; used?: number; readOnly?: boolean };
 
 export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
+  const { t, lang } = useT();
   const qc = useQueryClient();
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [error, setError] = useState("");
@@ -75,12 +78,12 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
     const body: Record<string, unknown> = {};
     for (const k of keys) {
       const def = schema.defs.find((d) => d.key === k);
-      if (def?.kind === "int" && typeof edits[k] !== "number") return setError(`${def.label}: sayı girin`);
-      if (k === "retention.disk_cap_gb" && (edits[k] as number) < 1) return setError(`${def?.label}: en az 1 olmalı`);
+      if (def?.kind === "int" && typeof edits[k] !== "number") return setError(t("settings.errInt", { label: defLabel(t, def) }));
+      if (k === "retention.disk_cap_gb" && (edits[k] as number) < 1) return setError(t("settings.errMin1", { label: def ? defLabel(t, def) : k }));
       body[k] = edits[k];
     }
     if (keys.length === 0) return;
-    const msgs = consequences(body, state.values, used);
+    const msgs = consequences(body, state.values, used, t);
     if (msgs.length > 0) return setPending({ body, msgs });
     await put(body);
   };
@@ -95,7 +98,7 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
       setEdits({});
     } catch (e) {
       setSaved(false);
-      setError(e instanceof ApiError ? e.message : "kaydedilemedi");
+      setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("common.saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -116,6 +119,7 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
   // moduna geçiş orada onay ister (§4 kendini kilitleme); genel form bu onayı bilmez.
   const formDefs = schema.defs.filter((d) => !DEVICE_PAGE_KEYS.has(d.key));
   const acceptDef = schema.defs.find((d) => d.key === "devices.accept_mode");
+  const acceptNote = acceptDef ? t("settings.acceptNote", { label: defLabel(t, acceptDef), link: "\u0001" }).split("\u0001") : ["", ""];
   const basic = formDefs.filter((d) => !d.advanced && d.key !== "profile");
   const advanced = formDefs.filter((d) => d.advanced);
 
@@ -133,51 +137,53 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
           {error}
         </p>
       )}
-      {saved && <p className="muted">Kaydedildi, uygulanıyor…</p>}
+      {saved && <p className="muted">{t("settings.saved")}</p>}
       {pending && (
-        <div className="confirm-box" data-testid="confirm-box" role="alertdialog" aria-label="Veri silen değişiklik">
-          <p className="field-warn">Bu değişiklik veri siler:</p>
+        <div className="confirm-box" data-testid="confirm-box" role="alertdialog" aria-label={t("settings.confirmLabel")}>
+          <p className="field-warn">{t("settings.confirmHead")}</p>
           <ul>
             {pending.msgs.map((m) => (
               <li key={m}>{m}</li>
             ))}
           </ul>
           <button type="button" disabled={busy} onClick={() => void put(pending.body)}>
-            Onayla ve kaydet
+            {t("settings.confirmSave")}
           </button>{" "}
           <button type="button" onClick={() => setPending(null)}>
-            Vazgeç
+            {t("common.dismiss")}
           </button>
         </div>
       )}
       {profileDef && (
         <div className="field" data-key="profile">
-          <span className="field-label">{profileDef.label}</span>
+          <span className="field-label">{defLabel(t, profileDef)}</span>
           <div className="profile-buttons">
             {profileDef.enum.map((o) => (
               <button key={o.value} type="button" disabled={readOnly} aria-pressed={cur("profile") === o.value} onClick={() => pickProfile(o.value)}>
-                {o.label}
+                {optLabel(t, profileDef, o)}
               </button>
             ))}
           </div>
-          {profileOffRaw && <p className="field-warn">{PROFILE_RAW_WARN}</p>}
+          {profileOffRaw && <p className="field-warn">{t("settings.profileRawWarn")}</p>}
         </div>
       )}
       <fieldset disabled={readOnly} className="plain-fieldset">
         {basic.map(field)}
         {acceptDef && (
           <p className="muted" data-key="devices.accept_mode">
-            {acceptDef.label} <a href="/devices">Cihazlar</a> sayfasından değiştirilir.
+            {acceptNote[0]}
+            <a href="/devices">{t("nav.devices")}</a>
+            {acceptNote[1]}
           </p>
         )}
         <details>
-          <summary>Gelişmiş</summary>
+          <summary>{t("settings.advanced")}</summary>
           {advanced.map(field)}
         </details>
       </fieldset>
       {!readOnly && (
         <button type="submit" disabled={busy}>
-          Kaydet
+          {t("common.save")}
         </button>
       )}
     </form>

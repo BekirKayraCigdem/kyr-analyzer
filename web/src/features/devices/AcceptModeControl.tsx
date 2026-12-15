@@ -3,9 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiPut } from "../../api/client";
 import type { Device } from "../../api/types";
 import { useMe } from "../../app/useMe";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { useAcceptMode, useSettingsState } from "./useDevices";
 
 export function AcceptModeControl({ devices }: { devices: Device[] }) {
+  const { t, lang } = useT();
   const qc = useQueryClient();
   const { isAdmin } = useMe();
   const [confirming, setConfirming] = useState(false);
@@ -20,7 +23,7 @@ export function AcceptModeControl({ devices }: { devices: Device[] }) {
       await apiPut("/api/settings", { "devices.accept_mode": v });
       await qc.invalidateQueries({ queryKey: ["settings"] });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "kaydedilemedi");
+      setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("common.saveFailed"));
     }
   }
   function change(v: string) {
@@ -31,20 +34,20 @@ export function AcceptModeControl({ devices }: { devices: Device[] }) {
   return (
     <div className="accept-mode">
       <label>
-        Kabul modu
+        {t("devices.accept.label")}
         <select value={mode} disabled={!isAdmin || !state.data} onChange={(e) => change(e.target.value)}>
-          <option value="auto">Herkesi kabul et</option>
-          <option value="registered">Yalnız kayıtlı cihazlar</option>
+          <option value="auto">{t("settings.def.devices.accept_mode.opt.auto")}</option>
+          <option value="registered">{t("settings.def.devices.accept_mode.opt.registered")}</option>
         </select>
       </label>
       {confirming && (
-        <div className="confirm-box" role="alertdialog" aria-label="Kabul modu onayı">
-          <p className="field-warn">Kayıtlı cihaz yok; tüm loglar reddedilecek. Devam edilsin mi?</p>
+        <div className="confirm-box" role="alertdialog" aria-label={t("devices.accept.confirmLabel")}>
+          <p className="field-warn">{t("devices.accept.confirmText")}</p>
           <button type="button" onClick={() => void save("registered")}>
-            Devam
+            {t("devices.accept.go")}
           </button>{" "}
           <button type="button" onClick={() => setConfirming(false)}>
-            Vazgeç
+            {t("common.dismiss")}
           </button>
         </div>
       )}

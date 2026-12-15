@@ -2,13 +2,16 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "../../api/client";
 import type { Role, UserRow } from "../../api/types";
-import { ROLE_LABEL, useMe } from "../../app/useMe";
+import { useMe } from "../../app/useMe";
 import { Modal } from "../../components/Modal";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatDateTime } from "../../lib/format";
 
 type Secret = { password?: string };
 
 function PasswordDialog({ password, onClose }: { password: string; onClose: () => void }) {
+  const { t } = useT();
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
@@ -19,17 +22,17 @@ function PasswordDialog({ password, onClose }: { password: string; onClose: () =
     }
   }
   return (
-    <Modal title="Yeni parola (bir kez gösterilir)" onClose={onClose}>
+    <Modal title={t("users.newPassword")} onClose={onClose}>
       <p>
         <code className="secret">{password}</code>
       </p>
       <div className="modal-actions">
         <button type="button" onClick={() => void copy()}>
-          Kopyala
+          {t("users.copy")}
         </button>
-        {copied && <span className="muted">Kopyalandı</span>}
+        {copied && <span className="muted">{t("users.copied")}</span>}
         <button type="button" onClick={onClose}>
-          Kapat
+          {t("common.close")}
         </button>
       </div>
     </Modal>
@@ -37,6 +40,7 @@ function PasswordDialog({ password, onClose }: { password: string; onClose: () =
 }
 
 function AddDialog({ onDone, onClose }: { onDone: (password?: string) => void; onClose: () => void }) {
+  const { t, lang } = useT();
   const [username, setUsername] = useState("");
   const [role, setRole] = useState<Role>("izleyici");
   const [password, setPassword] = useState("");
@@ -48,10 +52,10 @@ function AddDialog({ onDone, onClose }: { onDone: (password?: string) => void; o
       return apiPost<{ data: Secret }>("/api/users", body);
     },
     onSuccess: (r) => onDone(r?.data?.password),
-    onError: (e) => setError(e instanceof ApiError ? e.message : "eklenemedi"),
+    onError: (e) => setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("users.addFailed")),
   });
   return (
-    <Modal title="Kullanıcı ekle" onClose={onClose}>
+    <Modal title={t("users.add")} onClose={onClose}>
       <form
         className="modal-form"
         onSubmit={(e) => {
@@ -61,18 +65,18 @@ function AddDialog({ onDone, onClose }: { onDone: (password?: string) => void; o
         }}
       >
         <label>
-          Kullanıcı adı
+          {t("login.username")}
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
         </label>
         <label>
-          Rol
+          {t("users.role")}
           <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            <option value="izleyici">{ROLE_LABEL.izleyici}</option>
-            <option value="yonetici">{ROLE_LABEL.yonetici}</option>
+            <option value="izleyici">{t("role.izleyici")}</option>
+            <option value="yonetici">{t("role.yonetici")}</option>
           </select>
         </label>
         <label>
-          Parola (boşsa üretilir)
+          {t("users.password")}
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
         </label>
         {error && (
@@ -82,10 +86,10 @@ function AddDialog({ onDone, onClose }: { onDone: (password?: string) => void; o
         )}
         <div className="modal-actions">
           <button type="submit" disabled={add.isPending}>
-            Ekle
+            {t("common.add")}
           </button>
           <button type="button" onClick={onClose}>
-            Vazgeç
+            {t("common.dismiss")}
           </button>
         </div>
       </form>
@@ -94,6 +98,7 @@ function AddDialog({ onDone, onClose }: { onDone: (password?: string) => void; o
 }
 
 export function UsersPage() {
+  const { t, lang } = useT();
   const qc = useQueryClient();
   const { me } = useMe();
   const [error, setError] = useState("");
@@ -111,7 +116,7 @@ export function UsersPage() {
       await fn();
       await qc.invalidateQueries({ queryKey: ["users"] });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "işlem başarısız");
+      setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("common.opFailed"));
     }
   }
   const enc = (u: UserRow) => `/api/users/${encodeURIComponent(u.username)}`;
@@ -124,7 +129,7 @@ export function UsersPage() {
       if (r?.data?.password) setSecret(r.data.password);
     });
   const remove = (u: UserRow) => {
-    if (!window.confirm(`${u.username} silinsin mi?`)) return;
+    if (!window.confirm(t("users.confirmDelete", { name: u.username }))) return;
     void run(() => apiDelete(enc(u)));
   };
 
@@ -133,7 +138,7 @@ export function UsersPage() {
     <div className="users">
       <div className="users-head">
         <button type="button" onClick={() => setAdding(true)}>
-          Kullanıcı ekle
+          {t("users.add")}
         </button>
       </div>
       {error && (
@@ -141,16 +146,16 @@ export function UsersPage() {
           {error}
         </p>
       )}
-      {users.isLoading && <p className="muted">Yükleniyor…</p>}
-      {users.error && <p className="box-error">{users.error.message}</p>}
+      {users.isLoading && <p className="muted">{t("common.loading")}</p>}
+      {users.error && <p className="box-error">{translateServerMessage(users.error.message, lang)}</p>}
       {users.data && (
         <table className="simple-table">
           <thead>
             <tr>
-              <th>Kullanıcı</th>
-              <th>Rol</th>
-              <th>Durum</th>
-              <th>Son giriş</th>
+              <th>{t("users.colUser")}</th>
+              <th>{t("users.role")}</th>
+              <th>{t("common.status")}</th>
+              <th>{t("users.colLastLogin")}</th>
               <th />
             </tr>
           </thead>
@@ -158,21 +163,21 @@ export function UsersPage() {
             {list.map((u) => (
               <tr key={u.username}>
                 <td>{u.username}</td>
-                <td>{ROLE_LABEL[u.role] ?? u.role}</td>
-                <td>{u.disabled ? "Devre dışı" : "Etkin"}</td>
+                <td>{t(`role.${u.role}`)}</td>
+                <td>{u.disabled ? t("users.disabled") : t("users.active")}</td>
                 <td>{u.last_login ? formatDateTime(u.last_login) : "—"}</td>
                 <td className="row-actions">
                   <button type="button" onClick={() => void toggleRole(u)}>
-                    Rolü değiştir
+                    {t("users.toggleRole")}
                   </button>{" "}
                   <button type="button" onClick={() => void toggleDisabled(u)}>
-                    {u.disabled ? "Etkinleştir" : "Devre dışı bırak"}
+                    {u.disabled ? t("users.enable") : t("users.disable")}
                   </button>{" "}
                   <button type="button" onClick={() => void reset(u)}>
-                    Parolayı sıfırla
+                    {t("users.reset")}
                   </button>{" "}
                   <button type="button" disabled={u.username === me?.username} onClick={() => remove(u)}>
-                    Sil
+                    {t("common.delete")}
                   </button>
                 </td>
               </tr>

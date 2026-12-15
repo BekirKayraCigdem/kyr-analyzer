@@ -5,6 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiPatch } from "../../api/client";
 import { AdminOnly } from "../../app/AdminOnly";
 import { useMe } from "../../app/useMe";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { useNavigate } from "react-router";
 import type { Device, SeriesPoint } from "../../api/types";
 import { Box } from "../../components/Box";
@@ -28,6 +30,7 @@ const NO_POINTS: SeriesPoint[] = [];
 const NO_DEVICES: Device[] = [];
 
 export function DevicesPage() {
+  const { t, lang } = useT();
   const { filter } = useGlobalFilter();
   const navigate = useNavigate();
   const now = useNow(30_000);
@@ -76,19 +79,19 @@ export function DevicesPage() {
       await apiPatch(devicePath(d.devid), { status: d.status === "blocked" ? "active" : "blocked" });
       await qc.invalidateQueries({ queryKey: ["devices"] });
     } catch (e) {
-      setActionError(e instanceof ApiError ? e.message : "işlem başarısız");
+      setActionError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("common.opFailed"));
     }
   };
 
   return (
     <section className="page overview">
-      <PageTitle icon={Router}>Cihazlar</PageTitle>
+      <PageTitle icon={Router}>{t("nav.devices")}</PageTitle>
       <UdpWarning devices={rows} />
       <div className="devices-toolbar">
         <AcceptModeControl devices={rows} />
         <AdminOnly>
           <button type="button" onClick={() => setDialog({ kind: "add" })}>
-            Cihaz ekle
+            {t("devices.add")}
           </button>
         </AdminOnly>
       </div>
@@ -97,7 +100,7 @@ export function DevicesPage() {
           {actionError}
         </p>
       )}
-      <Box title="Cihazlar" testId="devices" isLoading={devs.isLoading} error={devs.error} empty={rows.length === 0} emptyText="Cihaz yok">
+      <Box title={t("nav.devices")} testId="devices" isLoading={devs.isLoading} error={devs.error} empty={rows.length === 0} emptyText={t("dev.none")}>
         <DeviceTable
           rows={rows}
           now={now}
@@ -106,7 +109,7 @@ export function DevicesPage() {
         />
       </Box>
       <UnknownSenders />
-      <Box title="Cihaz başına olaylar" testId="device-series" isLoading={ts.isLoading} error={ts.error} empty={points.length === 0}>
+      <Box title={t("devices.eventsPer")} testId="device-series" isLoading={ts.isLoading} error={ts.error} empty={points.length === 0}>
         <Chart option={option} />
       </Box>
       {dialog?.kind === "add" && <DeviceDialog onClose={() => setDialog(null)} />}

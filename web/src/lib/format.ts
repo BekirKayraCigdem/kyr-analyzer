@@ -1,3 +1,6 @@
+import { en } from "../i18n/en";
+import { tr } from "../i18n/tr";
+
 export type FormatLang = "tr" | "en";
 
 // I18nProvider dili burada ayarlar; biçimleyicilerin imzaları değişmez.
@@ -100,16 +103,17 @@ export function formatDateTime(ms: number): string {
   return `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 }
 
-// Göreli süre: "az önce", "2 dk önce", "3 sa önce", "4 gün önce".
+// Göreli süre: sözlükten (ago.*): "az önce", "2 dk önce", "3 sa önce", "4 gün önce".
 export function formatAgo(ms: number, now: number): string {
+  const d = lang === "en" ? en : tr;
+  const fmt = (tpl: string, n: number) => tpl.replace("{n}", String(n));
   const s = Math.max(0, Math.floor((now - ms) / 1000));
-  const en = lang === "en";
-  if (s < 60) return en ? "just now" : "az önce";
+  if (s < 60) return d["ago.now"];
   const m = Math.floor(s / 60);
-  if (m < 60) return en ? `${m} min ago` : `${m} dk önce`;
+  if (m < 60) return fmt(d["ago.min"], m);
   const h = Math.floor(m / 60);
-  if (h < 24) return en ? `${h} h ago` : `${h} sa önce`;
-  return en ? `${Math.floor(h / 24)} d ago` : `${Math.floor(h / 24)} gün önce`;
+  if (h < 24) return fmt(d["ago.hour"], h);
+  return fmt(d["ago.day"], Math.floor(h / 24));
 }
 
 // Nesne/dizi değerleri "[object Object]" yerine JSON olarak gösterilir.

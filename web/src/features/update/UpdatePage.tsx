@@ -7,12 +7,14 @@ import type { UpdateCommit, UpdateJobName, UpdateStatus } from "../../api/types"
 import { AdminOnly } from "../../app/AdminOnly";
 import { DetailDrawer } from "../../components/DetailDrawer";
 import { Modal } from "../../components/Modal";
+import { useT, type TKey } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatAgo, formatDateTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 
-export const JOB_LABEL: Record<string, string> = { check: "denetim", update: "güncelleme", backup: "yedek", unknown: "bilinmeyen iş" };
+const JOB_KEYS = new Set(["check", "update", "backup", "unknown"]);
 // jobLabel bilinmeyen iş adında "undefined" yerine adın kendisini döndürür.
-export const jobLabel = (job: string) => JOB_LABEL[job] ?? job;
+export const jobLabel = (job: string, t: (key: TKey) => string) => (JOB_KEYS.has(job) ? t(`update.job.${job}` as TKey) : job);
 const POLL_MS = 2000;
 const SLOW_POLL_MS = 10_000;
 
@@ -39,16 +41,18 @@ function CommitLine({ c }: { c: UpdateCommit }) {
 
 // Günlüğün son satırlarını verilen aralıkla yeniler (yalnız live iken); hata sessizce yutulur.
 function LogView({ id, live }: { id: string; live: boolean }) {
+  const { t } = useT();
   const q = useQuery({
     queryKey: ["update-log", id],
     queryFn: () => apiGetText(`/api/update/jobs/${encodeURIComponent(id)}/log`),
     refetchInterval: live ? POLL_MS : false,
     retry: false,
   });
-  return <pre className="update-log">{q.data ?? (q.error ? "Günlük okunamadı." : "Yükleniyor…")}</pre>;
+  return <pre className="update-log">{q.data ?? (q.error ? t("update.logFailed") : t("common.loading"))}</pre>;
 }
 
 export function UpdatePage() {
+  const { t, lang } = useT();
   const qc = useQueryClient();
   const now = useNow(30_000);
   const [watch, setWatch] = useState<{ id: string; job: UpdateJobName } | null>(null);
@@ -101,7 +105,7 @@ export function UpdatePage() {
       setWatch({ id: r.data.job, job });
       void qc.invalidateQueries({ queryKey: ["update-status"] });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "istek gönderilemedi");
+      setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("update.requestFailed"));
     }
   }
 
@@ -113,15 +117,15 @@ export function UpdatePage() {
 
   return (
     <section className="page update">
-      <PageTitle icon={RefreshCw}>Güncelleme</PageTitle>
+      <PageTitle icon={RefreshCw}>{t("nav.update")}</PageTitle>
       {noAgent && (
         <p role="alert" className="box-error">
-          Güncelleme ajanı kurulu değil veya çalışmıyor. Kurulum: deploy/host/INSTALL.md
+          {t("update.noAgent")}
         </p>
       )}
-      {!s && !polling && reconnecting && <p role="status"><strong>Yeniden bağlanıyor…</strong></p>}
-      {!s && !noAgent && !reconnecting && st.error && !polling && <p className="box-error">{st.error.message}</p>}
-      {!s && st.isLoading && <p className="muted">Yükleniyor…</p>}
+      {!s && !polling && reconnecting && <p role="status"><strong>{t("common.reconnecting")}</strong></p>}
+      {!s && !noAgent && !reconnecting && st.error && !polling && <p className="box-error">{translateServerMessage(st.error.message, lang)}</p>}
+      {!s && st.isLoading && <p className="muted">{t("common.loading")}</p>}
       {error && (
         <p role="alert" className="form-error">
           {error}
@@ -131,10 +135,10 @@ export function UpdatePage() {
         <AdminOnly>
           <p>
             <button type="button" disabled>
-              Denetle
+              {t("update.check")}
             </button>{" "}
             <button type="button" disabled>
-              Güncelle
+              {t("update.apply")}
             </button>
           </p>
         </AdminOnly>
@@ -143,21 +147,21 @@ export function UpdatePage() {
         <div className="update-body">
             <>
               <p>
-                <strong>Kurulu sürüm</strong> <CommitLine c={s.current} />
+                <strong>{t("update.installed")}</strong> <CommitLine c={s.current} />
               </p>
               <p>
-                <strong>Son sürüm</strong> <CommitLine c={s.remote} />{" "}
+                <strong>{t("update.latest")}</strong> <CommitLine c={s.remote} />{" "}
                 <AdminOnly>
                   <button type="button" disabled={disabled} onClick={() => void request("/api/update/check", "check")}>
-                    Denetle
+                    {t("update.check")}
                   </button>{" "}
                 </AdminOnly>
-                <span className="muted">son denetim: {lastCheck === null ? "—" : formatAgo(lastCheck, now)}</span>
+                <span className="muted">{t("update.lastCheck", { v: lastCheck === null ? "—" : formatAgo(lastCheck, now) })}</span>
               </p>
-              {s.last_check.error && <p className="form-error">Denetim hatası: {s.last_check.error}</p>}
+              {s.last_check.error && <p className="form-error">{t("update.checkError", { msg: translateServerMessage(s.last_check.error, lang) })}</p>}
               {behind > 0 ? (
                 <>
-                  <p>{`${behind} yeni değişiklik:`}</p>
+                  <p>{t("update.behind", { n: behind })}</p>
                   <ul className="update-commits">
                     {(s.commits ?? []).map((c) => (
                       <li key={c.hash}>
@@ -167,16 +171,16 @@ export function UpdatePage() {
                   </ul>
                 </>
               ) : (
-                <p>Güncel</p>
+                <p>{t("update.upToDate")}</p>
               )}
             </>
           <AdminOnly>
             {behind > 0 && (
               <p>
                 <button type="button" disabled={disabled} onClick={() => setConfirming(true)}>
-                  Güncelle
+                  {t("update.apply")}
                 </button>{" "}
-                <span className="muted">Güncelleme sırasında panel ~1–3 dk erişilemez; loglar kaybolmaz.</span>
+                <span className="muted">{t("update.downtime")}</span>
               </p>
             )}
           </AdminOnly>
@@ -186,8 +190,8 @@ export function UpdatePage() {
       {polling && (
         <div className="update-progress" role="status">
           <p>
-            {jobLabel(running?.job ?? watch?.job ?? "update")} sürüyor…
-            {reconnecting && <> <strong>Yeniden bağlanıyor…</strong></>}
+            {t("update.running", { job: jobLabel(running?.job ?? watch?.job ?? "update", t) })}
+            {reconnecting && <> <strong>{t("common.reconnecting")}</strong></>}
           </p>
           <LogView id={activeId!} live />
         </div>
@@ -196,38 +200,38 @@ export function UpdatePage() {
         (outcome.ok ? (
           <p role="status" className="update-done">
             {outcome.job === "update"
-              ? "Güncelleme tamamlandı. Yeni sürümü yüklemek için sayfayı yenileyin."
-              : `İşlem tamamlandı (${jobLabel(outcome.job)}).`}{" "}
+              ? t("update.doneUpdate")
+              : t("update.doneJob", { job: jobLabel(outcome.job, t) })}{" "}
             {outcome.job === "update" && (
               <button type="button" onClick={() => window.location.reload()}>
-                Sayfayı yenile
+                {t("update.reload")}
               </button>
             )}
           </p>
         ) : (
           <p role="alert" className="form-error">
-            İşlem başarısız ({jobLabel(outcome.job)}){outcome.error ? `: ${outcome.error}` : ""}
+            {t("update.failed", { job: jobLabel(outcome.job, t) })}{outcome.error ? `: ${translateServerMessage(outcome.error, lang)}` : ""}
           </p>
         ))}
 
       {s && (
         <>
-          <h3>Son işlemler</h3>
+          <h3>{t("update.recent")}</h3>
           {jobs.length === 0 ? (
-            <p className="muted">Henüz işlem yok.</p>
+            <p className="muted">{t("update.noJobs")}</p>
           ) : (
             <table className="simple-table">
               <tbody>
                 {jobs.map((j) => (
                   <tr key={j.id}>
                     <td>{when(j.started)}</td>
-                    <td>{jobLabel(j.job)}</td>
-                    <td>{j.ok ? "başarılı" : "başarısız"}</td>
+                    <td>{jobLabel(j.job, t)}</td>
+                    <td>{j.ok ? t("update.ok") : t("update.fail")}</td>
                     <td>{j.requested_by}</td>
                     <td>{j.prev || j.new ? `${j.prev || "—"} → ${j.new || "—"}` : ""}</td>
                     <td>
                       <button type="button" className="link" onClick={() => setDrawer(j.id)}>
-                        günlük
+                        {t("update.log")}
                       </button>
                     </td>
                   </tr>
@@ -239,8 +243,8 @@ export function UpdatePage() {
       )}
 
       {confirming && (
-        <Modal title="Güncelleme onayı" onClose={() => setConfirming(false)}>
-          <p>Panel güncellenirken ~1–3 dk erişilemez olacak. Devam edilsin mi?</p>
+        <Modal title={t("update.confirmTitle")} onClose={() => setConfirming(false)}>
+          <p>{t("update.confirmBody")}</p>
           <div className="modal-actions">
             <button
               type="button"
@@ -249,16 +253,16 @@ export function UpdatePage() {
                 void request("/api/update/apply", "update");
               }}
             >
-              Evet, güncelle
+              {t("update.confirmYes")}
             </button>
             <button type="button" onClick={() => setConfirming(false)}>
-              Vazgeç
+              {t("common.dismiss")}
             </button>
           </div>
         </Modal>
       )}
       {drawer && (
-        <DetailDrawer title="İş günlüğü" onClose={() => setDrawer(null)}>
+        <DetailDrawer title={t("update.jobLog")} onClose={() => setDrawer(null)}>
           <LogView id={drawer} live={false} />
         </DetailDrawer>
       )}

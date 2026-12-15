@@ -1,12 +1,12 @@
 import type { Rule, SettingDef } from "../../api/types";
+import { useT } from "../../i18n";
+import { defHelp, defLabel, optLabel, unitLabel } from "./defText";
 import { RulesEditor } from "./RulesEditor";
 
 type Props = { def: SettingDef; value: unknown; onChange: (v: unknown) => void; applying: boolean };
 
-const CODEC_NOTE = "Yeni gelen verilere uygulanır; eski veriler birleştirmelerle zamanla geçer.";
-const RAW_WARN = "Kapatırsanız yeni loglarda ham mesaj saklanmaz.";
-
 export function FieldControl({ def, value, onChange, applying }: Props) {
+  const { t } = useT();
   const id = `set-${def.key}`;
   const pending = def.key === "retention.disk_cap_gb" && value === 0;
   let control;
@@ -19,11 +19,11 @@ export function FieldControl({ def, value, onChange, applying }: Props) {
             type="number"
             min={def.key === "retention.disk_cap_gb" ? 1 : (def.min ?? undefined)}
             max={def.max ?? undefined}
-            placeholder={pending ? "hesaplanıyor…" : undefined}
+            placeholder={pending ? t("sys.computing") : undefined}
             value={pending || value === "" ? "" : String(value)}
             onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))}
           />
-          {def.unit && <span className="unit"> {def.unit}</span>}
+          {def.unit && <span className="unit"> {unitLabel(t, def.unit)}</span>}
         </>
       );
       break;
@@ -35,7 +35,7 @@ export function FieldControl({ def, value, onChange, applying }: Props) {
         <select id={id} value={String(value)} onChange={(e) => onChange(e.target.value)}>
           {def.enum.map((o) => (
             <option key={o.value} value={o.value}>
-              {o.label}
+              {optLabel(t, def, o)}
             </option>
           ))}
         </select>
@@ -44,16 +44,16 @@ export function FieldControl({ def, value, onChange, applying }: Props) {
     default:
       control = <RulesEditor value={(value as Rule[]) ?? []} onChange={onChange} />;
   }
-  // Codec notu şema yardımıyla aynı metindir; tek kez gösterilir.
-  const help = def.key === "compression.level" ? CODEC_NOTE : def.help;
+  const label = defLabel(t, def);
+  const help = defHelp(t, def);
   const isRules = def.kind === "rules";
   return (
     <div className="field" data-key={def.key}>
-      {isRules ? <span className="field-label">{def.label}</span> : <label htmlFor={id}>{def.label}</label>}
+      {isRules ? <span className="field-label">{label}</span> : <label htmlFor={id}>{label}</label>}
       {control}
-      {applying && <span className="badge-silent">uygulanıyor</span>}
+      {applying && <span className="badge-silent">{t("settings.applying")}</span>}
       {help && !(def.key === "ingest.store_raw" && value === false) && <p className="muted field-help">{help}</p>}
-      {def.key === "ingest.store_raw" && value === false && <p className="field-warn">{RAW_WARN}</p>}
+      {def.key === "ingest.store_raw" && value === false && <p className="field-warn">{t("settings.rawWarn")}</p>}
     </div>
   );
 }

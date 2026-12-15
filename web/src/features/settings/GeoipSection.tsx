@@ -2,29 +2,33 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiPost, apiGet, apiUpload } from "../../api/client";
 import type { Envelope, GeoSet, GeoipStatus } from "../../api/types";
-import { formatBytes, formatDateTime } from "../../lib/format";
+import { useT, type TKey } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
+import { formatBytes, formatDateTime, formatInt } from "../../lib/format";
 
-const SETS: { key: keyof GeoipStatus["sets"]; label: string }[] = [
-  { key: "country", label: "Ülke" },
-  { key: "asn", label: "Kurum (ASN)" },
-  { key: "city", label: "Şehir" },
+const SETS: { key: keyof GeoipStatus["sets"]; label: TKey }[] = [
+  { key: "country", label: "geoip.country" },
+  { key: "asn", label: "geoip.asn" },
+  { key: "city", label: "geoip.city" },
 ];
 
 const when = (s: string | null) => (s ? formatDateTime(Date.parse(s)) : "—");
 
 function SetRow({ label, s }: { label: string; s: GeoSet }) {
+  const { t } = useT();
   const loaded = s.version !== "";
   return (
     <tr>
       <td>{label}</td>
-      <td>{loaded ? s.version : "Yüklenmedi"}</td>
+      <td>{loaded ? s.version : t("geoip.notLoaded")}</td>
       <td>{loaded ? when(s.loaded_at) : "—"}</td>
-      <td>{loaded ? `${s.rows.toLocaleString("tr-TR")} satır / ${formatBytes(s.size)}` : "—"}</td>
+      <td>{loaded ? t("geoip.rows", { n: formatInt(s.rows), size: formatBytes(s.size) }) : "—"}</td>
     </tr>
   );
 }
 
 export function GeoipSection() {
+  const { t, lang } = useT();
   const qc = useQueryClient();
   const [started, setStarted] = useState(false);
   const startedAt = useRef(0);
@@ -53,7 +57,7 @@ export function GeoipSection() {
       setStarted(true);
       void qc.invalidateQueries({ queryKey: ["geoip"] });
     } catch (e) {
-      setMsg(e instanceof ApiError ? e.message : "güncelleme başlatılamadı");
+      setMsg(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("geoip.updateFailed"));
     }
   }
 
@@ -65,9 +69,9 @@ export function GeoipSection() {
     for (const f of list) {
       try {
         await apiUpload("/api/geoip/upload", f);
-        setResults((r) => [...r, { name: f.name, ok: true, text: "yüklendi" }]);
+        setResults((r) => [...r, { name: f.name, ok: true, text: t("geoip.uploaded") }]);
       } catch (e) {
-        setResults((r) => [...r, { name: f.name, ok: false, text: e instanceof ApiError ? e.message : "yüklenemedi" }]);
+        setResults((r) => [...r, { name: f.name, ok: false, text: e instanceof ApiError ? translateServerMessage(e.message, lang) : t("geoip.uploadFailed") }]);
       }
     }
     setUploading(false);
@@ -76,25 +80,25 @@ export function GeoipSection() {
 
   return (
     <div className="geoip" data-testid="geoip-section">
-      <h3>IP veritabanı (DB-IP Lite)</h3>
-      {q.isLoading && <p className="muted">Yükleniyor…</p>}
-      {q.error && <p className="box-error">{q.error.message}</p>}
+      <h3>{t("geoip.title")}</h3>
+      {q.isLoading && <p className="muted">{t("common.loading")}</p>}
+      {q.error && <p className="box-error">{translateServerMessage(q.error.message, lang)}</p>}
       {st && (
         <>
           <table className="simple-table">
             <tbody>
               {SETS.map((x) => (
-                <SetRow key={x.key} label={x.label} s={st.sets[x.key]} />
+                <SetRow key={x.key} label={t(x.label)} s={st.sets[x.key]} />
               ))}
             </tbody>
           </table>
-          <p className="muted">Son denetim: {when(st.last_check)}</p>
-          {st.last_error && <p className="form-error">Son hata: {st.last_error}</p>}
+          <p className="muted">{t("geoip.lastCheck", { v: when(st.last_check) })}</p>
+          {st.last_error && <p className="form-error">{t("geoip.lastError", { v: translateServerMessage(st.last_error, lang) })}</p>}
         </>
       )}
       <p>
         <button type="button" disabled={running} onClick={() => void update()}>
-          {running ? "Güncelleniyor…" : "Şimdi güncelle"}
+          {running ? t("geoip.updating") : t("geoip.updateNow")}
         </button>
       </p>
       {msg && (
@@ -104,7 +108,7 @@ export function GeoipSection() {
       )}
       <p>
         <label>
-          Dosya yükle{" "}
+          {t("geoip.upload")}{" "}
           <input
             type="file"
             multiple
@@ -126,10 +130,10 @@ export function GeoipSection() {
           ))}
         </ul>
       )}
-      <p className="muted">İnternete kapalı kurulumlarda dosyaları db-ip.com/db/lite'tan indirip buradan yükleyin.</p>
+      <p className="muted">{t("geoip.offlineNote")}</p>
       <p className="muted">
         <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">
-          IP verisi: DB-IP.com
+          {t("log.dbipCredit")}
         </a>
       </p>
     </div>

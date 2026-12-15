@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { ApiError, apiPost } from "../../api/client";
 import { Modal } from "../../components/Modal";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 
 export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
+  const { t, lang } = useT();
   const [oldPw, setOld] = useState("");
   const [newPw, setNew] = useState("");
   const [error, setError] = useState("");
@@ -17,29 +20,29 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
       await apiPost("/api/auth/password", { old: oldPw, new: newPw });
       setDone(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "parola değiştirilemedi");
+      setError(err instanceof ApiError ? translateServerMessage(err.message, lang) : t("account.failed"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal title="Parolamı değiştir" onClose={onClose}>
+    <Modal title={t("topbar.changePassword")} onClose={onClose}>
       {done ? (
         <>
-          <p>Parola değiştirildi.</p>
+          <p>{t("account.done")}</p>
           <button type="button" onClick={onClose}>
-            Kapat
+            {t("common.close")}
           </button>
         </>
       ) : (
         <form className="modal-form" onSubmit={submit}>
           <label>
-            Eski parola
+            {t("account.old")}
             <input type="password" autoComplete="current-password" value={oldPw} onChange={(e) => setOld(e.target.value)} />
           </label>
           <label>
-            Yeni parola
+            {t("account.new")}
             <input type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNew(e.target.value)} />
           </label>
           {error && (
@@ -49,10 +52,10 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
           )}
           <div className="modal-actions">
             <button type="submit" disabled={busy}>
-              Değiştir
+              {t("account.change")}
             </button>
             <button type="button" onClick={onClose}>
-              Vazgeç
+              {t("common.dismiss")}
             </button>
           </div>
         </form>

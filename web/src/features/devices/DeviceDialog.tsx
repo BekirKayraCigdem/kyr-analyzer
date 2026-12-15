@@ -3,10 +3,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiPatch, apiPost } from "../../api/client";
 import type { Device } from "../../api/types";
 import { Modal } from "../../components/Modal";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { devicePath } from "./useDevices";
 
 // Ekleme (device verilmez) ve düzenleme (yalnız ad ve not) için ortak iletişim kutusu.
 export function DeviceDialog({ device, onClose }: { device?: Device; onClose: () => void }) {
+  const { t, lang } = useT();
   const qc = useQueryClient();
   const [devid, setDevid] = useState("");
   const [ip, setIp] = useState("");
@@ -26,37 +29,37 @@ export function DeviceDialog({ device, onClose }: { device?: Device; onClose: ()
       await qc.invalidateQueries({ queryKey: ["devices-unknown"] });
       onClose();
     },
-    onError: (e) => setError(e instanceof ApiError ? e.message : "kaydedilemedi"),
+    onError: (e) => setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("common.saveFailed")),
   });
   return (
-    <Modal title={device ? "Cihazı düzenle" : "Cihaz ekle"} onClose={onClose}>
+    <Modal title={device ? t("devices.edit") : t("devices.add")} onClose={onClose}>
       <form
         className="modal-form"
         onSubmit={(e) => {
           e.preventDefault();
           setError("");
-          if (!device && !devid.trim() && !ip.trim()) return setError("cihaz kimliği veya kaynak IP girin");
+          if (!device && !devid.trim() && !ip.trim()) return setError(t("devices.dlg.needId"));
           save.mutate();
         }}
       >
         {!device && (
           <>
             <label>
-              Cihaz kimliği (devid)
+              {t("devices.dlg.devid")}
               <input value={devid} onChange={(e) => setDevid(e.target.value)} autoComplete="off" />
             </label>
             <label>
-              Kaynak IP
+              {t("devices.colSourceIp")}
               <input value={ip} onChange={(e) => setIp(e.target.value)} autoComplete="off" />
             </label>
           </>
         )}
         <label>
-          Ad
+          {t("common.name")}
           <input value={devname} onChange={(e) => setDevname(e.target.value)} autoComplete="off" />
         </label>
         <label>
-          Not
+          {t("devices.dlg.note")}
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
         </label>
         {error && (
@@ -66,10 +69,10 @@ export function DeviceDialog({ device, onClose }: { device?: Device; onClose: ()
         )}
         <div className="modal-actions">
           <button type="submit" disabled={save.isPending}>
-            Kaydet
+            {t("common.save")}
           </button>
           <button type="button" onClick={onClose}>
-            Vazgeç
+            {t("common.dismiss")}
           </button>
         </div>
       </form>

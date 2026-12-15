@@ -4,16 +4,24 @@ import { ApiError, apiPatch, apiPost } from "../../api/client";
 import type { UnknownSender } from "../../api/types";
 import { AdminOnly } from "../../app/AdminOnly";
 import { Box } from "../../components/Box";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatCount, formatDateTime } from "../../lib/format";
 import { devicePath, useUnknownSenders } from "./useDevices";
 
 const keyOf = (u: UnknownSender) => u.devid || u.source_ip;
 
 export function UnknownSenders() {
+  const { t, lang } = useT();
   const qc = useQueryClient();
   const q = useUnknownSenders();
   const rows = q.data?.data ?? [];
   const [error, setError] = useState("");
+
+  function fail(who: string, blocked: boolean, e: unknown) {
+    const msg = e instanceof ApiError ? translateServerMessage(e.message, lang) : t("common.opFailed");
+    setError(t(blocked ? "devices.unk.blockFail" : "devices.unk.addFail", { who, msg }));
+  }
 
   async function add(u: UnknownSender, blocked: boolean) {
     setError("");
@@ -28,10 +36,10 @@ export function UnknownSenders() {
         try {
           await apiPatch(devicePath(u.devid || `ip:${u.source_ip}`), { status: blocked ? "blocked" : "active" });
         } catch (e2) {
-          setError(`${who} ${blocked ? "engellenemedi" : "eklenemedi"}: ${e2 instanceof ApiError ? e2.message : "işlem başarısız"}`);
+          fail(who, blocked, e2);
         }
       } else {
-        setError(`${who} ${blocked ? "engellenemedi" : "eklenemedi"}: ${e instanceof ApiError ? e.message : "işlem başarısız"}`);
+        fail(who, blocked, e);
       }
     }
     await qc.invalidateQueries({ queryKey: ["devices"] });
@@ -39,7 +47,7 @@ export function UnknownSenders() {
   }
 
   return (
-    <Box title="Kayıtsız göndericiler" testId="unknown-senders" isLoading={q.isLoading} error={q.error} empty={rows.length === 0} emptyText="Kayıtsız gönderici yok">
+    <Box title={t("devices.unk.title")} testId="unknown-senders" isLoading={q.isLoading} error={q.error} empty={rows.length === 0} emptyText={t("devices.unk.empty")}>
       {error && (
         <p role="alert" className="form-error">
           {error}
@@ -48,7 +56,7 @@ export function UnknownSenders() {
       <table className="simple-table">
         <thead>
           <tr>
-            <th>Kaynak IP</th><th>Devid</th><th>Ad</th><th className="num">Log</th><th>İlk görülme</th><th>Son görülme</th><th>Örnek</th>
+            <th>{t("devices.colSourceIp")}</th><th>Devid</th><th>{t("common.name")}</th><th className="num">{t("devices.unk.colLog")}</th><th>{t("devices.colFirstSeen")}</th><th>{t("devices.colLastSeen")}</th><th>{t("devices.unk.colSample")}</th>
             <AdminOnly>
               <th />
             </AdminOnly>
@@ -67,10 +75,10 @@ export function UnknownSenders() {
               <AdminOnly>
                 <td className="row-actions">
                   <button type="button" onClick={() => void add(u, false)}>
-                    Ekle
+                    {t("common.add")}
                   </button>
                   <button type="button" onClick={() => void add(u, true)}>
-                    Engelle
+                    {t("devices.block")}
                   </button>
                 </td>
               </AdminOnly>

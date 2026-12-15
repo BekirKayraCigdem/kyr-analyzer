@@ -2,9 +2,12 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiPost } from "../../api/client";
 import type { BackupRow } from "../../api/types";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatBytes, formatDateTime } from "../../lib/format";
 
 export function BackupsTab() {
+  const { t, lang } = useT();
   const qc = useQueryClient();
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
@@ -18,10 +21,10 @@ export function BackupsTab() {
     setError("");
     try {
       await apiPost("/api/backups");
-      setMsg("Yedek işi başlatıldı; birkaç dakika sonra liste yenilenir.");
+      setMsg(t("backup.started"));
       void qc.invalidateQueries({ queryKey: ["backups"] });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "yedek istenemedi");
+      setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("backup.failed"));
     }
   }
   const rows = list.data?.data ?? [];
@@ -29,10 +32,10 @@ export function BackupsTab() {
     <div className="backups">
       <p>
         <button type="button" onClick={() => void create()}>
-          Şimdi yedek al
+          {t("backup.now")}
         </button>{" "}
         <button type="button" onClick={() => void list.refetch()}>
-          Yenile
+          {t("common.refresh")}
         </button>
       </p>
       {msg && <p role="status">{msg}</p>}
@@ -41,16 +44,16 @@ export function BackupsTab() {
           {error}
         </p>
       )}
-      {list.isLoading && <p className="muted">Yükleniyor…</p>}
-      {list.error && <p className="box-error">{list.error.message}</p>}
+      {list.isLoading && <p className="muted">{t("common.loading")}</p>}
+      {list.error && <p className="box-error">{translateServerMessage(list.error.message, lang)}</p>}
       {list.data && (
         <table className="simple-table">
           <thead>
             <tr>
-              <th>Ad</th>
-              <th>Boyut</th>
-              <th>Tarih</th>
-              <th>İndir</th>
+              <th>{t("common.name")}</th>
+              <th>{t("backup.size")}</th>
+              <th>{t("backup.date")}</th>
+              <th>{t("common.download")}</th>
             </tr>
           </thead>
           <tbody>
@@ -61,7 +64,7 @@ export function BackupsTab() {
                 <td>{formatDateTime(Date.parse(b.created))}</td>
                 <td>
                   <a href={`/api/backups/${encodeURIComponent(b.name)}`} download>
-                    İndir
+                    {t("common.download")}
                   </a>
                 </td>
               </tr>
@@ -69,7 +72,7 @@ export function BackupsTab() {
           </tbody>
         </table>
       )}
-      <p className="muted">Geri yükleme komut satırından yapılır: docs/backup.md</p>
+      <p className="muted">{t("backup.restoreNote")}</p>
     </div>
   );
 }

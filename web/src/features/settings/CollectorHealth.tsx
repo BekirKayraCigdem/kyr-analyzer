@@ -1,26 +1,28 @@
 import type { Counters, SystemInfo } from "../../api/types";
+import { useT, type TKey } from "../../i18n";
 import { formatCount } from "../../lib/format";
 
-type Row = { id: string; label: string; get: (c: Counters, filtered: number, rejected: number) => number };
+type Row = { id: string; label: TKey; get: (c: Counters, filtered: number, rejected: number) => number };
 const ROWS: Row[] = [
-  { id: "received", label: "Alınan", get: (c) => c.received },
-  { id: "written", label: "Yazılan", get: (c) => c.written },
-  { id: "spooled", label: "Spool'a giden", get: (c) => c.spooled },
-  { id: "dropped", label: "Düşen", get: (c) => c.dropped },
-  { id: "parse_errors", label: "Ayrıştırılamayan", get: (c) => c.parse_errors },
-  { id: "filtered", label: "Filtrelenen", get: (_, f) => f },
-  { id: "rejected", label: "Reddedilen", get: (_, __, r) => r },
-  { id: "udp", label: "UDP çekirdek düşmesi", get: (c) => c.udp_kernel_drops },
+  { id: "received", label: "collector.row.received", get: (c) => c.received },
+  { id: "written", label: "collector.row.written", get: (c) => c.written },
+  { id: "spooled", label: "collector.row.spooled", get: (c) => c.spooled },
+  { id: "dropped", label: "collector.row.dropped", get: (c) => c.dropped },
+  { id: "parse_errors", label: "collector.row.parse_errors", get: (c) => c.parse_errors },
+  { id: "filtered", label: "collector.row.filtered", get: (_, f) => f },
+  { id: "rejected", label: "collector.row.rejected", get: (_, __, r) => r },
+  { id: "udp", label: "collector.row.udp", get: (c) => c.udp_kernel_drops },
 ];
 
 export function CollectorHealth({ sys }: { sys: SystemInfo }) {
+  const { t } = useT();
   return (
     <table className="detail-table" data-testid="collector-health">
       <thead>
         <tr>
-          <th scope="col">Sayaç</th>
-          <th scope="col">Son 1 saat</th>
-          <th scope="col">Son 24 saat</th>
+          <th scope="col">{t("collector.counter")}</th>
+          <th scope="col">{t("collector.last1h")}</th>
+          <th scope="col">{t("collector.last24h")}</th>
         </tr>
       </thead>
       <tbody>
@@ -36,7 +38,7 @@ export function CollectorHealth({ sys }: { sys: SystemInfo }) {
           };
           return (
             <tr key={r.id}>
-              <th scope="row">{r.label}</th>
+              <th scope="row">{t(r.label)}</th>
               {cell("1h")}
               {cell("24h")}
             </tr>

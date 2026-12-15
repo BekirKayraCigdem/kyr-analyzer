@@ -5,6 +5,8 @@ import { apiGet } from "../../api/client";
 import type { Envelope, SettingsSchema, SettingsState, SystemInfo } from "../../api/types";
 import { AdminOnly } from "../../app/AdminOnly";
 import { useMe } from "../../app/useMe";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { Box } from "../../components/Box";
 import { PageTitle } from "../../components/PageTitle";
 import { CollectorHealth } from "./CollectorHealth";
@@ -17,6 +19,7 @@ import { SettingsForm } from "./SettingsForm";
 type Tab = "general" | "users" | "backups";
 
 export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
+  const { t, lang } = useT();
   const { isAdmin, isViewer } = useMe();
   const [search, setSearch] = useSearchParams();
   const q = search.get("tab");
@@ -54,17 +57,17 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const st = state.data?.data;
   return (
     <section className="page settings">
-      <PageTitle icon={Settings}>Ayarlar</PageTitle>
+      <PageTitle icon={Settings}>{t("nav.settings")}</PageTitle>
       <div role="tablist" className="tabs">
         <button type="button" role="tab" aria-selected={active === "general"} onClick={() => setTab("general")}>
-          Genel
+          {t("nav.sub.general")}
         </button>
         <AdminOnly>
           <button type="button" role="tab" aria-selected={active === "users"} onClick={() => setTab("users")}>
-            Kullanıcılar
+            {t("nav.sub.users")}
           </button>
           <button type="button" role="tab" aria-selected={active === "backups"} onClick={() => setTab("backups")}>
-            Yedekler
+            {t("nav.sub.backups")}
           </button>
         </AdminOnly>
       </div>
@@ -72,11 +75,11 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
       {active === "backups" && <BackupsTab />}
       {active === "general" && (
         <>
-      <Box title="Disk durumu" testId="disk-status" isLoading={sys.isLoading} error={sys.error} empty={!s}>
+      <Box title={t("settings.diskTitle")} testId="disk-status" isLoading={sys.isLoading} error={sys.error} empty={!s}>
         {s && <DiskStatus sys={s} />}
       </Box>
       <Box
-        title="Saklama ve toplama ayarları"
+        title={t("settings.formTitle")}
         testId="settings-form"
         isLoading={schema.isLoading || state.isLoading}
         error={sch && st ? null : (schema.error ?? state.error)}
@@ -84,7 +87,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
       >
         {sch && st && (
           <>
-            {state.error && <p className="muted">Ayarlar yenilenemedi: {state.error.message}</p>}
+            {state.error && <p className="muted">{t("settings.refreshFailed", { msg: translateServerMessage(state.error.message, lang) })}</p>}
             <SettingsForm schema={sch} state={st} readOnly={isViewer} used={s?.tables.reduce((a, t) => a + t.on_disk, 0)} />
           </>
         )}
@@ -92,7 +95,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
       <AdminOnly>
         <GeoipSection />
       </AdminOnly>
-      <Box title="Toplayıcı sağlığı" isLoading={sys.isLoading} error={sys.error} empty={!s}>
+      <Box title={t("settings.collectorTitle")} isLoading={sys.isLoading} error={sys.error} empty={!s}>
         {s && <CollectorHealth sys={s} />}
       </Box>
         </>

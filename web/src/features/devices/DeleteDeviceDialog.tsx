@@ -3,9 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiDelete, apiPatch } from "../../api/client";
 import type { Device } from "../../api/types";
 import { Modal } from "../../components/Modal";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { devicePath } from "./useDevices";
 
 export function DeleteDeviceDialog({ device, acceptMode, onClose }: { device: Device; acceptMode?: string; onClose: () => void }) {
+  const { t, lang } = useT();
   const qc = useQueryClient();
   const [purge, setPurge] = useState(false);
   const [confirm, setConfirm] = useState("");
@@ -21,7 +24,7 @@ export function DeleteDeviceDialog({ device, acceptMode, onClose }: { device: De
       await qc.invalidateQueries({ queryKey: ["devices-unknown"] });
       onClose();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "işlem başarısız");
+      setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("common.opFailed"));
       setBusy(false);
     }
   }
@@ -36,7 +39,7 @@ export function DeleteDeviceDialog({ device, acceptMode, onClose }: { device: De
   const block = () => run(() => apiPatch(devicePath(device.devid), { status: "blocked" }));
 
   return (
-    <Modal title="Cihazı sil" onClose={onClose}>
+    <Modal title={t("devices.deleteTitle")} onClose={onClose}>
       <form
         className="modal-form"
         onSubmit={(e) => {
@@ -49,26 +52,26 @@ export function DeleteDeviceDialog({ device, acceptMode, onClose }: { device: De
         </p>
         <label className="radio-row">
           <input type="radio" name="purge" checked={!purge} onChange={() => setPurge(false)} />
-          Yalnız kaydı sil (geçmiş loglar kalır)
+          {t("devices.del.recordOnly")}
         </label>
         <label className="radio-row">
           <input type="radio" name="purge" checked={purge} onChange={() => setPurge(true)} />
-          Kaydı ve tüm geçmiş verisini sil
+          {t("devices.del.all")}
         </label>
         {purge && (
           <>
-            {device.key_type === "ip" && <p className="field-warn">Yalnız ham loglar silinir; özetlerde kaynak IP tutulmaz.</p>}
+            {device.key_type === "ip" && <p className="field-warn">{t("devices.del.ipNote")}</p>}
             <label>
-              Onay için cihaz kimliğini yazın
+              {t("devices.del.confirmId")}
               <input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
             </label>
           </>
         )}
         {acceptMode === "auto" && (
           <p className="field-warn">
-            Cihaz log göndermeye devam ederse yeniden kaydolur. Engellemek ister misiniz?{" "}
+            {t("devices.del.reRegister")}{" "}
             <button type="button" disabled={busy} onClick={() => void block()}>
-              Engelle
+              {t("devices.block")}
             </button>
           </p>
         )}
@@ -79,10 +82,10 @@ export function DeleteDeviceDialog({ device, acceptMode, onClose }: { device: De
         )}
         <div className="modal-actions">
           <button type="submit" disabled={busy || (purge && confirm !== device.devid)}>
-            Sil
+            {t("common.delete")}
           </button>
           <button type="button" onClick={onClose}>
-            Vazgeç
+            {t("common.dismiss")}
           </button>
         </div>
       </form>

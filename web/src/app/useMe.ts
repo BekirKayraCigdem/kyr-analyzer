@@ -2,8 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "../api/client";
 import type { Me } from "../api/types";
 
-export const ROLE_LABEL = { yonetici: "Yönetici", izleyici: "İzleyici" } as const;
-
 // ["me"] sorgusu AuthGate ile paylaşılır; rol buradan okunur.
 export function useMe() {
   const q = useQuery({

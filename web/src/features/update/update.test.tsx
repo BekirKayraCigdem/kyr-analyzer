@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { UpdatePage, jobLabel } from "./UpdatePage";
+import { tr } from "../../i18n/tr";
 import { BackupsTab } from "../settings/BackupsTab";
 
 const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ data }), { status });
@@ -166,9 +167,10 @@ describe("UpdatePage iş etiketi", () => {
   });
 
   it("jobLabel bilinmeyen adı kendisiyle döndürür", () => {
-    expect(jobLabel("update")).toBe("güncelleme");
-    expect(jobLabel("unknown")).toBe("bilinmeyen iş");
-    expect(jobLabel("baska")).toBe("baska");
+    const t = (k: keyof typeof tr) => tr[k];
+    expect(jobLabel("update", t)).toBe("güncelleme");
+    expect(jobLabel("unknown", t)).toBe("bilinmeyen iş");
+    expect(jobLabel("baska", t)).toBe("baska");
   });
 });
 

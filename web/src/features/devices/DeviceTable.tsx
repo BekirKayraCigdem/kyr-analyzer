@@ -1,4 +1,5 @@
 import type { Device } from "../../api/types";
+import { useT, type TKey } from "../../i18n";
 import { formatAgo, formatBytes, formatCount, formatDateTime, formatRate } from "../../lib/format";
 
 export const SILENT_MS = 5 * 60_000;
@@ -9,16 +10,17 @@ export type DeviceActions = {
   onDelete: (d: Device) => void;
 };
 
-const ORIGIN = { auto: "Otomatik", manual: "Elle" } as const;
+const ORIGIN: Record<string, TKey> = { auto: "devices.origin.auto", manual: "devices.origin.manual" };
 
 export function DeviceTable({ rows, now, onSelect, actions }: { rows: Device[]; now: number; onSelect: (devid: string) => void; actions?: DeviceActions }) {
+  const { t } = useT();
   return (
     <table className="simple-table device-table">
       <thead>
         <tr>
-          <th>Ad</th><th>Devid</th><th>Kaynak IP</th><th>Taşıma</th><th>İlk görülme</th><th>Son görülme</th>
-          <th className="num">24 sa log</th><th className="num">24 sa bayt</th><th className="num">EPS (1 sa)</th>
-          <th>Durum</th><th>Köken</th>{actions && <th />}
+          <th>{t("common.name")}</th><th>Devid</th><th>{t("devices.colSourceIp")}</th><th>{t("devices.colTransport")}</th><th>{t("devices.colFirstSeen")}</th><th>{t("devices.colLastSeen")}</th>
+          <th className="num">{t("devices.colLogs24")}</th><th className="num">{t("devices.colBytes24")}</th><th className="num">{t("devices.colEps")}</th>
+          <th>{t("common.status")}</th><th>{t("devices.colOrigin")}</th>{actions && <th />}
         </tr>
       </thead>
       <tbody>
@@ -45,20 +47,20 @@ export function DeviceTable({ rows, now, onSelect, actions }: { rows: Device[]; 
             <td title={formatDateTime(d.first_seen)}>{formatAgo(d.first_seen, now)}</td>
             <td title={formatDateTime(d.last_seen)}>
               {formatAgo(d.last_seen, now)}
-              {now - d.last_seen > SILENT_MS && <span className="badge-silent">sessiz</span>}
+              {now - d.last_seen > SILENT_MS && <span className="badge-silent">{t("devices.silent")}</span>}
             </td>
             <td className="num">{formatCount(d.logs_24h)}</td>
             <td className="num">{formatBytes(d.bytes_24h)}</td>
             <td className="num">{formatRate(d.eps_1h)}</td>
             <td>
-              <span className={d.status === "blocked" ? "badge-silent" : "badge-ok"}>{d.status === "blocked" ? "Engelli" : "Etkin"}</span>
+              <span className={d.status === "blocked" ? "badge-silent" : "badge-ok"}>{d.status === "blocked" ? t("devices.blocked") : t("dev.active")}</span>
             </td>
-            <td>{ORIGIN[d.origin] ?? ""}</td>
+            <td>{ORIGIN[d.origin] ? t(ORIGIN[d.origin]) : ""}</td>
             {actions && (
               <td className="row-actions" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                <button type="button" onClick={() => actions.onEdit(d)}>Düzenle</button>
-                <button type="button" onClick={() => actions.onToggleBlock(d)}>{d.status === "blocked" ? "Engeli kaldır" : "Engelle"}</button>
-                <button type="button" onClick={() => actions.onDelete(d)}>Sil</button>
+                <button type="button" onClick={() => actions.onEdit(d)}>{t("common.edit")}</button>
+                <button type="button" onClick={() => actions.onToggleBlock(d)}>{d.status === "blocked" ? t("devices.unblock") : t("devices.block")}</button>
+                <button type="button" onClick={() => actions.onDelete(d)}>{t("common.delete")}</button>
               </td>
             )}
           </tr>
