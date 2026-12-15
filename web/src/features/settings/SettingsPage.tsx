@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { Settings } from "lucide-react";
+import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "../../api/client";
 import type { Envelope, SettingsSchema, SettingsState, SystemInfo } from "../../api/types";
 import { AdminOnly } from "../../app/AdminOnly";
 import { useMe } from "../../app/useMe";
 import { Box } from "../../components/Box";
+import { PageTitle } from "../../components/PageTitle";
 import { CollectorHealth } from "./CollectorHealth";
 import { DiskStatus } from "./DiskStatus";
 import { BackupsTab } from "./BackupsTab";
@@ -16,7 +18,16 @@ type Tab = "general" | "users" | "backups";
 
 export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const { isAdmin, isViewer } = useMe();
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [search, setSearch] = useSearchParams();
+  const q = search.get("tab");
+  const tab: Tab = q === "general" || q === "users" || q === "backups" ? q : initialTab; // sekme URL'de tutulur (?tab=)
+  const setTab = (t: Tab) =>
+    setSearch((prev) => {
+      const p = new URLSearchParams(prev);
+      if (t === "general") p.delete("tab");
+      else p.set("tab", t);
+      return p;
+    });
   // Yönetici olmayan kullanıcı yönetici sekmesine düşmez.
   const active: Tab = tab !== "general" && !isAdmin ? "general" : tab;
   const schema = useQuery({
@@ -43,7 +54,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const st = state.data?.data;
   return (
     <section className="page settings">
-      <h2>Ayarlar</h2>
+      <PageTitle icon={Settings}>Ayarlar</PageTitle>
       <div role="tablist" className="tabs">
         <button type="button" role="tab" aria-selected={active === "general"} onClick={() => setTab("general")}>
           Genel

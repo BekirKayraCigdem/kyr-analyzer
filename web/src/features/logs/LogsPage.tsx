@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
+import { ScrollText } from "lucide-react";
+import { PageTitle } from "../../components/PageTitle";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { apiGet, ApiError } from "../../api/client";
@@ -82,7 +84,7 @@ export function LogsPage() {
 
   return (
     <section className="page logs">
-      <h2>Log Gezgini</h2>
+      <PageTitle icon={ScrollText}>Log Gezgini</PageTitle>
       <LogTabs
         active={tab.id}
         sub={sub}

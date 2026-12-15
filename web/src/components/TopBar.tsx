@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { Menu } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { apiPost } from "../api/client";
@@ -10,7 +11,7 @@ import { DevicePicker } from "./DevicePicker";
 import { ThemeToggle } from "./ThemeToggle";
 import { TimeRangePicker } from "./TimeRangePicker";
 
-export function TopBar() {
+export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menuOpen?: boolean } = {}) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [logoutError, setLogoutError] = useState(false);
@@ -34,6 +35,11 @@ export function TopBar() {
 
   return (
     <header className="topbar">
+      {onMenu && (
+        <button type="button" className="icon-btn hamburger" aria-label="Menüyü aç" aria-expanded={menuOpen} onClick={onMenu}>
+          <Menu size={20} aria-hidden="true" />
+        </button>
+      )}
       <TimeRangePicker />
       <DevicePicker />
       <form
@@ -51,6 +57,7 @@ export function TopBar() {
         }}
       >
         <input
+          id="ip-search-input"
           type="text"
           placeholder="IP sorgula"
           aria-label="IP sorgula"

@@ -1,4 +1,6 @@
 import { Box } from "../../components/Box";
+import { ShieldAlert } from "lucide-react";
+import { PageTitle } from "../../components/PageTitle";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
 import type { Summary, ThreatRow } from "../../api/types";
 import { formatCount } from "../../lib/format";
@@ -43,7 +45,7 @@ export function ThreatsPage() {
   const n = sum.data?.data.threats;
   return (
     <section className="page overview">
-      <h2>Tehditler</h2>
+      <PageTitle icon={ShieldAlert}>Tehditler</PageTitle>
       <div className="kpis" data-testid="threat-kpi">
         {sum.error && <p className="box-error">{sum.error.message}</p>}
         <div className="kpi">

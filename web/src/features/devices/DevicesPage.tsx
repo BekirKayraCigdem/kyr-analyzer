@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { Router } from "lucide-react";
+import { PageTitle } from "../../components/PageTitle";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiPatch } from "../../api/client";
 import { AdminOnly } from "../../app/AdminOnly";
@@ -80,7 +82,7 @@ export function DevicesPage() {
 
   return (
     <section className="page overview">
-      <h2>Cihazlar</h2>
+      <PageTitle icon={Router}>Cihazlar</PageTitle>
       <UdpWarning devices={rows} />
       <div className="devices-toolbar">
         <AcceptModeControl devices={rows} />

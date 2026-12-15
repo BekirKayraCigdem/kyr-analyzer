@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { PageTitle } from "../../components/PageTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiGetText, apiPost } from "../../api/client";
 import type { UpdateCommit, UpdateJobName, UpdateStatus } from "../../api/types";
@@ -111,7 +113,7 @@ export function UpdatePage() {
 
   return (
     <section className="page update">
-      <h2>Güncelleme</h2>
+      <PageTitle icon={RefreshCw}>Güncelleme</PageTitle>
       {noAgent && (
         <p role="alert" className="box-error">
           Güncelleme ajanı kurulu değil veya çalışmıyor. Kurulum: deploy/host/INSTALL.md

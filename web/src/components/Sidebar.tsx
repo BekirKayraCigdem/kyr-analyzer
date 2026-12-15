@@ -1,27 +1,217 @@
-import { NavLink } from "react-router";
+import {
+  ChevronDown,
+  ChevronRight,
+  Globe,
+  LayoutDashboard,
+  type LucideIcon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  Router,
+  ScrollText,
+  Settings,
+  ShieldAlert,
+} from "lucide-react";
+import { useState } from "react";
+import { Link, NavLink, useLocation } from "react-router";
+import { useMe } from "../app/useMe";
+import { LOG_TABS } from "../features/logs/tabs";
 import { filterToSearch } from "../lib/filter";
 import { useGlobalFilter } from "../lib/useGlobalFilter";
 
-const ITEMS: [string, string][] = [
-  ["/", "Genel bakış"],
-  ["/logs", "Loglar"],
-  ["/threats", "Tehditler"],
-  ["/devices", "Cihazlar"],
-  ["/settings", "Ayarlar"],
-  ["/update", "Güncelleme"],
+type Sub = { id: string; label: string; adminOnly?: boolean };
+type Item = { key: string; to?: string; label: string; icon: LucideIcon; end?: boolean; subs?: Sub[]; action?: "ip" };
+type Group = { id: string; label: string; items: Item[] };
+
+const SETTINGS_SUBS: Sub[] = [
+  { id: "general", label: "Genel" },
+  { id: "users", label: "Kullanıcılar", adminOnly: true },
+  { id: "backups", label: "Yedekler", adminOnly: true },
 ];
 
-export function Sidebar() {
+const GROUPS: Group[] = [
+  {
+    id: "monitor",
+    label: "İzleme",
+    items: [
+      { key: "overview", to: "/", label: "Genel bakış", icon: LayoutDashboard, end: true },
+      { key: "logs", to: "/logs", label: "Loglar", icon: ScrollText, subs: LOG_TABS.map((t) => ({ id: t.id, label: t.label })) },
+      { key: "threats", to: "/threats", label: "Tehditler", icon: ShieldAlert },
+    ],
+  },
+  {
+    id: "network",
+    label: "Ağ",
+    items: [
+      { key: "devices", to: "/devices", label: "Cihazlar", icon: Router },
+      { key: "ip", label: "IP sorgula", icon: Globe, action: "ip" },
+    ],
+  },
+  {
+    id: "admin",
+    label: "Yönetim",
+    items: [
+      { key: "settings", to: "/settings", label: "Ayarlar", icon: Settings, subs: SETTINGS_SUBS },
+      { key: "update", to: "/update", label: "Güncelleme", icon: RefreshCw },
+    ],
+  },
+];
+
+const OPEN_KEY = "kyr.nav.open";
+const COLLAPSED_KEY = "kyr.nav.collapsed";
+
+function readOpen(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function save(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // depolama kapalı: durum yalnız oturum boyunca tutulur
+  }
+}
+
+const isActivePath = (pathname: string, it: Item) =>
+  it.to !== undefined && (it.end ? pathname === it.to : pathname === it.to || pathname.startsWith(`${it.to}/`));
+
+export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boolean; onNavigate?: () => void }) {
   const { filter } = useGlobalFilter();
-  const search = `?${filterToSearch(filter).toString()}`; // sayfa değişince filtre korunur
+  const { isAdmin } = useMe();
+  const loc = useLocation();
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>(readOpen);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const filterSearch = filterToSearch(filter);
+  const search = `?${filterSearch.toString()}`; // sayfa değişince filtre korunur
+  const currentTab = new URLSearchParams(loc.search).get("tab");
+
+  const withTab = (pathname: string, tab: string | null) => {
+    const p = new URLSearchParams(filterSearch);
+    if (tab) p.set("tab", tab);
+    return { pathname, search: `?${p.toString()}` };
+  };
+
+  function toggleGroup(id: string, open: boolean) {
+    const next = { ...openMap, [id]: !open };
+    setOpenMap(next);
+    save(OPEN_KEY, JSON.stringify(next));
+  }
+
+  function toggleCollapsed() {
+    setCollapsed(!collapsed);
+    save(COLLAPSED_KEY, collapsed ? "0" : "1");
+  }
+
+  function focusIp() {
+    onNavigate?.();
+    document.getElementById("ip-search-input")?.focus();
+  }
+
+  const label = (text: string) => (collapsed ? null : <span className="nav-label">{text}</span>);
+  const tip = (text: string) => (collapsed ? { title: text, "aria-label": text } : {});
+
   return (
-    <nav className="sidebar" aria-label="Ana menü">
-      <div className="brand">kyr-analyzer</div>
-      {ITEMS.map(([to, label]) => (
-        <NavLink key={to} to={{ pathname: to, search }} end={to === "/"}>
-          {label}
-        </NavLink>
-      ))}
+    <nav
+      className={`sidebar${collapsed ? " collapsed" : ""}${drawerOpen ? " drawer-open" : ""}`}
+      aria-label="Ana menü"
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("a")) onNavigate?.();
+      }}
+    >
+      <div className="sidebar-head">
+        <div className="brand">
+          <ShieldAlert size={20} aria-hidden="true" className="brand-mark" />
+          {label("kyr-analyzer")}
+        </div>
+        <button
+          type="button"
+          className="icon-btn collapse-toggle"
+          aria-label={collapsed ? "Menüyü genişlet" : "Menüyü daralt"}
+          title={collapsed ? "Menüyü genişlet" : "Menüyü daralt"}
+          onClick={toggleCollapsed}
+        >
+          {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
+        </button>
+      </div>
+      {GROUPS.map((g) => {
+        const active = g.items.some((it) => isActivePath(loc.pathname, it));
+        const open = active || openMap[g.id] !== false;
+        return (
+          <div className="nav-group" key={g.id}>
+            {collapsed ? (
+              <div className="nav-divider" aria-hidden="true" />
+            ) : (
+              <button
+                type="button"
+                className="nav-group-head"
+                aria-expanded={open}
+                aria-controls={`nav-g-${g.id}`}
+                onClick={() => toggleGroup(g.id, open)}
+              >
+                {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                <span>{g.label}</span>
+              </button>
+            )}
+            {(open || collapsed) && (
+              <div className="nav-items" id={`nav-g-${g.id}`}>
+                {g.items.map((it) => {
+                  const Icon = it.icon;
+                  if (it.action === "ip") {
+                    return (
+                      <button key={it.key} type="button" className="nav-link" onClick={focusIp} {...tip(it.label)}>
+                        <Icon size={18} aria-hidden="true" />
+                        {label(it.label)}
+                      </button>
+                    );
+                  }
+                  const here = isActivePath(loc.pathname, it);
+                  const subs = (it.subs ?? []).filter((s) => !s.adminOnly || isAdmin);
+                  return (
+                    <div className="nav-entry" key={it.key}>
+                      <NavLink
+                        className="nav-link"
+                        to={{ pathname: it.to, search }}
+                        end={it.end}
+                        {...tip(it.label)}
+                      >
+                        <Icon size={18} aria-hidden="true" />
+                        {label(it.label)}
+                      </NavLink>
+                      {here && !collapsed && subs.length > 0 && (
+                        <div className="nav-subs">
+                          {subs.map((s) => {
+                            const isDefault = s.id === subs[0].id;
+                            const on = currentTab === s.id || (currentTab === null && isDefault) || (it.key === "settings" && loc.pathname === "/settings/users" && s.id === "users");
+                            const to = withTab(it.to!, isDefault ? null : s.id);
+                            return (
+                              <Link key={s.id} className={`nav-sub${on ? " active" : ""}`} to={to} aria-current={on ? "page" : undefined}>
+                                {s.label}
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </nav>
   );
 }

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { LayoutDashboard } from "lucide-react";
+import { PageTitle } from "../../components/PageTitle";
 import type { Device } from "../../api/types";
 import { UdpWarning } from "../devices/UdpWarning";
 import { useDevices } from "../devices/useDevices";
@@ -65,7 +67,7 @@ export function OverviewPage() {
   return (
     <section className="page overview">
       <div className="ov-header">
-        <h2>Genel Bakış</h2>
+        <PageTitle icon={LayoutDashboard}>Genel Bakış</PageTitle>
         {!editing && (
           <button type="button" disabled={isLoading || isError} onClick={() => setDraft(layout)}>
             Düzenle
