@@ -58,6 +58,7 @@ type Options struct {
 	Auth         *auth.Auth
 	Users        auth.UserStore
 	Devices      DeviceAdmin
+	Prefs        PrefsStore
 	Agent        AgentClient
 	GeoIP        GeoUpdater
 	Now          func() time.Time
@@ -147,6 +148,9 @@ func NewRouter(o Options) http.Handler {
 	route("PATCH", "/api/users/{name}", hf(s.usersPatch), adminOnly)
 	route("DELETE", "/api/users/{name}", hf(s.usersDelete), adminOnly)
 	route("POST", "/api/users/{name}/reset-password", hf(s.usersResetPassword), adminOnly)
+	route("GET", "/api/me/prefs/overview", hf(s.overviewGet), authed)
+	route("PUT", "/api/me/prefs/overview", hf(s.overviewPut), authed)
+	route("DELETE", "/api/me/prefs/overview", hf(s.overviewDelete), authed)
 	route("GET", "/api/update/status", hf(s.updateStatus), authed)
 	route("POST", "/api/update/check", s.requestJob("check"), adminOnly)
 	route("POST", "/api/update/apply", s.requestJob("update"), adminOnly)

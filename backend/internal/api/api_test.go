@@ -111,6 +111,7 @@ type env struct {
 	set   *fakeSettings
 	users *fakeUsers
 	dev   *fakeDevices
+	prefs *fakePrefs
 	auth  *auth.Auth
 	ready bool
 
@@ -127,7 +128,7 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers(), dev: newFakeDevices()}
+	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers(), dev: newFakeDevices(), prefs: newFakePrefs()}
 	e.clock = fixedNow
 	now := func() time.Time { return e.clock }
 	e.agentDir = t.TempDir()
@@ -154,6 +155,7 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 		Auth:         e.auth,
 		Users:        e.users,
 		Devices:      e.dev,
+		Prefs:        e.prefs,
 		Agent:        &agent.Client{Dir: e.agentDir, Now: now},
 		GeoIP:        e.geo,
 		Now:          now,

@@ -228,6 +228,12 @@ func (s *server) usersDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// Kullanıcı artık silindi; tercih temizliği başarısızsa istek başarısız sayılmaz.
+	if s.Prefs != nil {
+		if err := s.Prefs.DeleteUser(ctx, name); err != nil {
+			s.Log.Warn("kullanıcı tercihleri silinemedi", "user", name, "err", err)
+		}
+	}
 	if err := s.refreshAndDrop(r, name); err != nil {
 		s.fail(w, r, err)
 		return
