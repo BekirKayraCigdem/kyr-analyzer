@@ -336,12 +336,12 @@ func TestImportCountry_ReloadFailureRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	geoReload = func(ctx context.Context, r *Reader) error {
+	geoReload = func(ctx context.Context, r *Reader, dict string) error {
 		calls++
 		if calls == 1 {
 			return errors.New("enjekte hata")
 		}
-		return r.ReloadGeoDicts(ctx)
+		return r.ReloadGeoDict(ctx, dict)
 	}
 	n, err := r.ImportCountry(ctx, func(emit func(geoip.CountryRow) error) error {
 		return emit(geoip.CountryRow{Prefix: "::ffff:7.7.7.0/120", CC: "XX"})
@@ -359,5 +359,58 @@ func TestImportCountry_ReloadFailureRollsBack(t *testing.T) {
 	}
 	if cc := dictCC(t, conn, "1.2.3.9"); cc != "DE" {
 		t.Errorf("eski sözlük = %q", cc)
+	}
+}
+
+// writerSettings'i taklit eden küçük sınırlı bir bağlantıda içe aktarma, sorgu başına
+// ayar bağlamı sayesinde başarılı olmalı ve yalnız eşleşen sözlük yenilenmelidir.
+func TestImportGeo_PerQuerySettingsAndMatchingDict(t *testing.T) {
+	old, oldReload := minImportRows, geoReload
+	minImportRows = 1
+	t.Cleanup(func() { minImportRows, geoReload = old, oldReload })
+	_, conn0, _ := geoReader(t)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	var db string
+	q1(t, ctx, conn0, "SELECT currentDatabase()", &db)
+	small, err := Open(ctx, Options{Addr: os.Getenv("KYR_TEST_CLICKHOUSE"), Database: db, User: "kyr", Password: os.Getenv("CLICKHOUSE_PASSWORD"),
+		Settings: clickhouse.Settings{"max_execution_time": 1, "max_memory_usage": 64 << 20}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer small.Close()
+	// Taban çizgi: bağlantı varsayılanı gerçekten 1 sn'de kesiyor.
+	if err := small.Exec(ctx, "SELECT sleep(2)"); err == nil {
+		t.Fatal("küçük sınırlı bağlantı sleep(2)'yi kesmeliydi")
+	}
+	r := NewReader(small)
+	var got []string
+	geoReload = func(ctx context.Context, r *Reader, dict string) error {
+		got = append(got, dict)
+		// Yavaş yenilemeyi taklit eder: bağlantı varsayılanı (1 sn) uygulansaydı kesilirdi.
+		if err := r.conn.Exec(ctx, "SELECT sleep(2)"); err != nil {
+			return err
+		}
+		return r.ReloadGeoDict(ctx, dict)
+	}
+	if _, err := r.ImportCountry(ctx, func(emit func(geoip.CountryRow) error) error {
+		return emit(geoip.CountryRow{Prefix: "::ffff:1.2.3.0/120", CC: "DE"})
+	}); err != nil {
+		t.Fatalf("ImportCountry: %v", err)
+	}
+	if len(got) != 1 || got[0] != "geo_country_dict" {
+		t.Errorf("country yenilenen sözlükler = %v", got)
+	}
+	got = nil
+	if _, err := r.ImportASN(ctx, func(emit func(geoip.ASNRow) error) error {
+		return emit(geoip.ASNRow{Prefix: "::ffff:1.2.3.0/120", ASN: 64500, Org: "T"})
+	}); err != nil {
+		t.Fatalf("ImportASN: %v", err)
+	}
+	if len(got) != 1 || got[0] != "geo_asn_dict" {
+		t.Errorf("asn yenilenen sözlükler = %v", got)
+	}
+	if cc := dictCC(t, conn0, "1.2.3.9"); cc != "DE" {
+		t.Errorf("1.2.3.9 = %q", cc)
 	}
 }

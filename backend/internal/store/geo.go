@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
+
 	"kyr-analyzer/backend/internal/geoip"
 	"kyr-analyzer/backend/internal/query"
 )
@@ -101,6 +103,21 @@ func (r *Reader) ReloadGeoDicts(ctx context.Context) error {
 	return nil
 }
 
+// ReloadGeoDict tek bir sözlüğü (geo_country_dict | geo_asn_dict) tablosundan yeniden yükler.
+func (r *Reader) ReloadGeoDict(ctx context.Context, dict string) error {
+	if err := r.conn.Exec(ctx, "SYSTEM RELOAD DICTIONARY "+dict); err != nil {
+		return fmt.Errorf("geo sözlüğü yüklenemedi (%s): %w", dict, err)
+	}
+	return nil
+}
+
+// geoImportSettings içe aktarma ve sözlük yenileme deyimlerinin sorgu başına sınırlarıdır;
+// yazıcı bağlantısının (5 sn / 64 MiB) varsayılanlarını yalnız bu deyimler için aşar.
+var geoImportSettings = clickhouse.Settings{
+	"max_execution_time": 300,
+	"max_memory_usage":   1 << 30,
+}
+
 // minImportRows içe aktarmada kabul edilen en az satır sayısıdır; bunun altı
 // bozuk/boş dosya sayılır ve takas yapılmaz. Testlerde düşürülebilir.
 var minImportRows = 10000
@@ -112,7 +129,8 @@ var geoBatchSize = 50000
 var geoImportMu sync.Mutex
 
 // geoReload sözlük yenileme adımıdır; testlerde hata enjekte etmek için değiştirilebilir.
-var geoReload = func(ctx context.Context, r *Reader) error { return r.ReloadGeoDicts(ctx) }
+// dict yalnız içe aktarılan tabloya ait sözlüktür.
+var geoReload = func(ctx context.Context, r *Reader, dict string) error { return r.ReloadGeoDict(ctx, dict) }
 
 // ImportCountry geo_country tablosunu rows'tan gelen satırlarla (ve PrivateRanges ile)
 // stage tablosu üzerinden atomik olarak yeniler, sonra sözlükleri yeniden yükler.
@@ -147,6 +165,8 @@ func importGeo[T any](ctx context.Context, r *Reader, table, cols string,
 ) (int, error) {
 	geoImportMu.Lock()
 	defer geoImportMu.Unlock()
+	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(geoImportSettings))
+	dict := table + "_dict"
 	stage := table + "_stage"
 	if err := r.conn.Exec(ctx, "CREATE TABLE IF NOT EXISTS "+stage+" AS "+table); err != nil {
 		return 0, fmt.Errorf("geo stage tablosu: %w", err)
@@ -207,12 +227,12 @@ func importGeo[T any](ctx context.Context, r *Reader, table, cols string,
 	if err := r.conn.Exec(ctx, "EXCHANGE TABLES "+stage+" AND "+table); err != nil {
 		return 0, fmt.Errorf("geo tabloları takas edilemedi: %w", err)
 	}
-	if err := geoReload(ctx, r); err != nil {
+	if err := geoReload(ctx, r, dict); err != nil {
 		// Tablo yeni, sözlük eski kalmasın: geri takas et (stage artık eski veriyi tutar).
 		if err2 := r.conn.Exec(ctx, "EXCHANGE TABLES "+stage+" AND "+table); err2 != nil {
 			return 0, fmt.Errorf("sözlük yenilenemedi (%v) ve geri alınamadı: %w", err, err2)
 		}
-		_ = geoReload(ctx, r)
+		_ = geoReload(ctx, r, dict)
 		return 0, fmt.Errorf("sözlük yenilenemedi, önceki veri geri yüklendi: %w", err)
 	}
 	return n, nil

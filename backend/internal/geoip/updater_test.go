@@ -1,6 +1,7 @@
 package geoip
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -320,5 +321,52 @@ func TestUpdater_UploadNames(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestUpdater_AutoRunWaitsForDictsReady(t *testing.T) {
+	var hits atomic.Int64
+	srv := dbipServer(t, map[string]bool{"2026-12": true}, &hits)
+	imp := &fakeImp{}
+	u := newUpd(t, imp, true, srv.URL)
+	var ready atomic.Bool
+	u.SetReadyFunc(ready.Load)
+	u.Interval = time.Hour
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { u.Run(ctx); close(done) }()
+	time.Sleep(150 * time.Millisecond)
+	if hits.Load() != 0 || imp.country != 0 {
+		t.Fatalf("sözlükler hazır değilken içe aktarma: hits=%d country=%d", hits.Load(), imp.country)
+	}
+	ready.Store(true)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && u.Status().Sets[SetCountry].Version == "" {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if v := u.Status().Sets[SetCountry].Version; v != "2026-12" {
+		t.Fatalf("hazır olduktan sonra içe aktarılmadı: %q", v)
+	}
+	cancel()
+	<-done
+}
+
+func TestUpdater_ManualBeforeDictsReady(t *testing.T) {
+	var hits atomic.Int64
+	srv := dbipServer(t, map[string]bool{"2026-12": true}, &hits)
+	u := newUpd(t, &fakeImp{}, true, srv.URL)
+	u.SetReadyFunc(func() bool { return false })
+	if err := u.Start(context.Background()); !errors.Is(err, ErrNotReady) {
+		t.Errorf("Start: %v", err)
+	}
+	if err := u.Upload(context.Background(), "dbip-country-lite-2026-12.csv.gz", bytes.NewReader(nil)); !errors.Is(err, ErrNotReady) {
+		t.Errorf("Upload: %v", err)
+	}
+	if err := u.UpdateNow(context.Background()); !errors.Is(err, ErrNotReady) {
+		t.Errorf("UpdateNow: %v", err)
+	}
+	if u.Status().Running || hits.Load() != 0 {
+		t.Errorf("running=%v hits=%d", u.Status().Running, hits.Load())
 	}
 }

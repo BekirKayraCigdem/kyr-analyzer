@@ -28,8 +28,9 @@ func (nopImp) ImportASN(ctx context.Context, rows func(func(geoip.ASNRow) error)
 // fakeGeo gerçek Updater'ı sarar; busy açıkken Start ErrBusy verir.
 type fakeGeo struct {
 	*geoip.Updater
-	busy    bool
-	started int
+	busy     bool
+	notReady bool
+	started  int
 }
 
 func newFakeGeo(t *testing.T) *fakeGeo {
@@ -40,6 +41,9 @@ func newFakeGeo(t *testing.T) *fakeGeo {
 }
 
 func (f *fakeGeo) Start(ctx context.Context) error {
+	if f.notReady {
+		return geoip.ErrNotReady
+	}
 	if f.busy {
 		return geoip.ErrBusy
 	}
@@ -158,5 +162,25 @@ func TestSystem_GeoipFields(t *testing.T) {
 	d = decode(t, e.do("GET", "/api/system", "", "", ck))["data"].(map[string]any)
 	if d["geoip_version"] != "2026-12" {
 		t.Errorf("geoip_version: %v", d["geoip_version"])
+	}
+}
+
+func TestGeoip_NotReady503(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	good, err := os.ReadFile(filepath.Join("..", "geoip", "testdata", "dbip-country-lite-2026-12.csv.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.geo.notReady = true
+	e.geo.SetReadyFunc(func() bool { return false })
+	if w := e.do("POST", "/api/geoip/update", "", "", ck); w.Code != 503 || decode(t, w)["error"] != "IP veritabanı hazır değil" {
+		t.Errorf("update: %d %s", w.Code, w.Body)
+	}
+	if w := e.upload(ck, "file", "dbip-country-lite-2026-12.csv.gz", good, t); w.Code != 503 || decode(t, w)["error"] != "IP veritabanı hazır değil" {
+		t.Errorf("upload: %d %s", w.Code, w.Body)
+	}
+	if e.geo.Status().Sets[geoip.SetCountry].Version != "" {
+		t.Error("veri yüklenmemeliydi")
 	}
 }

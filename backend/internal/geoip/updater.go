@@ -42,6 +42,8 @@ const (
 var (
 	// ErrBusy bir güncelleme veya yükleme zaten sürüyor.
 	ErrBusy = errors.New("güncelleme zaten sürüyor")
+	// ErrNotReady GeoIP sözlükleri henüz kurulmadı; içe aktarma verisi kaybolmasın diye reddedilir.
+	ErrNotReady = errors.New("IP veritabanı hazır değil")
 	// ErrBadName yüklenen dosya adı tanınmadı.
 	ErrBadName  = errors.New("dosya adı tanınmadı")
 	errNotFound = errors.New("bulunamadı")
@@ -97,6 +99,8 @@ type Updater struct {
 	baseURL string
 	client  *http.Client
 
+	ready func() bool // nil: her zaman hazır
+
 	runMu   sync.Mutex // tek uçuş: TryLock ile alınır
 	running atomic.Bool
 	mu      sync.Mutex // aşağıdaki alanlar
@@ -140,6 +144,16 @@ func NewUpdater(dir string, imp Importer, auto func(context.Context) bool, now f
 	}
 	return u
 }
+
+// SetReadyFunc içe aktarmanın önkoşulunu (GeoIP sözlüklerinin kurulmuş olması) bağlar.
+// Hazır değilken otomatik çalışma bekler; elle başlatma ve yükleme ErrNotReady döner.
+// Başlatmadan (Run'dan) önce çağrılmalıdır.
+func (u *Updater) SetReadyFunc(f func() bool) { u.ready = f }
+
+func (u *Updater) isReady() bool { return u.ready == nil || u.ready() }
+
+// readyPoll Run'ın sözlük hazır olmasını yoklama aralığıdır; testlerde düşürülebilir.
+var readyPoll = time.Second
 
 // Close açık şehir veritabanını kapatır.
 func (u *Updater) Close() {
@@ -186,6 +200,14 @@ func (u *Updater) City() *CityDB {
 
 // Run açılışta veri eksikse, sonra Interval aralığıyla sürüm bu aydan eskiyse (ve otomatik güncelleme açıksa) günceller.
 func (u *Updater) Run(ctx context.Context) {
+	// Sözlükler kurulmadan içe aktarma denenmesin (ReloadDictionary "bulunamadı" verir, veri geri alınır).
+	for !u.isReady() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(readyPoll):
+		}
+	}
 	for {
 		u.tick(ctx)
 		select {
@@ -230,6 +252,9 @@ func (u *Updater) UpdateNow(ctx context.Context) error { return u.update(ctx, tr
 // Start güncellemeyi arka planda başlatır; çalışan varsa hemen ErrBusy döner. İş, ctx'in
 // iptalinden bağımsızdır ve 30 dakika ile sınırlıdır.
 func (u *Updater) Start(ctx context.Context) error {
+	if !u.isReady() {
+		return ErrNotReady
+	}
 	if !u.runMu.TryLock() {
 		return ErrBusy
 	}
@@ -246,6 +271,9 @@ func (u *Updater) Start(ctx context.Context) error {
 }
 
 func (u *Updater) update(ctx context.Context, force bool) error {
+	if !u.isReady() {
+		return ErrNotReady
+	}
 	if !u.runMu.TryLock() {
 		return ErrBusy
 	}
@@ -352,6 +380,9 @@ func (u *Updater) Upload(ctx context.Context, name string, r io.Reader) error {
 	s, ver, ext := Set(m[1]), m[2], m[3]
 	if (s == SetCity) != strings.HasPrefix(ext, "mmdb") {
 		return fmt.Errorf("%w: %s kümesi için .%s kabul edilmez", ErrBadName, s, ext)
+	}
+	if s != SetCity && !u.isReady() {
+		return ErrNotReady
 	}
 	if !u.runMu.TryLock() {
 		return ErrBusy

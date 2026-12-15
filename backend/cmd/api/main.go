@@ -108,8 +108,14 @@ func run(log *slog.Logger) error {
 	// GeoIP sözlükleri en iyi çabayla kurulur: başarısızlık API'yi hazırlıksız bırakmaz,
 	// yalnız sanal geo sütunlu sorgular 503 verir; başarana dek arka planda yeniden denenir.
 	// Şifre içerdiğinden migration'da değil burada yaratılır (yazma yetkili bağlantı).
+	// Updater ve elle yükleme, sözlükler kurulana dek içe aktarmaz (aksi halde SYSTEM RELOAD "bulunamadı" verir).
+	var dictsReady atomic.Bool
 	go ensureGeoLoop(sigCtx, log, ready.Load, geoRetryEvery, func(ctx context.Context) error {
-		return store.NewReader(wconn).EnsureGeoDicts(ctx, cfg.ClickHouseDB, cfg.ClickHouseUser, cfg.ClickHousePassword)
+		if err := store.NewReader(wconn).EnsureGeoDicts(ctx, cfg.ClickHouseDB, cfg.ClickHouseUser, cfg.ClickHousePassword); err != nil {
+			return err
+		}
+		dictsReady.Store(true)
+		return nil
 	})
 	go a.Run(sigCtx)
 
@@ -124,17 +130,8 @@ func run(log *slog.Logger) error {
 		return ok && b
 	}, time.Now, geoip.DefaultBaseURL, nil)
 	defer geoUpd.Close()
-	go func() {
-		// Sözlükler hazır olmadan içe aktarma denenmesin.
-		for !ready.Load() {
-			select {
-			case <-sigCtx.Done():
-				return
-			case <-time.After(time.Second):
-			}
-		}
-		geoUpd.Run(sigCtx)
-	}()
+	geoUpd.SetReadyFunc(dictsReady.Load)
+	go geoUpd.Run(sigCtx) // sözlükler hazır olana dek kendisi bekler
 
 	handler := api.NewRouter(api.Options{
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
@@ -225,10 +222,11 @@ func bootstrapUsers(ctx context.Context, log *slog.Logger, a *auth.Auth, user, h
 // geoRetryEvery GeoIP sözlük kurulumunun yeniden deneme aralığıdır.
 const geoRetryEvery = 60 * time.Second
 
-// ensureGeoLoop API hazır olunca ensure'u başarana dek interval aralığıyla dener;
+// ensureGeoLoop API hazır olunca (1 sn yoklamayla) ensure'u hemen dener, hata sonrası interval bekleyip başarana dek yeniden dener;
 // hatalar yalnız uyarı olarak loglanır.
 func ensureGeoLoop(ctx context.Context, log *slog.Logger, ready func() bool, interval time.Duration, ensure func(context.Context) error) {
 	for {
+		wait := geoReadyPoll // hazır değilken sık yokla, ilk deneme gecikmesin
 		if ready() {
 			err := ensure(ctx)
 			if err == nil {
@@ -236,14 +234,18 @@ func ensureGeoLoop(ctx context.Context, log *slog.Logger, ready func() bool, int
 				return
 			}
 			log.Warn("geoip sözlükleri kurulamadı, yeniden denenecek", "err", err, "retry", interval.String())
+			wait = interval
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(interval):
+		case <-time.After(wait):
 		}
 	}
 }
+
+// geoReadyPoll API hazır olana dek ensureGeoLoop'un yoklama aralığıdır.
+const geoReadyPoll = time.Second
 
 // waitMigrations bekleyen migration kalmayana dek 2 sn aralıkla kontrol eder,
 // ardından onReady'yi (ilk yönetici + kullanıcı önbelleği) çalıştırır ve başarılıysa

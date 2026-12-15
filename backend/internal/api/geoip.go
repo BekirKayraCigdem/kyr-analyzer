@@ -44,6 +44,10 @@ func (s *server) geoipUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.GeoIP.Start(r.Context()); err != nil {
+		if errors.Is(err, geoip.ErrNotReady) {
+			writeError(w, http.StatusServiceUnavailable, "IP veritabanı hazır değil")
+			return
+		}
 		if errors.Is(err, geoip.ErrBusy) {
 			writeError(w, http.StatusConflict, "Güncelleme zaten sürüyor")
 			return
@@ -101,6 +105,8 @@ func (s *server) geoipUploadFail(w http.ResponseWriter, r *http.Request, err err
 		writeError(w, http.StatusRequestEntityTooLarge, "Dosya çok büyük (en fazla 300 MiB)")
 	case errors.Is(err, geoip.ErrBadName):
 		writeError(w, http.StatusBadRequest, "Dosya adı tanınmadı (dbip-…-lite-YYYY-AA biçiminde olmalı)")
+	case errors.Is(err, geoip.ErrNotReady):
+		writeError(w, http.StatusServiceUnavailable, "IP veritabanı hazır değil")
 	case errors.Is(err, geoip.ErrBusy):
 		writeError(w, http.StatusConflict, "Güncelleme zaten sürüyor")
 	case errors.As(err, &ve):
