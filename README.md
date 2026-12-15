@@ -62,8 +62,8 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `POST /api/backups` | Yedek işi ister; `202`, meşgulse `409`, ajan yoksa `503`. Yalnız `yonetici` |
 | `GET /api/backups/{name}` | Yedek zip'ini indirir (ad `kyr-YYYYMMDD-HHMMSS.zip`; geçersizse `400`). Yalnız `yonetici` |
 | `GET /api/geoip` | IP veritabanı durumu: `sets` (`country`, `asn`, `city`; her biri `version`, `loaded_at`, `rows`, `size`), `last_check`, `last_error`, `running`, `auto_update`. Güncelleyici kapalıysa `503`. Yalnız `yonetici` |
-| `POST /api/geoip/update` | Güncellemeyi arka planda başlatır (`{"data":{"started":true}}`); `202`, zaten sürüyorsa `409` ("Güncelleme zaten sürüyor"), güncelleyici kapalıysa `503`. Yalnız `yonetici` |
-| `POST /api/geoip/upload` | Elle dosya yükler (`multipart/form-data`, alan adı `file`; ad `dbip-<country|asn|city>-lite-YYYY-AA.<csv|csv.gz|mmdb|mmdb.gz>` biçiminde olmalı); başarıda `200` ve güncel durum. `400` (multipart değil, dosya alanı yok, ad tanınmadı, dosya geçersiz: mevcut veri korunur), `409` (güncelleme sürüyor), `413` (300 MiB üstü), `500` ("İçe aktarma başarısız: …"), `503` (güncelleyici kapalı). Yalnız `yonetici` |
+| `POST /api/geoip/update` | Güncellemeyi arka planda başlatır (`{"data":{"started":true}}`); `202`, zaten sürüyorsa `409` ("Güncelleme zaten sürüyor"), güncelleyici kapalıysa veya IP sözlükleri henüz kurulmadıysa `503`. Yalnız `yonetici` |
+| `POST /api/geoip/upload` | Elle dosya yükler (`multipart/form-data`, alan adı `file`; ad `dbip-<country|asn|city>-lite-YYYY-AA.<csv|csv.gz|mmdb|mmdb.gz>` biçiminde olmalı); başarıda `200` ve güncel durum. `400` (multipart değil, dosya alanı yok, ad tanınmadı, dosya geçersiz: mevcut veri korunur), `409` (güncelleme sürüyor), `413` (300 MiB üstü), `500` ("İçe aktarma başarısız: …"), `503` (güncelleyici kapalı ya da ülke/ASN yüklemesinde IP sözlükleri henüz kurulmadı). Yalnız `yonetici` |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
 | `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`) (`GET` herkes); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
 
@@ -152,7 +152,7 @@ DB-IP verisi loglara sanal sütun ve süzgeç olarak da bağlanır. Bunlar sorgu
 - Sütunlar: `src_cc`, `dst_cc` (ülke kodu), `src_asn`, `dst_asn`, `src_org`, `dst_org` (kurum adı).
 - Süzgeçler (`f=`): `src_cc`, `dst_cc`, `src_asn`, `dst_asn`. Örnek: `f=dst_cc:DE`, `f=src_cc!:TR`.
 - Özel ağ adresleri (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, loopback, link-local, `fc00::/7`, `fe80::/10`) `XL`, ayrılmış adresler (çok noktaya yayın, `0.0.0.0/8`, belgeleme aralıkları vb.) `XR` kodunu alır; kurum alanları boş kalır.
-- FortiGate'in kendi `srccountry`/`dstcountry` alanları ayrıdır ve loga olduğu gibi yazılır (genelde İngilizce ülke adı, ör. `Germany`). DB-IP sütunları bunlardan bağımsızdır; kart ikisi farklıysa ikisini de gösterir.
+- FortiGate'in kendi `srccountry`/`dstcountry` alanları ayrıdır ve loga olduğu gibi yazılır (genelde İngilizce ülke adı, ör. `Germany`). DB-IP sütunları bunlardan bağımsızdır; kart ikisi farklıysa ikisini de gösterir. Canlı örneklemde (2026-12-15, 24 saat) farklar yalnız Fortinet'in kendi sunucularındaydı (FortiGuard; ör. FortiGate "Canada", DB-IP `US`): FortiGate kendi altyapısının fiziksel konumunu, DB-IP ise blok kaydını esas alır.
 
 DB-IP sütunu veya süzgeci içeren bir istek (log araması, istatistik, tehdit), IP sözlükleri hazır değilken `503` ("IP veritabanı hazır değil") döner. API sözlükleri kurmayı başarana dek her 60 sn'de arka planda yeniden dener; o sırada `/api/ip` çalışmaya devam eder (`geo.loaded=false`). DB-IP sütunu ve süzgeci içermeyen aramalar bu hatadan etkilenmez.
 
@@ -162,8 +162,8 @@ DB-IP sütunu veya süzgeci içeren bir istek (log araması, istatistik, tehdit)
 
 - **Otomatik güncelleme**: `geoip.auto_update` ayarı (Ayarlar, "IP veritabanını otomatik güncelle", varsayılan açık). Açıkken api 6 saatte bir, bir küme o ayın sürümünden eskiyse `https://download.db-ip.com/free/` adresinden `dbip-country-lite`, `dbip-asn-lite` (csv.gz) ve `dbip-city-lite` (mmdb.gz) dosyalarını indirir; bu ayın dosyası henüz yoksa bir önceki ayı dener. Sunucunun `download.db-ip.com` adresine internet erişimi olmalıdır. Her dosya en çok 300 MiB olabilir.
 - **Elle**: Ayarlar > "IP veritabanı" bölümünde "Şimdi güncelle" (`POST /api/geoip/update`) veya "Dosya yükle" (`POST /api/geoip/upload`). İnternete kapalı kurulumlarda dosyaları db-ip.com/db/lite'tan indirip yükleyin; dosya adı `dbip-<country|asn|city>-lite-YYYY-AA.<csv|csv.gz|mmdb|mmdb.gz>` biçiminde kalmalıdır. Geçersiz veya çok az satırlı (10.000 altı) dosya reddedilir, mevcut veri korunur.
-- **Dosyalar**: `data/geoip/` (api konteynerinde `/data/geoip`, `KYR_GEOIP_DIR`): `city.mmdb` ve güncelleme durumunu tutan `state.json`. Ülke ve ASN satırları ClickHouse'ta `geo_country` ve `geo_asn` tablolarına alınır, bunlardan IP_TRIE sözlükleri kurulur.
-- **Bellek**: sözlükler ClickHouse belleğinde durur; ölçülen kullanım: <ölçülecek>.
+- **Dosyalar**: `data/geoip/` (api konteynerinde `/data/geoip`, `KYR_GEOIP_DIR`): `city.mmdb`, son indirilen `country.csv.gz` / `asn.csv.gz` ve güncelleme durumunu tutan `state.json`. Ülke ve ASN satırları ClickHouse'ta `geo_country` ve `geo_asn` tablolarına alınır, bunlardan IP_TRIE sözlükleri kurulur.
+- **Bellek**: sözlükler ClickHouse belleğinde durur; ölçülen kullanım (2026-12 sürümü): ülke 1.393.616 önek / 79,9 MiB, ASN 719.417 önek / 58,6 MiB, toplam ≈ 139 MiB. Sözlük yüklemesi ülke için ≈ 8 sn, ASN için ≈ 4 sn sürer.
 - **Yedek**: `data/geoip` yedeğe girmez, gerekirse yeniden indirilir (bkz. [docs/backup.md](docs/backup.md)).
 
 ## Cihazlar
@@ -325,6 +325,20 @@ Sonuçlar canlı doğrulamadan sonra doldurulacaktır.
 | `auto` moduna dönüş | loglar yeniden saklanır | kullanıcı onayı / canlı doğrulama bekliyor |
 | Panelden yedek alma ve indirme | zip `data/agent/exports/` altında, indirilir | kullanıcı onayı / canlı doğrulama bekliyor |
 | `KYR_TLS_MODE=internal` ile giriş | HTTPS üzerinden giriş, `Secure` çerez | kullanıcı onayı / canlı doğrulama bekliyor |
+
+### Faz 8 doğrulaması (2026-12-15)
+
+| Test | Beklenen | Sonuç |
+|---|---|---|
+| Migration 0013, sözlükler | `geo_country_dict`, `geo_asn_dict` LOADED | LOADED; api açıldıktan ≈ 1 sn sonra sözlükler kuruldu |
+| İlk otomatik indirme | ülke, ASN, şehir yüklü, `last_error` boş | ülke 1.393.599, ASN 719.417 satır, `city.mmdb` 125 MB; hata yok |
+| Sözlük belleği | ≤ 300 MB | ≈ 139 MiB (ülke 79,9 + ASN 58,6) |
+| Trafik, son 24 saat, `src_cc,dst_cc,dst_asn,dst_org` sütunları, ilk sayfa | < 1 sn | 0,06 sn (sözlükler yüklüyken) |
+| 30 gün `f=dst_cc:US` | hızlı | 0,08 sn |
+| FortiGate `dstcountry` ile DB-IP `dst_cc` | çoğunlukla uyumlu | 890 genel hedefli kayıtta farklar yalnız Fortinet sunucularında (bkz. IP bilgisi) |
+| IP kartı: 8.8.8.8, 192.168.1.10, geçersiz giriş | ülke/ASN/şehir; `XL`; `400` | Google LLC / Mountain View; `XL` Yerel ağ; `400` "Geçersiz IP adresi" |
+| İzleyici kartı görür, Ayarlar bölümünü görmez | rol testleri | birim/web testleriyle doğrulandı (canlıda izleyici hesabı yok) |
+| Log akışı | kesintisiz, collector hatasız | kesintisiz; collector WARN/ERROR yok |
 
 ### Faz 6 ölçümleri (2026-12-10)
 
