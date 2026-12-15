@@ -95,6 +95,7 @@ export type SystemInfo = {
   filtered_24h: number;
   rejected_1h: number;
   rejected_24h: number;
+  geoip_version?: string;
 };
 
 export type LogRow = Record<string, unknown>;

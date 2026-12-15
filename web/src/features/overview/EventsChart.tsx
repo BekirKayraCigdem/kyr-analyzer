@@ -38,7 +38,7 @@ function colorFor(action: string, c: ChartColors): string {
   return c.neutral;
 }
 
-export function EventsChart() {
+export function EventsChart({ title = "Olaylar" }: { title?: string }) {
   const q = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { group: "action" });
   const points = q.data?.data ?? NO_POINTS;
   const meta = q.data?.meta;
@@ -69,7 +69,7 @@ export function EventsChart() {
   }, [points, meta, step, span]);
 
   return (
-    <Box title="Olaylar" testId="events-chart" isLoading={q.isLoading} error={q.error} empty={points.length === 0}>
+    <Box title={title} testId="events-chart" isLoading={q.isLoading} error={q.error} empty={points.length === 0}>
       <Chart option={option} />
     </Box>
   );

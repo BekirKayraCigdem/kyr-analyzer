@@ -162,3 +162,12 @@ button.link { border: 0; background: none; color: var(--accent); cursor: pointer
 .ip-search { position: relative; }
 .ip-search .form-error { position: absolute; top: 100%; left: 0; white-space: nowrap; }
 .db-attrib { font-size: 0.75rem; margin: 4px 0; }
+
+/* Genel Bakış widget'ları */
+.box .stat-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 16px; margin: 0 0 12px; }
+.box .stat-pair { display: flex; flex-direction: column; gap: 2px; }
+.box .stat-pair dt { color: var(--text-muted); font-size: 0.8125rem; }
+.box .stat-pair dd { margin: 0; font-weight: 600; }
+.box .stat-pair dd.danger { color: var(--danger); }
+.recent-table { width: 100%; font-size: 0.8125rem; }
+.recent-table .recent-msg { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
