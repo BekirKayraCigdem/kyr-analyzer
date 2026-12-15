@@ -1,10 +1,11 @@
 import type { DragEvent, ReactNode } from "react";
+import { useT, type TKey } from "../../i18n";
 import type { Width } from "./layout";
 
-const WIDTH_LABELS: [Width, string][] = [
-  [4, "Dar"],
-  [6, "Orta"],
-  [12, "Geniş"],
+const WIDTH_LABELS: [Width, TKey][] = [
+  [4, "ov.frame.w4"],
+  [6, "ov.frame.w6"],
+  [12, "ov.frame.w12"],
 ];
 
 export interface FrameActions {
@@ -34,6 +35,7 @@ export function WidgetFrame({
   actions: FrameActions;
   children: ReactNode;
 }) {
+  const { t } = useT();
   const over = (e: DragEvent) => {
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
@@ -51,26 +53,26 @@ export function WidgetFrame({
   return (
     <div className={`ov-item w-${w} editing`} onDragOver={over} onDrop={drop}>
       <div className="ov-frame-bar">
-        <span className="ov-handle" draggable aria-label="Sürükle" title="Sürükle" onDragStart={start} onDragEnd={actions.onDragEnd}>
+        <span className="ov-handle" draggable aria-label={t("ov.frame.drag")} title={t("ov.frame.drag")} onDragStart={start} onDragEnd={actions.onDragEnd}>
           ⠿
         </span>
-        <button type="button" aria-label="Yukarı taşı" disabled={first} onClick={actions.onUp}>
+        <button type="button" aria-label={t("ov.frame.up")} disabled={first} onClick={actions.onUp}>
           ↑
         </button>
-        <button type="button" aria-label="Aşağı taşı" disabled={last} onClick={actions.onDown}>
+        <button type="button" aria-label={t("ov.frame.down")} disabled={last} onClick={actions.onDown}>
           ↓
         </button>
-        <select aria-label="Genişlik" value={w} onChange={(e) => actions.onResize(Number(e.target.value) as Width)}>
+        <select aria-label={t("ov.frame.width")} value={w} onChange={(e) => actions.onResize(Number(e.target.value) as Width)}>
           {WIDTH_LABELS.map(([v, l]) => (
             <option key={v} value={v}>
-              {l}
+              {t(l)}
             </option>
           ))}
         </select>
-        <button type="button" aria-label="Ayarlar" onClick={actions.onSettings}>
+        <button type="button" aria-label={t("ov.frame.settings")} onClick={actions.onSettings}>
           ⚙
         </button>
-        <button type="button" aria-label="Kaldır" onClick={actions.onRemove}>
+        <button type="button" aria-label={t("ov.frame.remove")} onClick={actions.onRemove}>
           ✕
         </button>
       </div>

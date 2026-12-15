@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { FILTER_FIELDS, type FieldFilter } from "../../lib/logQuery";
+import { useT } from "../../i18n";
+import { columnLabel, FILTER_FIELDS, type FieldFilter } from "../../lib/logQuery";
 
 type Props = {
   filters: FieldFilter[];
@@ -10,9 +11,8 @@ type Props = {
   onSearch: (q: string) => void;
 };
 
-const labelOf = (name: string) => FILTER_FIELDS.find((f) => f.name === name)?.label ?? name;
-
 export function FilterBar({ filters, q, error, onAdd, onRemove, onSearch }: Props) {
+  const { t } = useT();
   const [field, setField] = useState(FILTER_FIELDS[0].name);
   const [op, setOp] = useState<FieldFilter["op"]>("eq");
   const [value, setValue] = useState("");
@@ -49,33 +49,33 @@ export function FilterBar({ filters, q, error, onAdd, onRemove, onSearch }: Prop
   return (
     <div className="filterbar">
       <div className="filter-row">
-        <select aria-label="Alan" value={field} onChange={(e) => setField(e.target.value)}>
+        <select aria-label={t("filter.field")} value={field} onChange={(e) => setField(e.target.value)}>
           {FILTER_FIELDS.map((f) => (
             <option key={f.name} value={f.name}>
-              {f.label}
+              {columnLabel(f.name, t)}
             </option>
           ))}
         </select>
-        <select aria-label="İşleç" value={op} onChange={(e) => setOp(e.target.value as FieldFilter["op"])}>
+        <select aria-label={t("filter.op")} value={op} onChange={(e) => setOp(e.target.value as FieldFilter["op"])}>
           <option value="eq">=</option>
           <option value="ne">≠</option>
         </select>
         <input
-          aria-label="Değer"
+          aria-label={t("filter.value")}
           value={value}
-          placeholder="Değer"
+          placeholder={t("filter.value")}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && add()}
         />
         <button type="button" onClick={add}>
-          Ekle
+          {t("filter.add")}
         </button>
         <input
           type="search"
-          aria-label="Ara"
+          aria-label={t("filter.search")}
           className="filter-search"
           value={text}
-          placeholder="Serbest arama"
+          placeholder={t("filter.freeSearch")}
           onChange={(e) => setText(e.target.value)}
         />
       </div>
@@ -83,8 +83,8 @@ export function FilterBar({ filters, q, error, onAdd, onRemove, onSearch }: Prop
         <ul className="chips">
           {filters.map((f, i) => (
             <li key={`${f.field}${f.op}${f.value}`} className="chip">
-              <span>{`${labelOf(f.field)} ${f.op === "eq" ? "=" : "≠"} ${f.value}`}</span>
-              <button type="button" aria-label={`Filtreyi sil: ${f.field}`} onClick={() => onRemove(i)}>
+              <span>{`${columnLabel(f.field, t)} ${f.op === "eq" ? "=" : "≠"} ${f.value}`}</span>
+              <button type="button" aria-label={t("filter.remove", { field: f.field })} onClick={() => onRemove(i)}>
                 ×
               </button>
             </li>

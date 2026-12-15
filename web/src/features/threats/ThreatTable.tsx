@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { ThreatRow } from "../../api/types";
+import { useT } from "../../i18n";
 import { IpLink } from "../ip/IpLink";
 import { isValidIp } from "../ip/useIpCard";
 import { formatCount } from "../../lib/format";
@@ -29,10 +30,11 @@ export function ThreatTable({
 }: {
   rows: ThreatRow[]; field: string | null; global: URLSearchParams; label: string;
 }) {
+  const { t } = useT();
   return (
     <table className="simple-table">
       <thead>
-        <tr><th>{label}</th><th className="num">Olay</th></tr>
+        <tr><th>{label}</th><th className="num">{t("threats.events")}</th></tr>
       </thead>
       <tbody>
         {rows.map((r) => (
@@ -42,7 +44,7 @@ export function ThreatTable({
                 isValidIp(r.key) ? (
                   <>
                     <IpLink ip={r.key} />{" "}
-                    <Link to={logsLink(global, field, r.key)} aria-label={`${r.key} logları`} title="Logları aç">loglar</Link>
+                    <Link to={logsLink(global, field, r.key)} aria-label={t("threats.logsOf", { ip: r.key })} title={t("threats.openLogs")}>{t("threats.logsLink")}</Link>
                   </>
                 ) : (
                   <Link to={logsLink(global, field, r.key)}>{r.key}</Link>

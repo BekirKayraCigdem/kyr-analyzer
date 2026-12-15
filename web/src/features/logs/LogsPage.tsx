@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { ScrollText } from "lucide-react";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { PageTitle } from "../../components/PageTitle";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
@@ -19,6 +21,7 @@ const LIMIT = "200";
 const rowKey = (r: Record<string, unknown>) => String(r.id);
 
 export function LogsPage() {
+  const { t, lang } = useT();
   const [search, setSearch] = useSearchParams();
   const state = useMemo(() => parseLogQuery(search), [search]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -78,13 +81,13 @@ export function LogsPage() {
     if (hasNextPage && !isFetching) void fetchNextPage();
   }, [hasNextPage, isFetching, fetchNextPage]);
 
-  const error = query.error?.message ?? null;
+  const error = query.error ? translateServerMessage(query.error.message, lang) : null;
   const hasRows = rows.length > 0;
   const columns = state.cols.length > 0 ? state.cols : tab.columns;
 
   return (
     <section className="page logs">
-      <PageTitle icon={ScrollText}>Log Gezgini</PageTitle>
+      <PageTitle icon={ScrollText}>{t("log.title")}</PageTitle>
       <LogTabs
         active={tab.id}
         sub={sub}
@@ -117,19 +120,19 @@ export function LogsPage() {
       />
       <div className="logs-tools">
         <ColumnPicker cols={state.cols} defaultCols={tab.columns} onChange={(cols) => update((s) => ({ ...s, cols }))} />
-        <button type="button" onClick={() => setRefreshTick((t) => t + 1)}>
-          Yenile
+        <button type="button" onClick={() => setRefreshTick((n) => n + 1)}>
+          {t("common.refresh")}
         </button>
       </div>
       {query.isLoading ? (
-        <p className="muted">Yükleniyor…</p>
+        <p className="muted">{t("common.loading")}</p>
       ) : !hasRows ? (
-        !error && <p className="muted">{tab.empty ?? "Bu aralıkta eşleşen log yok"}</p>
+        !error && <p className="muted">{t(tab.emptyKey ?? "log.empty")}</p>
       ) : (
         <VirtualTable
           columns={columns}
-          labelOf={columnLabel}
-          renderCell={renderLogCell}
+          labelOf={(c) => columnLabel(c, t)}
+          renderCell={(c, v) => renderLogCell(c, v, lang)}
           rows={rows}
           rowKey={rowKey}
           onRowClick={(r) => setSelected(rowKey(r))}
@@ -138,12 +141,12 @@ export function LogsPage() {
           resetKey={key}
         />
       )}
-      {hasRows && columns.some((c) => DBIP_COLUMNS.has(c)) && <p className="muted db-attrib"><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP verisi: DB-IP.com</a></p>}
+      {hasRows && columns.some((c) => DBIP_COLUMNS.has(c)) && <p className="muted db-attrib"><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">{t("log.dbipCredit")}</a></p>}
       {hasRows && error && (
         <p className="box-error" role="alert">
           {error}{" "}
           <button type="button" onClick={() => void fetchNextPage()}>
-            Tekrar dene
+            {t("common.retry")}
           </button>
         </p>
       )}

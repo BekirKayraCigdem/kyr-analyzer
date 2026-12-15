@@ -1,9 +1,11 @@
+import { useT } from "../../i18n";
 import { columnLabel, LOG_COLUMNS } from "../../lib/logQuery";
 
 type Props = { cols: string[]; defaultCols: string[]; onChange: (cols: string[]) => void };
 
 // cols boşsa varsayılan sütunlar geçerlidir.
 export function ColumnPicker({ cols, defaultCols, onChange }: Props) {
+  const { t } = useT();
   const active = cols.length > 0 ? cols : defaultCols;
   const toggle = (c: string) => {
     const next = active.includes(c) ? active.filter((x) => x !== c) : [...active, c];
@@ -11,16 +13,16 @@ export function ColumnPicker({ cols, defaultCols, onChange }: Props) {
   };
   return (
     <details className="colpicker">
-      <summary>Sütunlar</summary>
+      <summary>{t("cols.title")}</summary>
       <div className="colpicker-body">
         <button type="button" onClick={() => onChange([])}>
-          Varsayılana dön
+          {t("common.resetDefault")}
         </button>
         <div className="colpicker-grid">
           {LOG_COLUMNS.map((c) => (
             <label key={c}>
               <input type="checkbox" checked={active.includes(c)} onChange={() => toggle(c)} />
-              {columnLabel(c)}
+              {columnLabel(c, t)}
             </label>
           ))}
         </div>

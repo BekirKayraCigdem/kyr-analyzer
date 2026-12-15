@@ -1,29 +1,30 @@
 import { useState } from "react";
 import { Modal } from "../../components/Modal";
+import { useT, type TKey } from "../../i18n";
 import { CATALOG, type OptValue, type Opts, type Widget } from "./layout";
 
-const OPT_LABELS: Record<string, string> = { dim: "Boyut", metric: "Metrik", limit: "Satır sayısı" };
+const OPT_LABELS: Record<string, TKey> = { dim: "ov.opt.dim", metric: "ov.opt.metric", limit: "ov.opt.limit" };
 
-const CHOICE_LABELS: Record<string, string> = {
-  logs: "Log sayısı",
-  sessions: "Oturum",
-  bytes: "Bayt",
-  srcip: "Kaynak IP",
-  dstip: "Hedef IP",
-  app: "Uygulama",
-  appcat: "Uygulama kategorisi",
-  srccountry: "Kaynak ülke",
-  dstcountry: "Hedef ülke",
-  action: "Aksiyon",
-  type: "Tür",
-  subtype: "Alt tür",
-  devid: "Cihaz",
-  vd: "VDOM",
-  signature: "İmza",
-  severity: "Önem",
-};
+const CHOICES = new Set([
+  "logs",
+  "sessions",
+  "bytes",
+  "srcip",
+  "dstip",
+  "app",
+  "appcat",
+  "srccountry",
+  "dstcountry",
+  "action",
+  "type",
+  "subtype",
+  "devid",
+  "vd",
+  "signature",
+  "severity",
+]);
 
-const choiceLabel = (v: OptValue) => CHOICE_LABELS[String(v)] ?? String(v);
+const choiceLabel = (v: OptValue, t: (k: TKey) => string) => (CHOICES.has(String(v)) ? t(`ov.choice.${v}` as TKey) : String(v));
 
 export function WidgetSettings({
   widget,
@@ -34,13 +35,14 @@ export function WidgetSettings({
   onApply: (patch: { title: string; opts?: Opts }) => void;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const cat = CATALOG[widget.type];
   const keys = Object.keys(cat.optChoices);
   const [title, setTitle] = useState(widget.title ?? "");
   const [opts, setOpts] = useState<Opts>({ ...cat.defaultOpts, ...widget.opts });
 
   return (
-    <Modal title="Widget ayarları" onClose={onClose}>
+    <Modal title={t("ov.settings.title")} onClose={onClose}>
       <form
         className="modal-form"
         onSubmit={(e) => {
@@ -49,12 +51,12 @@ export function WidgetSettings({
         }}
       >
         <label>
-          Başlık
-          <input value={title} maxLength={60} placeholder={cat.name} onChange={(e) => setTitle(e.target.value)} />
+          {t("ov.settings.titleField")}
+          <input value={title} maxLength={60} placeholder={t(cat.nameKey)} onChange={(e) => setTitle(e.target.value)} />
         </label>
         {keys.map((k) => (
           <label key={k}>
-            {OPT_LABELS[k] ?? k}
+            {OPT_LABELS[k] ? t(OPT_LABELS[k]) : k}
             <select
               value={String(opts[k])}
               onChange={(e) => {
@@ -64,7 +66,7 @@ export function WidgetSettings({
             >
               {cat.optChoices[k].map((c) => (
                 <option key={String(c)} value={String(c)}>
-                  {choiceLabel(c)}
+                  {choiceLabel(c, t)}
                 </option>
               ))}
             </select>
@@ -72,10 +74,10 @@ export function WidgetSettings({
         ))}
         <div className="modal-actions">
           <button type="submit" className="primary">
-            Uygula
+            {t("common.apply")}
           </button>
           <button type="button" onClick={onClose}>
-            İptal
+            {t("common.cancel")}
           </button>
         </div>
       </form>

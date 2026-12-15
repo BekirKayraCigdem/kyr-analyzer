@@ -63,6 +63,16 @@ export function formatInt(n: number): string {
   return sp(nf0.format(n));
 }
 
+// Tam olarak 1 ondalık (12,3 / 12.3).
+export function formatFixed1(n: number): string {
+  return sp(nf1.format(n));
+}
+
+// En çok 1 ondalık, gereksiz sıfır yok (50 / 33,3).
+export function formatMax1(n: number): string {
+  return sp(new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(n));
+}
+
 export function formatRate(eps: number): string {
   return sp(nf2.format(eps));
 }

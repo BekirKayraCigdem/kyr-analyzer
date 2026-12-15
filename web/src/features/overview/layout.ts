@@ -1,3 +1,5 @@
+import type { TKey } from "../../i18n";
+
 // Genel Bakış widget düzeni: tipler, katalog, temizleme ve saf işlemler.
 // Sunucudaki doğrulama (backend/internal/prefs/overview.go) ile aynı kuralları izler.
 
@@ -29,7 +31,7 @@ export interface Layout {
 }
 
 export interface CatalogEntry {
-  name: string;
+  nameKey: TKey;
   defaultW: Width;
   defaultOpts: Opts;
   optChoices: Record<string, readonly OptValue[]>;
@@ -39,25 +41,25 @@ const TOP_DIMS = ["srcip", "dstip", "app", "appcat", "srccountry", "dstcountry",
 const THREAT_DIMS = ["signature", "srcip", "dstip", "severity", "subtype"] as const;
 
 export const CATALOG: Record<WidgetType, CatalogEntry> = {
-  kpis: { name: "Özet kartları", defaultW: 12, defaultOpts: {}, optChoices: {} },
-  events: { name: "Olay grafiği", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  kpis: { nameKey: "ov.cat.kpis", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  events: { nameKey: "ov.cat.events", defaultW: 12, defaultOpts: {}, optChoices: {} },
   top: {
-    name: "En çok listesi",
+    nameKey: "ov.cat.top",
     defaultW: 6,
     defaultOpts: { dim: "srcip", metric: "logs", limit: 10 },
     optChoices: { dim: TOP_DIMS, metric: ["logs", "sessions", "bytes"], limit: [5, 10, 20] },
   },
-  actions: { name: "Aksiyon dağılımı", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  actions: { nameKey: "ov.cat.actions", defaultW: 6, defaultOpts: {}, optChoices: {} },
   threats: {
-    name: "Tehditler",
+    nameKey: "ov.cat.threats",
     defaultW: 6,
     defaultOpts: { dim: "signature", limit: 10 },
     optChoices: { dim: THREAT_DIMS, limit: [5, 10, 20] },
   },
-  logtabs: { name: "Log kategorileri", defaultW: 6, defaultOpts: {}, optChoices: {} },
-  devices: { name: "Cihazlar", defaultW: 6, defaultOpts: {}, optChoices: {} },
-  system: { name: "Sistem durumu", defaultW: 6, defaultOpts: {}, optChoices: {} },
-  recent: { name: "Son loglar", defaultW: 12, defaultOpts: { limit: 10 }, optChoices: { limit: [10, 20] } },
+  logtabs: { nameKey: "ov.cat.logtabs", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  devices: { nameKey: "ov.cat.devices", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  system: { nameKey: "ov.cat.system", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  recent: { nameKey: "ov.cat.recent", defaultW: 12, defaultOpts: { limit: 10 }, optChoices: { limit: [10, 20] } },
 };
 
 export const DEFAULT_LAYOUT: Layout = {
@@ -72,6 +74,19 @@ export const DEFAULT_LAYOUT: Layout = {
     { id: "d7", type: "actions", w: 6 },
   ],
 };
+
+// Varsayılan düzenin Türkçe başlıkları (kayıtlı düzenlere de girmiş olabilir): etkin dilde gösterilir.
+const DEFAULT_TITLE_KEYS: Record<string, TKey> = {
+  "Kaynak IP (trafik)": "ov.def.srcTraffic",
+  "Hedef IP (trafik)": "ov.def.dstTraffic",
+  Uygulama: "ov.def.app",
+  "Hedef ülke": "ov.def.dstCountry",
+};
+export function localizeTitle(title: string | undefined, t: (k: TKey) => string): string | undefined {
+  if (title === undefined) return undefined;
+  const k = DEFAULT_TITLE_KEYS[title];
+  return k ? t(k) : title;
+}
 
 export const MAX_WIDGETS = 30;
 const MAX_TITLE_RUNES = 60;

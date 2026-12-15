@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { SeriesPoint } from "../../api/types";
 import { Chart, type ChartColors } from "../../components/Chart";
+import { useT } from "../../i18n";
 import { formatTime } from "../../lib/format";
 import { Box } from "../../components/Box";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
@@ -38,7 +39,8 @@ function colorFor(action: string, c: ChartColors): string {
   return c.neutral;
 }
 
-export function EventsChart({ title = "Olaylar" }: { title?: string }) {
+export function EventsChart({ title }: { title?: string }) {
+  const { t } = useT();
   const q = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { group: "action" });
   const points = q.data?.data ?? NO_POINTS;
   const meta = q.data?.meta;
@@ -69,7 +71,7 @@ export function EventsChart({ title = "Olaylar" }: { title?: string }) {
   }, [points, meta, step, span]);
 
   return (
-    <Box title={title} testId="events-chart" isLoading={q.isLoading} error={q.error} empty={points.length === 0}>
+    <Box title={title ?? t("ov.def.events")} testId="events-chart" isLoading={q.isLoading} error={q.error} empty={points.length === 0}>
       <Chart option={option} />
     </Box>
   );

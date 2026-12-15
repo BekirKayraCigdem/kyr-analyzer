@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { apiGet } from "../../api/client";
 import type { LogRow } from "../../api/types";
 import { DetailDrawer } from "../../components/DetailDrawer";
@@ -17,6 +19,7 @@ function show(k: string, v: unknown): string {
 type Props = { id: string; onClose: () => void; onAddFilter: (f: FieldFilter) => void };
 
 export function LogDetail({ id, onClose, onAddFilter }: Props) {
+  const { t, lang } = useT();
   const { data, error, isLoading } = useQuery({
     queryKey: ["log", id],
     queryFn: () => apiGet<{ data: LogRow }>(`/api/logs/${encodeURIComponent(id)}`),
@@ -34,9 +37,9 @@ export function LogDetail({ id, onClose, onAddFilter }: Props) {
     entries.sort(([a], [b]) => a.localeCompare(b));
   }
   return (
-    <DetailDrawer title="Log ayrıntısı" onClose={onClose}>
-      {isLoading && <p className="muted">Yükleniyor…</p>}
-      {error && <p className="box-error">{error.message}</p>}
+    <DetailDrawer title={t("log.detail")} onClose={onClose}>
+      {isLoading && <p className="muted">{t("common.loading")}</p>}
+      {error && <p className="box-error">{translateServerMessage(error.message, lang)}</p>}
       {row && (
         <>
           <table className="detail-table">
@@ -49,10 +52,10 @@ export function LogDetail({ id, onClose, onAddFilter }: Props) {
                     {filterable.has(k) && v !== null && v !== undefined && String(v) !== "" && (
                       <button
                         type="button"
-                        aria-label={`Filtre ekle (=) ${k}`}
+                        aria-label={t("log.addFilterFor", { field: k })}
                         onClick={() => onAddFilter({ field: k, op: "eq", value: String(v) })}
                       >
-                        Filtre ekle (=)
+                        {t("log.addFilter")}
                       </button>
                     )}
                   </td>
@@ -63,7 +66,7 @@ export function LogDetail({ id, onClose, onAddFilter }: Props) {
           {typeof row.raw === "string" && row.raw !== "" ? (
             <pre className="detail-raw">{row.raw}</pre>
           ) : (
-            <p className="muted">Ham mesaj saklanmıyor</p>
+            <p className="muted">{t("log.noRaw")}</p>
           )}
         </>
       )}

@@ -1,4 +1,4 @@
-import { CATALOG } from "../layout";
+import { useT } from "../../../i18n";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { LogPage } from "../../../api/types";
@@ -10,12 +10,13 @@ import { IpLink } from "../../ip/IpLink";
 import { LogDetail } from "../../logs/LogDetail";
 
 const COLUMNS = "ts,devid,type,srcip,dstip,action,msg";
-const HEADS = ["Zaman", "Cihaz", "Tür", "Kaynak", "Hedef", "Aksiyon", "Mesaj"];
+const HEADS = ["recent.time", "recent.device", "recent.type", "recent.src", "recent.dst", "recent.action", "recent.msg"] as const;
 
 const text = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
 const ipCell = (v: unknown) => (typeof v === "string" && v !== "" ? <IpLink ip={v} /> : "—");
 
-export function RecentWidget({ title = CATALOG.recent.name, limit }: { title?: string; limit: number }) {
+export function RecentWidget({ title, limit }: { title?: string; limit: number }) {
+  const { t } = useT();
   const q = useOverviewQuery<LogPage>("/api/logs", { limit: String(limit), columns: COLUMNS });
   const rows = q.data?.data?.rows ?? [];
   const [selected, setSelected] = useState<string | null>(null);
@@ -30,10 +31,10 @@ export function RecentWidget({ title = CATALOG.recent.name, limit }: { title?: s
   };
 
   return (
-    <Box title={title} testId="widget-recent" isLoading={q.isLoading} error={q.error} empty={rows.length === 0}>
+    <Box title={title ?? t("ov.cat.recent")} testId="widget-recent" isLoading={q.isLoading} error={q.error} empty={rows.length === 0}>
       <table className="simple-table recent-table">
         <thead>
-          <tr>{HEADS.map((h) => <th key={h}>{h}</th>)}</tr>
+          <tr>{HEADS.map((h) => <th key={h}>{t(h)}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((r) => {

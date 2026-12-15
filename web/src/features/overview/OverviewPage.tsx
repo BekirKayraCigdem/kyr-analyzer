@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { LayoutDashboard } from "lucide-react";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 import { PageTitle } from "../../components/PageTitle";
 import type { Device } from "../../api/types";
 import { UdpWarning } from "../devices/UdpWarning";
@@ -22,6 +24,7 @@ import { renderWidget } from "./widgets/registry";
 const NO_DEVICES: Device[] = [];
 
 export function OverviewPage() {
+  const { t, lang } = useT();
   const devs = useDevices();
   const { layout, isLoading, isError, save, reset } = useOverviewLayout();
   const [draft, setDraft] = useState<Layout | null>(null);
@@ -32,7 +35,7 @@ export function OverviewPage() {
 
   const editing = draft !== null;
   const shown = draft ?? layout;
-  const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const msg = (e: unknown) => translateServerMessage(e instanceof Error ? e.message : String(e), lang);
   const edit = (fn: (l: Layout) => Layout) => setDraft((d) => (d ? fn(d) : d));
 
   const stopEditing = () => {
@@ -48,7 +51,7 @@ export function OverviewPage() {
       await save(draft);
       stopEditing();
     } catch (e) {
-      setError(`Düzen kaydedilemedi: ${msg(e)}`);
+      setError(t("ov.saveFailed", { msg: msg(e) }));
     } finally {
       setSaving(false);
     }
@@ -58,7 +61,7 @@ export function OverviewPage() {
       await reset();
       stopEditing();
     } catch (e) {
-      setError(`Varsayılan düzene dönülemedi: ${msg(e)}`);
+      setError(t("ov.resetFailed", { msg: msg(e) }));
     }
   };
 
@@ -67,13 +70,13 @@ export function OverviewPage() {
   return (
     <section className="page overview">
       <div className="ov-header">
-        <PageTitle icon={LayoutDashboard}>Genel Bakış</PageTitle>
+        <PageTitle icon={LayoutDashboard}>{t("ov.title")}</PageTitle>
         {!editing && (
           <button type="button" disabled={isLoading || isError} onClick={() => setDraft(layout)}>
-            Düzenle
+            {t("ov.edit")}
           </button>
         )}
-        {!editing && isError && <span className="muted">Kayıtlı düzen yüklenemedi; düzenleme şimdilik kapalı.</span>}
+        {!editing && isError && <span className="muted">{t("ov.layoutLoadFailed")}</span>}
       </div>
       <UdpWarning devices={devs.data?.data ?? NO_DEVICES} />
       {draft && (
@@ -81,7 +84,7 @@ export function OverviewPage() {
           draft={draft}
           saving={saving}
           error={error}
-          onAdd={(t) => edit((l) => addWidget(l, t))}
+          onAdd={(wt) => edit((l) => addWidget(l, wt))}
           onReset={doReset}
           onCancel={stopEditing}
           onSave={doSave}
