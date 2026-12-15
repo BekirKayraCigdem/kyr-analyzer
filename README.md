@@ -52,7 +52,7 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `POST /api/auth/password` | Oturumdaki kullanıcının parolasını değiştirir (`{"old","new"}`, en az 10 karakter); `204`. Herkes |
 | `GET /api/users`, `POST /api/users` | Kullanıcı listesi ve ekleme (`{"username","role","password"}`; `password` isteğe bağlıdır, boşsa sunucu üretir ve yanıtta `{"password"}` döner, verilirse 10-72 bayt; `201`, var olana `409`). Yalnız `yonetici` |
 | `PATCH /api/users/{name}` | Rol (`yonetici`/`izleyici`) veya `disabled` değiştirir; yoksa `404`, son etkin yöneticide `409`. Yalnız `yonetici` |
-| `DELETE /api/users/{name}` | Kullanıcıyı siler; yoksa `404`, son etkin yöneticide `409`. Yalnız `yonetici` |
+| `DELETE /api/users/{name}` | Kullanıcıyı ve Genel Bakış düzenini siler; yoksa `404`, son etkin yöneticide `409`. Yalnız `yonetici` |
 | `POST /api/users/{name}/reset-password` | Rastgele yeni parola üretir ve bir kez döndürür; kullanıcının oturumları düşer; kullanıcı yoksa `404`. Yalnız `yonetici` |
 | `GET /api/update/status` | Kurulu ve uzak sürüm, aradaki commit'ler, çalışan iş, son işler (ajan `status.json`); ajan yoksa `503`. Herkes |
 | `POST /api/update/check` | Sürüm denetimi işi ister; `202`, meşgulse `409`, ajan yoksa `503`. Yalnız `yonetici` |
@@ -119,7 +119,7 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 
 `web` servisi 6 sayfalık bir arayüz sunar (oturum açılır, her sayfada zaman aralığı seçilir):
 
-- **Genel Bakış**: özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri; widget'larla kişiselleştirilebilir (bkz. [Genel Bakış](#genel-bakış)).
+- **Genel Bakış**: varsayılan olarak özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri; her kullanıcı widget'larla kendi düzenini kurabilir (bkz. [Genel Bakış](#genel-bakış)).
 - **Log Gezgini**: sekmeler (bkz. [Log sekmeleri](#log-sekmeleri)), filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama. Üst çubuktaki "IP sorgula" kutusu ve tablolardaki IP'ler IP bilgi kartını açar (bkz. [IP bilgisi](#ip-bilgisi)).
 - **Tehditler**: `type='utm'` kayıtlarından imza, kaynak/hedef IP ve önem derecesine göre top-N.
 - **Cihazlar**: FortiGate listesi, son log zamanı, aktarım türü (TCP/UDP) ve durum; cihaz ekleme/düzenleme/engelleme/silme, kabul modu ve kayıtsız göndericiler (bkz. [Cihazlar](#cihazlar)).
@@ -350,6 +350,17 @@ Sonuçlar canlı doğrulamadan sonra doldurulacaktır.
 | `auto` moduna dönüş | loglar yeniden saklanır | kullanıcı onayı / canlı doğrulama bekliyor |
 | Panelden yedek alma ve indirme | zip `data/agent/exports/` altında, indirilir | kullanıcı onayı / canlı doğrulama bekliyor |
 | `KYR_TLS_MODE=internal` ile giriş | HTTPS üzerinden giriş, `Secure` çerez | kullanıcı onayı / canlı doğrulama bekliyor |
+
+### Faz 9 doğrulaması (2026-12-15)
+
+| Test | Beklenen | Sonuç |
+|---|---|---|
+| Migration 0014 | `user_prefs` tablosu | uygulandı |
+| Kayıtsız kullanıcı | `GET /api/me/prefs/overview` → `{"data":null}`, varsayılan düzen | `null`; sayfa önceki Genel Bakış ile aynı |
+| Düzen kaydetme | `PUT` 204, `GET` aynı JSON | 204; aynı JSON döndü (5 widget: özet, sistem, log kategorileri, en çok uygulama kategorisi, son loglar) |
+| Geçersiz düzen | `400` | bilinmeyen widget türüyle `400` |
+| Varsayılana dön | `DELETE` 204, sonra `null` | 204; `null` |
+| Log akışı | kesintisiz, collector hatasız | kesintisiz; collector WARN/ERROR yok |
 
 ### Faz 8 doğrulaması (2026-12-15)
 
