@@ -14,7 +14,7 @@ Faz 10 (alerts) is on hold. Every choice below is the controller's call.
    - Every UI string moves to `web/src/i18n/{tr,en}.ts`. The default is TR.
    - The choice is saved in `localStorage` (`kyr.lang`) and sets `<html lang>`.
    - A TR/EN switch sits in the top bar and on the login page.
-   - Numbers and dates are formatted for the chosen locale (`tr-TR` / `en-US`).
+   - Numbers and dates are formatted for the chosen locale (`tr-TR` / `en-GB`: 24-hour clock, day-first dates).
 2. **Server messages:**
    - New server text is written in English. Existing Turkish API messages are not changed, so backend tests stay as they are.
    - The web client shows a server error message as-is in TR. In EN it translates it through a `serverMessages` table (exact match, then prefix match for "message: detail" forms). Anything the table does not cover is shown as it came.

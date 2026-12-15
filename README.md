@@ -117,7 +117,11 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 
 ## Panel
 
-`web` servisi 6 sayfalık bir arayüz sunar (oturum açılır, her sayfada zaman aralığı seçilir):
+`web` servisi 6 sayfalık bir arayüz sunar (oturum açılır, her sayfada zaman aralığı seçilir) ve sayfalar sol menüde gruplanır:
+
+- **Dil / Language:** arayüz Türkçe ve İngilizce kullanılabilir. Üst çubuktaki ve giriş sayfasındaki `TR | EN` düğmesiyle değiştirilir; seçim tarayıcıda saklanır. Sunucunun Türkçe hata mesajları İngilizce arayüzde çevrilerek gösterilir. Yeni sunucu metinleri İngilizce yazılır.
+- **Sol menü:** üç açılır-kapanır grup vardır: **İzleme** (Genel bakış, Loglar ve log sekmeleri, Tehditler), **Ağ** (Cihazlar, IP sorgula) ve **Yönetim** (Ayarlar: Genel / Kullanıcılar / Yedekler, Güncelleme). Menü yalnız ikonlara daraltılabilir; 900 px'den dar ekranda ☰ düğmesiyle açılır. İkonlar [Lucide](https://lucide.dev) (ISC lisansı) setindendir.
+
 
 - **Genel Bakış**: varsayılan olarak özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri; her kullanıcı widget'larla kendi düzenini kurabilir (bkz. [Genel Bakış](#genel-bakış)).
 - **Log Gezgini**: sekmeler (bkz. [Log sekmeleri](#log-sekmeleri)), filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama. Üst çubuktaki "IP sorgula" kutusu ve tablolardaki IP'ler IP bilgi kartını açar (bkz. [IP bilgisi](#ip-bilgisi)).
