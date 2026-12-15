@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addWidget,
+  canAdd,
+  MAX_WIDGETS,
   CATALOG,
   DEFAULT_LAYOUT,
   moveWidget,
@@ -101,5 +103,42 @@ describe("DEFAULT_LAYOUT", () => {
       ["Uygulama", { dim: "app", metric: "logs", limit: 10 }],
       ["Hedef ülke", { dim: "dstcountry", metric: "logs", limit: 10 }],
     ]);
+  });
+});
+
+describe("server-validity guards", () => {
+  it("addWidget is a no-op at the cap and canAdd is false", () => {
+    let l = DEFAULT_LAYOUT;
+    while (l.widgets.length < MAX_WIDGETS) {
+      expect(canAdd(l)).toBe(true);
+      l = addWidget(l, "system");
+    }
+    expect(l.widgets).toHaveLength(30);
+    expect(canAdd(l)).toBe(false);
+    expect(addWidget(l, "system")).toBe(l);
+  });
+
+  it("updateWidget trims, truncates and clears titles", () => {
+    const long = "ç".repeat(70);
+    expect([...updateWidget(DEFAULT_LAYOUT, "d3", { title: long }).widgets[2].title!]).toHaveLength(60);
+    expect(updateWidget(DEFAULT_LAYOUT, "d3", { title: "  ab  " }).widgets[2].title).toBe("ab");
+    expect("title" in updateWidget(DEFAULT_LAYOUT, "d3", { title: "   " }).widgets[2]).toBe(false);
+  });
+
+  it("updateWidget keeps the old opt value when the new one is invalid", () => {
+    const u = updateWidget(DEFAULT_LAYOUT, "d3", { opts: { dim: "raw", limit: 7, bogus: 1, metric: "logs" } });
+    expect(u.widgets[2].opts).toEqual({ dim: "srcip", metric: "logs", limit: 10 });
+  });
+
+  it("updateWidget ignores opts on types without opts", () => {
+    const u = updateWidget(DEFAULT_LAYOUT, "d1", { opts: { dim: "srcip" } });
+    expect(u.widgets[0].opts).toBeUndefined();
+  });
+
+  it("sanitizeLayout keeps at most 30 widgets", () => {
+    const widgets = Array.from({ length: 35 }, (_, i) => ({ id: `x${i}`, type: "kpis", w: 12 }));
+    const l = sanitizeLayout({ v: 1, widgets });
+    expect(l.widgets).toHaveLength(30);
+    expect(l.widgets[29].id).toBe("x29");
   });
 });

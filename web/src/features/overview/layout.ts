@@ -1,5 +1,5 @@
 // Genel Bakış widget düzeni: tipler, katalog, temizleme ve saf işlemler.
-// Sunucudaki doğrulama (internal/api/prefs) ile aynı kuralları izler.
+// Sunucudaki doğrulama (backend/internal/prefs/overview.go) ile aynı kuralları izler.
 
 export type WidgetType =
   | "kpis"
@@ -73,6 +73,8 @@ export const DEFAULT_LAYOUT: Layout = {
   ],
 };
 
+export const MAX_WIDGETS = 30;
+const MAX_TITLE_RUNES = 60;
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const WIDTHS: readonly number[] = [4, 6, 12];
 
@@ -80,7 +82,7 @@ function isType(t: unknown): t is WidgetType {
   return typeof t === "string" && Object.prototype.hasOwnProperty.call(CATALOG, t);
 }
 
-function sanitizeOpts(type: WidgetType, raw: unknown): Opts | undefined {
+function sanitizeOpts(type: WidgetType, raw: unknown, fallback: Opts = CATALOG[type].defaultOpts): Opts | undefined {
   const cat = CATALOG[type];
   const keys = Object.keys(cat.defaultOpts);
   if (keys.length === 0) return undefined;
@@ -88,9 +90,16 @@ function sanitizeOpts(type: WidgetType, raw: unknown): Opts | undefined {
   const out: Opts = {};
   for (const k of keys) {
     const v = src[k];
-    out[k] = cat.optChoices[k].includes(v as OptValue) ? (v as OptValue) : cat.defaultOpts[k];
+    out[k] = cat.optChoices[k].includes(v as OptValue) ? (v as OptValue) : (fallback[k] ?? cat.defaultOpts[k]);
   }
   return out;
+}
+
+// Boşlukları kırpar, 60 rune'a keser; boşsa undefined.
+function cleanTitle(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const t = [...raw.trim()].slice(0, MAX_TITLE_RUNES).join("");
+  return t === "" ? undefined : t;
 }
 
 function cloneDefault(): Layout {
@@ -116,10 +125,12 @@ export function sanitizeLayout(raw: unknown): Layout {
       type: x.type,
       w: WIDTHS.includes(x.w as number) ? (x.w as Width) : CATALOG[x.type].defaultW,
     };
-    if (typeof x.title === "string" && x.title !== "" && [...x.title].length <= 60) w.title = x.title;
+    const title = cleanTitle(x.title);
+    if (title !== undefined) w.title = title;
     const opts = sanitizeOpts(x.type, x.opts);
     if (opts) w.opts = opts;
     widgets.push(w);
+    if (widgets.length === MAX_WIDGETS) break;
   }
   return widgets.length === 0 ? cloneDefault() : { v: 1, widgets };
 }
@@ -151,7 +162,12 @@ export function removeWidget(l: Layout, id: string): Layout {
   return { ...l, widgets: l.widgets.filter((x) => x.id !== id) };
 }
 
+export function canAdd(l: Layout): boolean {
+  return l.widgets.length < MAX_WIDGETS;
+}
+
 export function addWidget(l: Layout, type: WidgetType): Layout {
+  if (!canAdd(l)) return l;
   const used = new Set(l.widgets.map((w) => w.id));
   let n = l.widgets.length + 1;
   while (used.has(`w${n.toString(36)}`)) n++;
@@ -162,5 +178,21 @@ export function addWidget(l: Layout, type: WidgetType): Layout {
 }
 
 export function updateWidget(l: Layout, id: string, patch: { title?: string; opts?: Opts }): Layout {
-  return { ...l, widgets: l.widgets.map((x) => (x.id === id ? { ...x, ...patch } : x)) };
+  return {
+    ...l,
+    widgets: l.widgets.map((x) => {
+      if (x.id !== id) return x;
+      const next: Widget = { ...x };
+      if (patch.title !== undefined) {
+        const title = cleanTitle(patch.title);
+        if (title === undefined) delete next.title;
+        else next.title = title;
+      }
+      if (patch.opts !== undefined) {
+        const opts = sanitizeOpts(x.type, patch.opts, x.opts);
+        if (opts) next.opts = opts;
+      }
+      return next;
+    }),
+  };
 }
