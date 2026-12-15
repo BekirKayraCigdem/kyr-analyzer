@@ -64,7 +64,7 @@ export function DevicesPage() {
       yAxis: { type: "value", axisLabel: { color: c.muted }, splitLine: { lineStyle: { color: c.border } } },
       series: series.map((s) => ({ ...s, name: names.get(s.name) ?? s.name, type: "line", showSymbol: false, lineStyle: { width: 1.5 } })),
     });
-  }, [points, meta, step, span, names]);
+  }, [points, meta, step, span, names, lang]);
 
   const select = (devid: string) => {
     const p = filterToSearch(filter);

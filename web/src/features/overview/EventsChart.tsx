@@ -40,7 +40,7 @@ function colorFor(action: string, c: ChartColors): string {
 }
 
 export function EventsChart({ title }: { title?: string }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const q = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { group: "action" });
   const points = q.data?.data ?? NO_POINTS;
   const meta = q.data?.meta;
@@ -68,7 +68,7 @@ export function EventsChart({ title }: { title?: string }) {
         itemStyle: { color: colorFor(s.name, c) },
       })),
     });
-  }, [points, meta, step, span]);
+  }, [points, meta, step, span, lang]); // lang: eksen tarih biçimi dile bağlı
 
   return (
     <Box title={title ?? t("ov.def.events")} testId="events-chart" isLoading={q.isLoading} error={q.error} empty={points.length === 0}>

@@ -149,7 +149,8 @@ export function UsersPage() {
       {users.isLoading && <p className="muted">{t("common.loading")}</p>}
       {users.error && <p className="box-error">{translateServerMessage(users.error.message, lang)}</p>}
       {users.data && (
-        <table className="simple-table">
+        <div className="table-scroll">
+<table className="simple-table">
           <thead>
             <tr>
               <th>{t("users.colUser")}</th>
@@ -184,6 +185,7 @@ export function UsersPage() {
             ))}
           </tbody>
         </table>
+</div>
       )}
       {adding && (
         <AddDialog

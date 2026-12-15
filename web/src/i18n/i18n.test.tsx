@@ -69,5 +69,6 @@ describe("i18n", () => {
     expect(translateServerMessage("geçersiz rol", "tr")).toBe("geçersiz rol");
     expect(translateServerMessage("İçe aktarma başarısız: x", "en")).toBe("Import failed: x");
     expect(translateServerMessage("bilinmeyen mesaj", "en")).toBe("bilinmeyen mesaj");
+    expect(translateServerMessage("İçe aktarma başarısız: dosya boş", "en")).toBe("Import failed: file is empty");
   });
 });

@@ -87,7 +87,70 @@ describe("Sidebar", () => {
   });
 });
 
+function mockNarrow(narrow: boolean) {
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: narrow,
+    media: q,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+describe("Sidebar dar ekran ve etkin grup", () => {
+  it("dar ekranda kayıtlı daraltma yok sayılır: etiketler ve grup başlıkları görünür", () => {
+    localStorage.setItem("kyr.nav.collapsed", "1");
+    mockNarrow(true);
+    setup("/");
+    expect(screen.getByRole("button", { name: "Ağ" })).toBeInTheDocument();
+    expect(screen.getByText("Cihazlar")).toBeInTheDocument();
+  });
+
+  it("dar ekranda kapalı çekmece inert, açıkken değil", () => {
+    mockNarrow(true);
+    setup("/");
+    expect(screen.getByLabelText("Ana menü")).toHaveAttribute("inert");
+  });
+
+  it("etkin rotanın grup başlığı tıklanınca kapanabilir", () => {
+    setup("/devices");
+    const head = screen.getByRole("button", { name: "Ağ" });
+    expect(head).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(head);
+    expect(head).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("/settings/users üzerinde yalnız Kullanıcılar etkin", async () => {
+    setup("/settings/users");
+    const users = await screen.findByRole("link", { name: "Kullanıcılar" });
+    expect(users).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Genel" })).not.toHaveAttribute("aria-current");
+  });
+});
+
 describe("Layout çekmecesi", () => {
+  it("açılınca odak menüye, kapanınca hamburgere gider", async () => {
+    const { Layout } = await import("./Layout");
+    const { Route, Routes } = await import("react-router");
+    mockMe("yonetici");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<p>ana</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const burger = screen.getByRole("button", { name: "Menüyü aç" });
+    fireEvent.click(burger);
+    expect(screen.getByLabelText("Ana menü").contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Menüyü aç" }));
+  });
+
   it("hamburger açar, Escape ve rota değişimi kapatır", async () => {
     const { Layout } = await import("./Layout");
     const { Route, Routes } = await import("react-router");

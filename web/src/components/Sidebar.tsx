@@ -12,7 +12,7 @@ import {
   Settings,
   ShieldAlert,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useMe } from "../app/useMe";
 import { useT, type TKey } from "../i18n";
@@ -89,13 +89,37 @@ function save(key: string, value: string) {
 const isActivePath = (pathname: string, it: Item) =>
   it.to !== undefined && (it.end ? pathname === it.to : pathname === it.to || pathname.startsWith(`${it.to}/`));
 
+const NARROW_QUERY = "(max-width: 900px)";
+
+// Dar ekranda kenar menü çekmece olarak çalışır; CSS ile aynı eşik.
+export function useIsNarrow(): boolean {
+  const get = () => typeof window.matchMedia === "function" && window.matchMedia(NARROW_QUERY).matches;
+  const [narrow, setNarrow] = useState(get);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(NARROW_QUERY);
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, []);
+  return narrow;
+}
+
 export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boolean; onNavigate?: () => void }) {
   const { filter } = useGlobalFilter();
   const { isAdmin } = useMe();
   const { t } = useT();
   const loc = useLocation();
   const [openMap, setOpenMap] = useState<Record<string, boolean>>(readOpen);
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [collapsedPref, setCollapsed] = useState(readCollapsed);
+  const narrow = useIsNarrow();
+  const collapsed = collapsedPref && !narrow; // çekmecede her zaman etiketli görünür
+  const activeGroupId = GROUPS.find((g) => g.items.some((it) => isActivePath(loc.pathname, it)))?.id;
+  useEffect(() => {
+    // etkin rotanın grubu rota değişince açılır; kullanıcı sonradan kapatabilir
+    if (activeGroupId) setOpenMap((m) => (m[activeGroupId] === false ? { ...m, [activeGroupId]: true } : m));
+  }, [activeGroupId, loc.pathname]);
   const filterSearch = filterToSearch(filter);
   const search = `?${filterSearch.toString()}`; // sayfa değişince filtre korunur
   const currentTab = new URLSearchParams(loc.search).get("tab");
@@ -113,8 +137,8 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
   }
 
   function toggleCollapsed() {
-    setCollapsed(!collapsed);
-    save(COLLAPSED_KEY, collapsed ? "0" : "1");
+    setCollapsed(!collapsedPref);
+    save(COLLAPSED_KEY, collapsedPref ? "0" : "1");
   }
 
   function focusIp() {
@@ -129,6 +153,7 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
     <nav
       className={`sidebar${collapsed ? " collapsed" : ""}${drawerOpen ? " drawer-open" : ""}`}
       aria-label={t("nav.main")}
+      inert={narrow && !drawerOpen}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest("a")) onNavigate?.();
       }}
@@ -149,8 +174,7 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
         </button>
       </div>
       {GROUPS.map((g) => {
-        const active = g.items.some((it) => isActivePath(loc.pathname, it));
-        const open = active || openMap[g.id] !== false;
+        const open = openMap[g.id] !== false;
         return (
           <div className="nav-group" key={g.id}>
             {collapsed ? (
@@ -196,7 +220,7 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
                         <div className="nav-subs">
                           {subs.map((s) => {
                             const isDefault = s.id === subs[0].id;
-                            const on = currentTab === s.id || (currentTab === null && isDefault) || (it.key === "settings" && loc.pathname === "/settings/users" && s.id === "users");
+                            const on = currentTab === s.id || (currentTab === null && isDefault && loc.pathname !== "/settings/users") || (it.key === "settings" && loc.pathname === "/settings/users" && s.id === "users");
                             const to = withTab(it.to!, isDefault ? null : s.id);
                             return (
                               <Link key={s.id} className={`nav-sub${on ? " active" : ""}`} to={to} aria-current={on ? "page" : undefined}>

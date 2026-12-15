@@ -53,7 +53,8 @@ export function UnknownSenders() {
           {error}
         </p>
       )}
-      <table className="simple-table">
+      <div className="table-scroll">
+<table className="simple-table">
         <thead>
           <tr>
             <th>{t("devices.colSourceIp")}</th><th>Devid</th><th>{t("common.name")}</th><th className="num">{t("devices.unk.colLog")}</th><th>{t("devices.colFirstSeen")}</th><th>{t("devices.colLastSeen")}</th><th>{t("devices.unk.colSample")}</th>
@@ -86,6 +87,7 @@ export function UnknownSenders() {
           ))}
         </tbody>
       </table>
+</div>
     </Box>
   );
 }

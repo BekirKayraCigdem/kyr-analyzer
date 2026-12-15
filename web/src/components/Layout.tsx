@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { IpCard } from "../features/ip/IpCard";
 import { Sidebar } from "./Sidebar";
@@ -7,8 +7,19 @@ import { TopBar } from "./TopBar";
 export function Layout() {
   const [drawer, setDrawer] = useState(false);
   const { pathname } = useLocation();
+  const wasOpen = useRef(false);
 
   useEffect(() => setDrawer(false), [pathname]); // rota değişince çekmece kapanır
+
+  useEffect(() => {
+    // odak: açılınca ilk bağlantıya, kapanınca hamburgere
+    if (drawer) {
+      document.querySelector<HTMLElement>("nav.sidebar a, nav.sidebar button:not(.collapse-toggle)")?.focus();
+    } else if (wasOpen.current) {
+      document.querySelector<HTMLElement>(".hamburger")?.focus();
+    }
+    wasOpen.current = drawer;
+  }, [drawer]);
 
   useEffect(() => {
     if (!drawer) return;

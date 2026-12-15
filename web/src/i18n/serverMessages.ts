@@ -108,7 +108,7 @@ export function translateServerMessage(msg: string, lang: Lang): string {
   const m = DISK_RE.exec(msg);
   if (m) return `${m[1]}: must be between 1 and the disk total (at most ${m[2]} GB)`;
   for (const [tr, en] of PREFIX) {
-    if (msg.startsWith(tr)) return en + msg.slice(tr.length);
+    if (msg.startsWith(tr)) return en + translateServerMessage(msg.slice(tr.length), lang);
   }
   return msg;
 }

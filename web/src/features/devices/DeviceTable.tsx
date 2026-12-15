@@ -15,7 +15,8 @@ const ORIGIN: Record<string, TKey> = { auto: "devices.origin.auto", manual: "dev
 export function DeviceTable({ rows, now, onSelect, actions }: { rows: Device[]; now: number; onSelect: (devid: string) => void; actions?: DeviceActions }) {
   const { t } = useT();
   return (
-    <table className="simple-table device-table">
+    <div className="table-scroll">
+<table className="simple-table device-table">
       <thead>
         <tr>
           <th>{t("common.name")}</th><th>Devid</th><th>{t("devices.colSourceIp")}</th><th>{t("devices.colTransport")}</th><th>{t("devices.colFirstSeen")}</th><th>{t("devices.colLastSeen")}</th>
@@ -67,5 +68,6 @@ export function DeviceTable({ rows, now, onSelect, actions }: { rows: Device[]; 
         ))}
       </tbody>
     </table>
+</div>
   );
 }

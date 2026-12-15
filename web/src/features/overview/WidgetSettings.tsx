@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Modal } from "../../components/Modal";
 import { useT, type TKey } from "../../i18n";
-import { CATALOG, type OptValue, type Opts, type Widget } from "./layout";
+import { CATALOG, localizeTitle, type OptValue, type Opts, type Widget } from "./layout";
 
 const OPT_LABELS: Record<string, TKey> = { dim: "ov.opt.dim", metric: "ov.opt.metric", limit: "ov.opt.limit" };
 
@@ -38,7 +38,8 @@ export function WidgetSettings({
   const { t } = useT();
   const cat = CATALOG[widget.type];
   const keys = Object.keys(cat.optChoices);
-  const [title, setTitle] = useState(widget.title ?? "");
+  const initialTitle = localizeTitle(widget.title, t) ?? "";
+  const [title, setTitle] = useState(initialTitle);
   const [opts, setOpts] = useState<Opts>({ ...cat.defaultOpts, ...widget.opts });
 
   return (
@@ -47,7 +48,8 @@ export function WidgetSettings({
         className="modal-form"
         onSubmit={(e) => {
           e.preventDefault();
-          onApply({ title, opts: keys.length > 0 ? opts : undefined });
+          // düzenlenmemiş yerelleştirilmiş varsayılan başlık, ham (kayıtlı) başlık olarak geri gider
+          onApply({ title: title === initialTitle ? (widget.title ?? "") : title, opts: keys.length > 0 ? opts : undefined });
         }}
       >
         <label>

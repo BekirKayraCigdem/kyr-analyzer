@@ -27,8 +27,8 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const setTab = (t: Tab) =>
     setSearch((prev) => {
       const p = new URLSearchParams(prev);
-      if (t === "general") p.delete("tab");
-      else p.set("tab", t);
+      if (t === "general" && initialTab === "general") p.delete("tab");
+      else p.set("tab", t); // /settings/users üzerinde de açık ?tab=general yazılır
       return p;
     });
   // Yönetici olmayan kullanıcı yönetici sekmesine düşmez.
