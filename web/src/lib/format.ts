@@ -1,8 +1,26 @@
-const nf = (digits: number) =>
-  new Intl.NumberFormat("tr-TR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-const nf0 = nf(0);
-const nf1 = nf(1);
-const nf2 = nf(2);
+export type FormatLang = "tr" | "en";
+
+// I18nProvider dili burada ayarlar; biçimleyicilerin imzaları değişmez.
+let lang: FormatLang = "tr";
+export function setFormatLang(l: FormatLang): void {
+  lang = l;
+}
+export const getFormatLang = (): FormatLang => lang;
+const locale = () => (lang === "en" ? "en-GB" : "tr-TR");
+
+const nfCache = new Map<string, Intl.NumberFormat>();
+const nf = (digits: number) => {
+  const key = `${locale()}|${digits}`;
+  let f = nfCache.get(key);
+  if (!f) {
+    f = new Intl.NumberFormat(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    nfCache.set(key, f);
+  }
+  return f;
+};
+const nf0 = { format: (n: number) => nf(0).format(n) };
+const nf1 = { format: (n: number) => nf(1).format(n) };
+const nf2 = { format: (n: number) => nf(2).format(n) };
 
 // Intl bazı sürümlerde NBSP üretir; birimden önce düz boşluk kullanılır.
 const sp = (s: string) => s.replace(/[  ]/g, " ");
@@ -29,16 +47,20 @@ export function formatGB(n: number): string {
 }
 
 export function formatCount(n: number): string {
-  const steps: [number, string][] = [
-    [1e3, "bin"],
-    [1e6, "Mn"],
-    [1e9, "Mr"],
-  ];
+  const steps: [number, string][] =
+    lang === "en"
+      ? [[1e3, "K"], [1e6, "M"], [1e9, "B"]]
+      : [[1e3, "bin"], [1e6, "Mn"], [1e9, "Mr"]];
   const a = Math.abs(n);
   if (Math.round(a) < 1000) return sp(nf0.format(n));
   let i = 0;
   while (i < steps.length - 1 && round1(a / steps[i][0]) >= 1000) i++;
   return sp(`${nf1.format(n / steps[i][0])} ${steps[i][1]}`);
+}
+
+// Tam sayı, binlik ayraçlı: tr 1.234.567, en 1,234,567.
+export function formatInt(n: number): string {
+  return sp(nf0.format(n));
 }
 
 export function formatRate(eps: number): string {
@@ -51,9 +73,9 @@ const DAY = 86_400_000;
 export function formatTime(ms: number, step?: number, span?: number): string {
   const d = new Date(ms);
   if (step !== undefined && step >= DAY) {
-    return d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" });
+    return d.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit", year: "numeric" });
   }
-  const hm = d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const hm = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   if (span !== undefined && span > DAY) {
     const p2 = (n: number) => String(n).padStart(2, "0");
     return `${p2(d.getDate())}.${p2(d.getMonth() + 1)} ${hm}`;
@@ -71,12 +93,13 @@ export function formatDateTime(ms: number): string {
 // Göreli süre: "az önce", "2 dk önce", "3 sa önce", "4 gün önce".
 export function formatAgo(ms: number, now: number): string {
   const s = Math.max(0, Math.floor((now - ms) / 1000));
-  if (s < 60) return "az önce";
+  const en = lang === "en";
+  if (s < 60) return en ? "just now" : "az önce";
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} dk önce`;
+  if (m < 60) return en ? `${m} min ago` : `${m} dk önce`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h} sa önce`;
-  return `${Math.floor(h / 24)} gün önce`;
+  if (h < 24) return en ? `${h} h ago` : `${h} sa önce`;
+  return en ? `${Math.floor(h / 24)} d ago` : `${Math.floor(h / 24)} gün önce`;
 }
 
 // Nesne/dizi değerleri "[object Object]" yerine JSON olarak gösterilir.

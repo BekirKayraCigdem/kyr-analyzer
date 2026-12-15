@@ -1,6 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { useT } from "../i18n";
 
 export function DetailDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const { t } = useT();
   const root = useRef<HTMLElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -21,7 +23,7 @@ export function DetailDrawer({ title, onClose, children }: { title: string; onCl
       <header>
         <h2>{title}</h2>
         <button type="button" onClick={onClose}>
-          Kapat
+          {t("common.close")}
         </button>
       </header>
       <div className="drawer-body">{children}</div>

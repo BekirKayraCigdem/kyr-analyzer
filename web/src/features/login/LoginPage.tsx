@@ -2,6 +2,9 @@ import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { ApiError, apiPost } from "../../api/client";
+import { LangSwitch } from "../../components/LangSwitch";
+import { useT } from "../../i18n";
+import { translateServerMessage } from "../../i18n/serverMessages";
 
 // Yalnız site içi yollar: adres ayrıştırılır (tarayıcı "\\" ve sekmeyi "/" sayar), origin aynı olmalı.
 function safeNext(next: string | null): string {
@@ -17,6 +20,7 @@ function safeNext(next: string | null): string {
 }
 
 export function LoginPage() {
+  const { t, lang } = useT();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -32,7 +36,7 @@ export function LoginPage() {
     try {
       await apiPost("/api/auth/login", { username, password });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Sunucuya ulaşılamadı");
+      setError(err instanceof ApiError ? translateServerMessage(err.message, lang) : t("login.unreachable"));
       setBusy(false);
       return;
     }
@@ -44,13 +48,16 @@ export function LoginPage() {
   return (
     <main className="login">
       <form className="login-card" onSubmit={submit}>
+        <div className="login-lang">
+          <LangSwitch />
+        </div>
         <h1>kyr-analyzer</h1>
         <label>
-          Kullanıcı adı
+          {t("login.username")}
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required />
         </label>
         <label>
-          Parola
+          {t("login.password")}
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
         </label>
         {error && (
@@ -59,7 +66,7 @@ export function LoginPage() {
           </p>
         )}
         <button type="submit" className="primary" disabled={busy}>
-          Giriş yap
+          {t("login.submit")}
         </button>
       </form>
     </main>

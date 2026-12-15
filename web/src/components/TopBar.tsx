@@ -3,15 +3,18 @@ import { Menu } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { apiPost } from "../api/client";
-import { ROLE_LABEL, useMe } from "../app/useMe";
+import { useMe } from "../app/useMe";
 import { ChangePasswordDialog } from "../features/account/ChangePasswordDialog";
 import { isValidIp, useIpCard } from "../features/ip/useIpCard";
+import { useT } from "../i18n";
 import { CollectorStatus } from "./CollectorStatus";
 import { DevicePicker } from "./DevicePicker";
+import { LangSwitch } from "./LangSwitch";
 import { ThemeToggle } from "./ThemeToggle";
 import { TimeRangePicker } from "./TimeRangePicker";
 
 export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menuOpen?: boolean } = {}) {
+  const { t } = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [logoutError, setLogoutError] = useState(false);
@@ -36,7 +39,7 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
   return (
     <header className="topbar">
       {onMenu && (
-        <button type="button" className="icon-btn hamburger" aria-label="Menüyü aç" aria-expanded={menuOpen} onClick={onMenu}>
+        <button type="button" className="icon-btn hamburger" aria-label={t("nav.openMenu")} aria-expanded={menuOpen} onClick={onMenu}>
           <Menu size={20} aria-hidden="true" />
         </button>
       )}
@@ -59,8 +62,8 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
         <input
           id="ip-search-input"
           type="text"
-          placeholder="IP sorgula"
-          aria-label="IP sorgula"
+          placeholder={t("topbar.ipSearch")}
+          aria-label={t("topbar.ipSearch")}
           value={ipText}
           onChange={(e) => {
             setIpText(e.target.value);
@@ -69,16 +72,17 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
         />
         {ipError && (
           <span role="alert" className="form-error">
-            Geçerli bir IP adresi girin
+            {t("topbar.ipInvalid")}
           </span>
         )}
       </form>
       <span className="spacer" />
       <CollectorStatus />
+      <LangSwitch />
       <ThemeToggle />
       {logoutError && (
         <span role="alert" className="form-error">
-          Çıkış yapılamadı
+          {t("topbar.logoutFailed")}
         </span>
       )}
       {me && (
@@ -89,7 +93,7 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
           {menu && (
             <div className="popover user-popover" role="menu">
               <p className="muted">
-                {me.username} · <span>{ROLE_LABEL[me.role] ?? me.role}</span>
+                {me.username} · <span>{me.role === "yonetici" || me.role === "izleyici" ? t(`role.${me.role}`) : me.role}</span>
               </p>
               <button
                 type="button"
@@ -98,10 +102,10 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
                   setChanging(true);
                 }}
               >
-                Parolamı değiştir
+                {t("topbar.changePassword")}
               </button>
               <button type="button" onClick={logout}>
-                Çıkış
+                {t("topbar.logout")}
               </button>
             </div>
           )}

@@ -269,3 +269,10 @@ button.link { border: 0; background: none; box-shadow: none; color: var(--accent
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* TR | EN dil anahtarı */
+.lang-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.lang-switch button { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 4px 9px; font-size: 12px; font-weight: 600; }
+.lang-switch button + button { border-left: 1px solid var(--border); }
+.lang-switch button.active { background: var(--accent-soft); color: var(--accent); }
+.login-lang { display: flex; justify-content: flex-end; }

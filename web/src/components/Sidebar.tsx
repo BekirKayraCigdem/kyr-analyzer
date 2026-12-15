@@ -15,44 +15,45 @@ import {
 import { useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useMe } from "../app/useMe";
+import { useT, type TKey } from "../i18n";
 import { LOG_TABS } from "../features/logs/tabs";
 import { filterToSearch } from "../lib/filter";
 import { useGlobalFilter } from "../lib/useGlobalFilter";
 
-type Sub = { id: string; label: string; adminOnly?: boolean };
-type Item = { key: string; to?: string; label: string; icon: LucideIcon; end?: boolean; subs?: Sub[]; action?: "ip" };
-type Group = { id: string; label: string; items: Item[] };
+type Sub = { id: string; label: TKey; adminOnly?: boolean };
+type Item = { key: string; to?: string; label: TKey; icon: LucideIcon; end?: boolean; subs?: Sub[]; action?: "ip" };
+type Group = { id: string; label: TKey; items: Item[] };
 
 const SETTINGS_SUBS: Sub[] = [
-  { id: "general", label: "Genel" },
-  { id: "users", label: "Kullanıcılar", adminOnly: true },
-  { id: "backups", label: "Yedekler", adminOnly: true },
+  { id: "general", label: "nav.sub.general" },
+  { id: "users", label: "nav.sub.users", adminOnly: true },
+  { id: "backups", label: "nav.sub.backups", adminOnly: true },
 ];
 
 const GROUPS: Group[] = [
   {
     id: "monitor",
-    label: "İzleme",
+    label: "nav.group.monitor",
     items: [
-      { key: "overview", to: "/", label: "Genel bakış", icon: LayoutDashboard, end: true },
-      { key: "logs", to: "/logs", label: "Loglar", icon: ScrollText, subs: LOG_TABS.map((t) => ({ id: t.id, label: t.label })) },
-      { key: "threats", to: "/threats", label: "Tehditler", icon: ShieldAlert },
+      { key: "overview", to: "/", label: "nav.overview", icon: LayoutDashboard, end: true },
+      { key: "logs", to: "/logs", label: "nav.logs", icon: ScrollText, subs: LOG_TABS.map((t) => ({ id: t.id, label: `nav.logtab.${t.id}` as TKey })) },
+      { key: "threats", to: "/threats", label: "nav.threats", icon: ShieldAlert },
     ],
   },
   {
     id: "network",
-    label: "Ağ",
+    label: "nav.group.network",
     items: [
-      { key: "devices", to: "/devices", label: "Cihazlar", icon: Router },
-      { key: "ip", label: "IP sorgula", icon: Globe, action: "ip" },
+      { key: "devices", to: "/devices", label: "nav.devices", icon: Router },
+      { key: "ip", label: "nav.ip", icon: Globe, action: "ip" },
     ],
   },
   {
     id: "admin",
-    label: "Yönetim",
+    label: "nav.group.admin",
     items: [
-      { key: "settings", to: "/settings", label: "Ayarlar", icon: Settings, subs: SETTINGS_SUBS },
-      { key: "update", to: "/update", label: "Güncelleme", icon: RefreshCw },
+      { key: "settings", to: "/settings", label: "nav.settings", icon: Settings, subs: SETTINGS_SUBS },
+      { key: "update", to: "/update", label: "nav.update", icon: RefreshCw },
     ],
   },
 ];
@@ -91,6 +92,7 @@ const isActivePath = (pathname: string, it: Item) =>
 export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boolean; onNavigate?: () => void }) {
   const { filter } = useGlobalFilter();
   const { isAdmin } = useMe();
+  const { t } = useT();
   const loc = useLocation();
   const [openMap, setOpenMap] = useState<Record<string, boolean>>(readOpen);
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -126,7 +128,7 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
   return (
     <nav
       className={`sidebar${collapsed ? " collapsed" : ""}${drawerOpen ? " drawer-open" : ""}`}
-      aria-label="Ana menü"
+      aria-label={t("nav.main")}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest("a")) onNavigate?.();
       }}
@@ -139,8 +141,8 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
         <button
           type="button"
           className="icon-btn collapse-toggle"
-          aria-label={collapsed ? "Menüyü genişlet" : "Menüyü daralt"}
-          title={collapsed ? "Menüyü genişlet" : "Menüyü daralt"}
+          aria-label={collapsed ? t("nav.expand") : t("nav.collapse")}
+          title={collapsed ? t("nav.expand") : t("nav.collapse")}
           onClick={toggleCollapsed}
         >
           {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
@@ -162,7 +164,7 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
                 onClick={() => toggleGroup(g.id, open)}
               >
                 {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-                <span>{g.label}</span>
+                <span>{t(g.label)}</span>
               </button>
             )}
             {(open || collapsed) && (
@@ -171,9 +173,9 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
                   const Icon = it.icon;
                   if (it.action === "ip") {
                     return (
-                      <button key={it.key} type="button" className="nav-link" onClick={focusIp} {...tip(it.label)}>
+                      <button key={it.key} type="button" className="nav-link" onClick={focusIp} {...tip(t(it.label))}>
                         <Icon size={18} aria-hidden="true" />
-                        {label(it.label)}
+                        {label(t(it.label))}
                       </button>
                     );
                   }
@@ -185,10 +187,10 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
                         className="nav-link"
                         to={{ pathname: it.to, search }}
                         end={it.end}
-                        {...tip(it.label)}
+                        {...tip(t(it.label))}
                       >
                         <Icon size={18} aria-hidden="true" />
-                        {label(it.label)}
+                        {label(t(it.label))}
                       </NavLink>
                       {here && !collapsed && subs.length > 0 && (
                         <div className="nav-subs">
@@ -198,7 +200,7 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
                             const to = withTab(it.to!, isDefault ? null : s.id);
                             return (
                               <Link key={s.id} className={`nav-sub${on ? " active" : ""}`} to={to} aria-current={on ? "page" : undefined}>
-                                {s.label}
+                                {t(s.label)}
                               </Link>
                             );
                           })}

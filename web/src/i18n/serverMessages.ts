@@ -1,0 +1,114 @@
+import type { Lang } from "./index";
+
+// Sunucunun (backend/internal) döndürdüğü Türkçe hata iletileri ve İngilizce karşılıkları.
+// Tam eşleşme önce denenir; sonra "önek: ..." biçimli iletiler önek eşleşmesiyle çevrilir.
+const EXACT: Record<string, string> = {
+  // api
+  "içerik türü application/json olmalı": "content type must be application/json",
+  "geçersiz istek gövdesi": "invalid request body",
+  "kullanıcı adı 3-32 karakter olmalı (a-z, 0-9, . _ -)": "username must be 3-32 characters (a-z, 0-9, . _ -)",
+  "geçersiz rol": "invalid role",
+  "kullanıcı zaten var": "user already exists",
+  "kullanıcı bulunamadı": "user not found",
+  "son etkin yönetici kaldırılamaz": "the last active administrator cannot be removed",
+  "çok fazla başarısız deneme, daha sonra tekrar deneyin": "too many failed attempts, try again later",
+  "mevcut parola hatalı": "current password is incorrect",
+  "parola en az 10 karakter olmalı": "password must be at least 10 characters",
+  "parola en çok 72 bayt olmalı": "password must be at most 72 bytes",
+  "kullanıcı adı veya parola hatalı": "incorrect username or password",
+  "oturum gerekli": "sign-in required",
+  "durum active veya blocked olmalı": "status must be active or blocked",
+  "cihaz kimliği veya kaynak IP gerekli": "device ID or source IP required",
+  "geçersiz IP adresi": "invalid IP address",
+  "Geçersiz IP adresi": "Invalid IP address",
+  "geçersiz cihaz kimliği": "invalid device ID",
+  "cihaz zaten kayıtlı": "device already registered",
+  "cihaz bulunamadı": "device not found",
+  "onay için cihaz kimliğini yazın": "type the device ID to confirm",
+  "cihaz adı en çok 128 karakter olmalı": "device name must be at most 128 characters",
+  "not en çok 512 karakter olmalı": "note must be at most 512 characters",
+  "Tercihler kullanılamıyor": "Preferences are unavailable",
+  "Düzen çok büyük": "Layout is too large",
+  "IP veritabanı güncelleyicisi kapalı": "IP database updater is disabled",
+  "IP veritabanı hazır değil": "IP database is not ready",
+  "Güncelleme zaten sürüyor": "Update already in progress",
+  "güncelleme zaten sürüyor": "update already in progress",
+  "iç hata": "internal error",
+  "Dosya çok büyük (en fazla 300 MiB)": "File too large (300 MiB at most)",
+  "Dosya adı tanınmadı (dbip-…-lite-YYYY-AA biçiminde olmalı)": "File name not recognized (must look like dbip-…-lite-YYYY-MM)",
+  "Dosya alanı (file) gerekli": "File field (file) required",
+  "multipart/form-data bekleniyor": "multipart/form-data expected",
+  "sorgu zaman aşımına uğradı": "query timed out",
+  "sorgu çok büyük, aralığı daraltın": "query too large, narrow the range",
+  "Güncelleme ajanı kurulu değil veya çalışmıyor": "Update agent is not installed or not running",
+  "başka bir işlem sürüyor": "another operation is in progress",
+  "bulunamadı": "not found",
+  "geçersiz iş kimliği": "invalid job ID",
+  "geçersiz yedek adı": "invalid backup name",
+  "log bulunamadı": "log not found",
+  "geçersiz limit": "invalid limit",
+  "yöntem desteklenmiyor": "method not allowed",
+  // geoip
+  "dosya adı tanınmadı": "file name not recognized",
+  "geçersiz dosya": "invalid file",
+  "dosya 300 MiB sınırını aşıyor": "file exceeds the 300 MiB limit",
+  "açılmış dosya 300 MiB sınırını aşıyor": "extracted file exceeds the 300 MiB limit",
+  "dosya boş": "file is empty",
+  "dosyada geçerli satır yok": "file has no valid rows",
+  "geçersiz adres": "invalid address",
+  // prefs
+  "Düzen geçerli bir JSON nesnesi değil": "Layout is not a valid JSON object",
+  "Düzen sürümü desteklenmiyor": "Layout version is not supported",
+  "widgets alanı eksik": "widgets field is missing",
+  "widgets bir dizi olmalı": "widgets must be an array",
+  // query / store
+  "aralık en fazla 731 gün olabilir": "range can be at most 731 days",
+  "from, to'dan küçük olmalı": "from must be earlier than to",
+  "geçersiz f değeri: alan:değer biçiminde olmalı": "invalid f value: must look like field:value",
+  "geçersiz from değeri": "invalid from value",
+  "geçersiz to değeri": "invalid to value",
+  "q en fazla 256 karakter olabilir": "q can be at most 256 characters",
+  "geçersiz kimlik": "invalid ID",
+  "limit 1 ile 500 arasında olmalı": "limit must be between 1 and 500",
+  "limit 1 ile 100 arasında olmalı": "limit must be between 1 and 100",
+  "geçersiz imleç": "invalid cursor",
+  "geçersiz group değeri": "invalid group value",
+  "geçersiz dim değeri": "invalid dim value",
+  "geçersiz metric değeri": "invalid metric value",
+};
+
+// Dinamik kısmı olan iletiler: sabit önek -> İngilizce önek (kalan metin aynen eklenir).
+const PREFIX: [string, string][] = [
+  ["Dosya geçersiz: ", "File invalid: "],
+  ["İçe aktarma başarısız: ", "Import failed: "],
+  ["içe aktarma başarısız: ", "import failed: "],
+  ["bilinmeyen ayar: ", "unknown setting: "],
+  ["bilinmeyen alan: ", "unknown field: "],
+  ["boş değer: ", "empty value: "],
+  ["geçersiz IP veya CIDR: ", "invalid IP or CIDR: "],
+  ["geçersiz sayısal değer: ", "invalid numeric value: "],
+  ["geçersiz ülke kodu (2 harf): ", "invalid country code (2 letters): "],
+  ["geçersiz kolon: ", "invalid column: "],
+  ["MMDB açılamadı: ", "could not open MMDB: "],
+  ["gzip açılamadı: ", "could not open gzip: "],
+  ["dosya okunamadı: ", "could not read file: "],
+  ["dosya açılamadı: ", "could not open file: "],
+  ["indirilemedi: ", "download failed: "],
+  ["indirme kesildi: ", "download interrupted: "],
+  ["sunucuda dosya bulunamadı: ", "file not found on server: "],
+];
+
+// "k: 1 ile disk toplamı arasında olmalı (en çok N GB)"
+const DISK_RE = /^(.*): 1 ile disk toplamı arasında olmalı \(en çok (\d+) GB\)$/;
+
+export function translateServerMessage(msg: string, lang: Lang): string {
+  if (lang === "tr") return msg;
+  const exact = EXACT[msg];
+  if (exact !== undefined) return exact;
+  const m = DISK_RE.exec(msg);
+  if (m) return `${m[1]}: must be between 1 and the disk total (at most ${m[2]} GB)`;
+  for (const [tr, en] of PREFIX) {
+    if (msg.startsWith(tr)) return en + msg.slice(tr.length);
+  }
+  return msg;
+}
