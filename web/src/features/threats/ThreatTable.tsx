@@ -39,10 +39,14 @@ export function ThreatTable({
           <tr key={r.key}>
             <td>
               {r.key ? (
-                <>
+                isValidIp(r.key) ? (
+                  <>
+                    <IpLink ip={r.key} />{" "}
+                    <Link to={logsLink(global, field, r.key)} aria-label={`${r.key} logları`} title="Logları aç">loglar</Link>
+                  </>
+                ) : (
                   <Link to={logsLink(global, field, r.key)}>{r.key}</Link>
-                  {isValidIp(r.key) && <>{" "}<IpLink ip={r.key} /></>}
-                </>
+                )
               ) : "—"}
             </td>
             <td className="num">{formatCount(r.logs)}</td>

@@ -39,7 +39,12 @@ export function LogsPage() {
   // Zaman penceresi dondurulur: yalnız URL (aralık, cihaz, filtre, arama, sütun) değişince
   // ya da "Yenile" ile yeniden hesaplanır; küresel 60 sn çıpasını izlemez.
   const [refreshTick, setRefreshTick] = useState(0);
-  const searchKey = search.toString();
+  // ip= yalnız IP kartının durumudur; kartı açıp kapatmak listeyi yeniden yüklememeli.
+  const searchKey = useMemo(() => {
+    const p = new URLSearchParams(search);
+    p.delete("ip");
+    return p.toString();
+  }, [search]);
   const now = useMemo(() => Date.now(), [searchKey, refreshTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const tab = tabById(search.get("tab"));
   const sub = parseSub(search.get("sub"));

@@ -115,6 +115,12 @@ func run(log *slog.Logger) error {
 			return err
 		}
 		dictsReady.Store(true)
+		// Sözlükleri arka planda ısıt: ilk IP kartı/Trafik görünümü yükleme bedelini ödemesin.
+		go func() {
+			if err := store.NewReader(wconn).WarmGeoDicts(sigCtx); err != nil {
+				log.Warn("geo sözlükleri ısıtılamadı", "err", err)
+			}
+		}()
 		return nil
 	})
 	go a.Run(sigCtx)

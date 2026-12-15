@@ -181,6 +181,28 @@ describe("IP bağlantıları entegrasyon", () => {
     expect(screen.getByText("🇩🇪 Almanya")).toBeInTheDocument();
   });
 
+  it("kartı açıp kapatmak /api/logs'u yeniden çağırmaz", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(32);
+    // Göreli aralıkta now her hesaplandığında farklı olsun: yeniden hesaplanırsa sorgu anahtarı değişir.
+    let t = 1_765_289_109_000;
+    vi.spyOn(Date, "now").mockImplementation(() => (t += 60_000));
+    const row = { id: "1-a", ts: 1_765_289_109_000, srcip: "185.1.2.3", src_cc: "DE", action: "deny" };
+    const fetchMock = vi.fn(async (u: string) =>
+      u.startsWith("/api/ip/") ? new Response(JSON.stringify({ data: info() }), { status: 200 })
+      : new Response(JSON.stringify({ data: { rows: [row], next: "" } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderIn(<><LogsPage /><IpCard /></>, "/logs?range=24h&cols=srcip,src_cc");
+    fireEvent.click(await screen.findByRole("button", { name: "185.1.2.3" }));
+    expect(await screen.findByText("AS24940 Hetzner Online GmbH")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.getByTestId("loc").textContent).not.toContain("ip="));
+    const logCalls = () => fetchMock.mock.calls.filter((c) => (c[0] as string).startsWith("/api/logs?")).length;
+    expect(logCalls()).toBe(1);
+    expect(screen.getByRole("button", { name: "185.1.2.3" })).toBeInTheDocument();
+  });
+
   it("Loglar DB-IP atfı: DB-IP sütunu varken bağlantı, yokken yok", async () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
@@ -210,6 +232,9 @@ describe("IP bağlantıları entegrasyon", () => {
   it("ThreatTable IP anahtarı IpLink", () => {
     renderIn(<ThreatTable rows={[{ key: "185.1.2.3", logs: 5 } as never]} field="srcip" global={new URLSearchParams()} label="IP" />);
     expect(screen.getByRole("button", { name: "185.1.2.3" })).toBeInTheDocument();
+    // IP metni yalnız bir kez görünür; logs bağlantısı ayrı, küçük bir bağlantıdır.
+    expect(screen.getAllByText("185.1.2.3")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "185.1.2.3 logları" }).getAttribute("href")).toContain("/logs?");
   });
 
   it("TopList IP anahtarı IpLink", async () => {

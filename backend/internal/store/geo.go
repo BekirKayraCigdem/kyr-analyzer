@@ -103,6 +103,15 @@ func (r *Reader) ReloadGeoDicts(ctx context.Context) error {
 	return nil
 }
 
+// WarmGeoDicts sözlükleri hemen yükler (EnsureGeoDicts yükleri düşürür; ilk sorgu bedelini ödemesin).
+// İçe aktarmayla aynı kilidi ve sorgu başına sınırları kullanır (yazıcı bağlantısının 5 sn sınırı yetmez).
+func (r *Reader) WarmGeoDicts(ctx context.Context) error {
+	geoImportMu.Lock()
+	defer geoImportMu.Unlock()
+	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(geoImportSettings))
+	return r.ReloadGeoDicts(ctx)
+}
+
 // ReloadGeoDict tek bir sözlüğü (geo_country_dict | geo_asn_dict) tablosundan yeniden yükler.
 func (r *Reader) ReloadGeoDict(ctx context.Context, dict string) error {
 	if err := r.conn.Exec(ctx, "SYSTEM RELOAD DICTIONARY "+dict); err != nil {

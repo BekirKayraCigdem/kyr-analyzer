@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -412,5 +413,67 @@ func TestImportGeo_PerQuerySettingsAndMatchingDict(t *testing.T) {
 	}
 	if cc := dictCC(t, conn0, "1.2.3.9"); cc != "DE" {
 		t.Errorf("1.2.3.9 = %q", cc)
+	}
+}
+
+func TestWarmGeoDicts_LoadsBoth(t *testing.T) {
+	r, conn, _ := geoReader(t)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	if err := r.WarmGeoDicts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n uint64
+	q1(t, ctx, conn, "SELECT count() FROM system.dictionaries WHERE database = currentDatabase() AND name IN ('geo_country_dict','geo_asn_dict') AND status = 'LOADED'", &n)
+	if n != 2 {
+		t.Fatalf("LOADED sözlük sayısı = %d, 2 bekleniyordu", n)
+	}
+}
+
+// Sözlük DDL'i kaynak parolasını içerir (CH, kaynağı kullanıcı/şifresiz çalıştırmaz); bu yüzden
+// yedeğe girmemelidir. Makefile'daki BACKUP deyimi sözlük ve stage tablolarını dışlamalıdır.
+func TestBackupExcludesGeoDictsAndStage(t *testing.T) {
+	mk, err := os.ReadFile("../../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var except string
+	for _, l := range strings.Split(string(mk), "\n") {
+		if i := strings.Index(l, "BACKUP DATABASE kyr "); i >= 0 {
+			if j := strings.Index(l, " EXCEPT TABLES "); j >= 0 {
+				k := strings.Index(l, " TO Disk")
+				except = l[j:k]
+			}
+		}
+	}
+	if except == "" {
+		t.Fatal("Makefile BACKUP deyiminde EXCEPT TABLES yok")
+	}
+	_, conn, _ := geoReader(t)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	var db string
+	q1(t, ctx, conn, "SELECT currentDatabase()", &db)
+	if err := conn.Exec(ctx, "CREATE TABLE IF NOT EXISTS geo_country_stage AS geo_country"); err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("t-%d.zip", time.Now().UnixNano())
+	if err := conn.Exec(ctx, "BACKUP DATABASE "+db+except+" TO Disk('backups','"+name+"')"); err != nil {
+		t.Fatal(err)
+	}
+	rst := db + "_rst"
+	if err := conn.Exec(ctx, "RESTORE DATABASE "+db+" AS "+rst+" FROM Disk('backups','"+name+"')"); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+rst+" SYNC")
+	var bad uint64
+	q1(t, ctx, conn, "SELECT count() FROM system.tables WHERE database = '"+rst+"' AND name IN ('geo_country_dict','geo_asn_dict','geo_country_stage','geo_asn_stage')", &bad)
+	if bad != 0 {
+		t.Fatalf("yedekte sözlük/stage tablosu var: %d", bad)
+	}
+	var pw uint64
+	q1(t, ctx, conn, "SELECT count() FROM system.tables WHERE database = '"+rst+"' AND (position(create_table_query, '"+os.Getenv("CLICKHOUSE_PASSWORD")+"') > 0 OR create_table_query LIKE '%PASSWORD ''%')", &pw)
+	if pw != 0 {
+		t.Fatal("yedeklenen DDL'de PASSWORD var")
 	}
 }

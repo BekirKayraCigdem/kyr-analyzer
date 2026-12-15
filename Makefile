@@ -142,7 +142,7 @@ backup:
 	free=$$(df --output=avail -B1 data | tail -1 | tr -dc 0-9); \
 	[ "$$free" -ge "$${need:-0}" ] || { echo "boş disk yedek için yetersiz (gerekli $$need bayt, boş $$free bayt)" >&2; exit 1; }
 	@name=kyr-$$(date +%Y%m%d-%H%M%S).zip; \
-	$(CH_CLI) -q "BACKUP DATABASE kyr TO Disk('backups', '$$name')" || exit 1; \
+	$(CH_CLI) -q "BACKUP DATABASE kyr EXCEPT TABLES geo_country_dict, geo_asn_dict, geo_country_stage, geo_asn_stage TO Disk('backups', '$$name')" || exit 1; \
 	echo "yedek alındı: $$name"; \
 	$(COMPOSE) exec -T clickhouse sh -c 'ls -1 $(BACKUP_DIR)/kyr-*.zip 2>/dev/null | sort -r | tail -n +$$(($$1+1)) | xargs -r rm --' sh "$$KEEP"
 

@@ -11,6 +11,9 @@ ana makinede `data/clickhouse/backups/` olarak görünür. Ek bir volume gerekme
 
 ## Neler girmez
 
+- GeoIP sözlükleri (`geo_country_dict`, `geo_asn_dict`) ve `geo_*_stage` tabloları: sözlük DDL'i ClickHouse bağlantı parolasını içerir (ClickHouse kaynağı kullanıcı/parolasız çalıştırmaz), bu yüzden `BACKUP ... EXCEPT TABLES` ile dışlanır; stage tabloları ise önceki kopyadır. `geo_country` ve `geo_asn` yedeğe girer. Sözlükleri API her açılışta yeniden kurar: `make restore` api'yi durdurup yeniden başlattığı için sözlükler restore sonrası kendiliğinden yeniden kurulur; RESTORE'u elle yaparsanız API'yi yeniden başlatın, aksi halde geo sütunları 503 verir.
+- `data/geoip/tmp` ve indirilen `country.csv.gz` / `asn.csv.gz`: başarılı içe aktarmadan sonra silinir; yedeklenmez.
+
 - `.env`: sırlar (parolalar, yönetici parola hash'i) içerir. Ayrıca yedekleyin ve gizli tutun.
 - `data/spool`: collector'ın henüz ClickHouse'a yazılmamış geçici kuyruğu.
 - `data/caddy` (TLS sertifikaları) ve `data/logs`.

@@ -126,6 +126,11 @@ func NewUpdater(dir string, imp Importer, auto func(context.Context) bool, now f
 	}
 	u := &Updater{Interval: defaultInterval, dir: dir, imp: imp, auto: auto, now: now, baseURL: baseURL, client: client,
 		sets: map[Set]SetStatus{}}
+	// Önceki çalışmadan kalan yarım indirme/açma dosyalarını süpür (kesilen güncellemeler GB'larca yetim bırakabilir).
+	if err := os.RemoveAll(filepath.Join(dir, "tmp")); err != nil {
+		slog.Warn("geoip tmp dizini temizlenemedi", "err", err)
+	}
+	_ = os.MkdirAll(filepath.Join(dir, "tmp"), 0o755)
 	if b, err := os.ReadFile(filepath.Join(dir, stateFile)); err == nil {
 		var st struct {
 			Sets map[Set]SetStatus `json:"sets"`
@@ -440,18 +445,14 @@ func (u *Updater) install(ctx context.Context, s Set, ver, ext, src string) erro
 	if err != nil {
 		return fmt.Errorf("içe aktarma başarısız: %w", err)
 	}
-	final := filepath.Join(u.dir, string(s)+"."+ext)
-	if err := os.Rename(src, final); err != nil {
-		return err
-	}
-	for _, e := range []string{"csv", "csv.gz"} {
-		if e != ext {
-			_ = os.Remove(filepath.Join(u.dir, string(s)+"."+e))
-		}
-	}
-	fi, err := os.Stat(final)
+	// Ham CSV içe aktarıldıktan sonra kullanılmaz (tablolar ClickHouse'ta); diskte tutulmaz.
+	fi, err := os.Stat(src)
 	if err != nil {
 		return err
+	}
+	_ = os.Remove(src)
+	for _, e := range []string{"csv", "csv.gz"} {
+		_ = os.Remove(filepath.Join(u.dir, string(s)+"."+e))
 	}
 	return u.record(s, SetStatus{Version: ver, Rows: imported, Size: fi.Size()})
 }

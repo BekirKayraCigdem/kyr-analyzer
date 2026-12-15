@@ -370,3 +370,38 @@ func TestUpdater_ManualBeforeDictsReady(t *testing.T) {
 		t.Errorf("running=%v hits=%d", u.Status().Running, hits.Load())
 	}
 }
+
+func TestNewUpdater_SweepsTmpDir(t *testing.T) {
+	dir := t.TempDir()
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "country-123"), []byte("yetim"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := NewUpdater(dir, &fakeImp{}, nil, fixedClock("2026-12-11"), "http://x/", nil)
+	t.Cleanup(u.Close)
+	if _, err := os.Stat(filepath.Join(tmp, "country-123")); !os.IsNotExist(err) {
+		t.Fatalf("yetim dosya silinmedi: %v", err)
+	}
+	if st, err := os.Stat(tmp); err != nil || !st.IsDir() {
+		t.Fatalf("tmp dizini yeniden yaratılmadı: %v", err)
+	}
+}
+
+func TestUpdater_RemovesCSVAfterImport(t *testing.T) {
+	srv := dbipServer(t, map[string]bool{"2026-12": true}, nil)
+	u := newUpd(t, &fakeImp{}, true, srv.URL)
+	if err := u.UpdateNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"country.csv.gz", "asn.csv.gz", "country.csv", "asn.csv"} {
+		if _, err := os.Stat(filepath.Join(u.dir, n)); !os.IsNotExist(err) {
+			t.Errorf("%s kalmamalıydı: %v", n, err)
+		}
+	}
+	if st := u.Status(); st.Sets[SetCountry].Size == 0 {
+		t.Errorf("boyut kaydı kayboldu: %+v", st.Sets[SetCountry])
+	}
+}
