@@ -1,3 +1,4 @@
+import { CATALOG } from "./layout";
 import type { TopRow } from "../../api/types";
 import { IpLink } from "../ip/IpLink";
 import { formatBytes, formatCount } from "../../lib/format";
@@ -6,7 +7,7 @@ import { useOverviewQuery } from "../../components/useOverviewQuery";
 
 export type TopMetric = "logs" | "sessions" | "bytes";
 
-export function TopList({ title, dim, metric, limit = 10 }: { title: string; dim: string; metric: TopMetric; limit?: number }) {
+export function TopList({ title = CATALOG.top.name, dim, metric, limit = 10 }: { title?: string; dim: string; metric: TopMetric; limit?: number }) {
   const q = useOverviewQuery<TopRow[]>("/api/stats/top", { dim, metric, limit: String(limit) });
   const rows = q.data?.data ?? [];
   const val = (r: TopRow) => {

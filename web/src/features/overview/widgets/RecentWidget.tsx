@@ -1,3 +1,4 @@
+import { CATALOG } from "../layout";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { LogPage } from "../../../api/types";
@@ -14,7 +15,7 @@ const HEADS = ["Zaman", "Cihaz", "Tür", "Kaynak", "Hedef", "Aksiyon", "Mesaj"];
 const text = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
 const ipCell = (v: unknown) => (typeof v === "string" && v !== "" ? <IpLink ip={v} /> : "—");
 
-export function RecentWidget({ title, limit }: { title: string; limit: number }) {
+export function RecentWidget({ title = CATALOG.recent.name, limit }: { title?: string; limit: number }) {
   const q = useOverviewQuery<LogPage>("/api/logs", { limit: String(limit), columns: COLUMNS });
   const rows = q.data?.data?.rows ?? [];
   const [selected, setSelected] = useState<string | null>(null);

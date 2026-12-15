@@ -1,3 +1,4 @@
+import { CATALOG } from "../layout";
 import type { SystemInfo } from "../../../api/types";
 import { Box } from "../../../components/Box";
 import { useOverviewQuery } from "../../../components/useOverviewQuery";
@@ -5,7 +6,7 @@ import { formatCount, formatGB } from "../../../lib/format";
 
 const nf1 = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-export function SystemWidget({ title }: { title: string }) {
+export function SystemWidget({ title = CATALOG.system.name }: { title?: string }) {
   const q = useOverviewQuery<SystemInfo>("/api/system");
   const s = q.data?.data;
   const used = s ? s.tables.reduce((a, t) => a + t.on_disk, 0) : 0;

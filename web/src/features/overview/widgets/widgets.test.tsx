@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { renderWidget } from "./registry";
-import type { Widget } from "../layout";
+import { DEFAULT_LAYOUT, type Widget } from "../layout";
 
 vi.mock("../../../components/Chart", () => ({ Chart: () => <div data-testid="chart" /> }));
 
@@ -152,6 +152,16 @@ describe("widget'lar", () => {
       </>,
     );
     expect(await screen.findByText("sistem hatası")).toBeInTheDocument();
+    expect(await screen.findByText("16,6 bin")).toBeInTheDocument();
+  });
+
+  it("varsayılan düzen bugünkü sayfanın başlıklarını korur", async () => {
+    stub((u) => (u.startsWith("/api/stats/summary") ? env(summary) : env([])));
+    setup(<>{DEFAULT_LAYOUT.widgets.map((x) => renderWidget(x))}</>);
+    for (const t of ["Olaylar", "Kaynak IP (trafik)", "Hedef IP (trafik)", "Uygulama", "Hedef ülke", "Aksiyon dağılımı"]) {
+      expect(screen.getByRole("heading", { name: t })).toBeInTheDocument();
+    }
+    expect(screen.queryByText("Olay grafiği")).toBeNull();
     expect(await screen.findByText("16,6 bin")).toBeInTheDocument();
   });
 });

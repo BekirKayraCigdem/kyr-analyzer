@@ -1,3 +1,4 @@
+import { CATALOG } from "../layout";
 import type { ThreatRow } from "../../../api/types";
 import { Box } from "../../../components/Box";
 import { useOverviewQuery } from "../../../components/useOverviewQuery";
@@ -6,7 +7,7 @@ import { IpLink } from "../../ip/IpLink";
 
 const IP_DIMS = new Set(["srcip", "dstip"]);
 
-export function ThreatsWidget({ title, dim, limit }: { title: string; dim: string; limit: number }) {
+export function ThreatsWidget({ title = CATALOG.threats.name, dim, limit }: { title?: string; dim: string; limit: number }) {
   const q = useOverviewQuery<ThreatRow[]>("/api/threats/top", { dim, limit: String(limit) });
   const rows = q.data?.data ?? [];
   return (

@@ -13,10 +13,11 @@ import { ThreatsWidget } from "./ThreatsWidget";
 const str = (v: unknown, d: string) => (typeof v === "string" ? v : d);
 const num = (v: unknown, d: number) => (typeof v === "number" ? v : d);
 
-// Katalog varsayılanları, widget'ın kendi opts'unun altında kalır.
+// Katalog varsayılanları, widget'ın kendi opts'unun altında kalır. Başlık yoksa bileşen
+// kendi varsayılanını (bugünkü sayfadaki başlık) kullanır; katalog adı yalnız "Widget ekle" listesindedir.
 export function renderWidget(w: Widget): ReactNode {
   const cat = CATALOG[w.type];
-  const title = w.title ?? cat.name;
+  const title = w.title; // yoksa her bileşen kendi varsayılan başlığını kullanır
   const o = { ...cat.defaultOpts, ...w.opts };
   switch (w.type) {
     case "kpis":

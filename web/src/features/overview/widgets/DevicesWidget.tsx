@@ -1,3 +1,4 @@
+import { CATALOG } from "../layout";
 import { Box } from "../../../components/Box";
 import { formatAgo } from "../../../lib/format";
 import { useNow } from "../../../lib/useNow";
@@ -6,7 +7,7 @@ import { useDevices } from "../../devices/useDevices";
 
 const MAX_ROWS = 5;
 
-export function DevicesWidget({ title }: { title: string }) {
+export function DevicesWidget({ title = CATALOG.devices.name }: { title?: string }) {
   const q = useDevices();
   const now = useNow(30_000);
   const devs = q.data?.data ?? [];
