@@ -53,7 +53,7 @@ Her widget'ın `type`, varsayılan `w` ve isteğe bağlı `title` ve `opts` değ
 | `recent` | Son loglar | `/api/logs` (`limit` satır, sabit sütunlar) | `limit`: 10, 20 | 12 |
 
 Widget'ların ayrıntıları:
-- **`top`:** bugünkü TopList bileşeninin genelleştirilmiş hâlidir. IP satırları IpLink ile gösterilir, satıra tıklanınca Loglar'a süzgeçli gidilir.
+- **`top`:** bugünkü TopList bileşeninin genelleştirilmiş hâlidir. IP satırları bugünkü gibi IpLink ile gösterilir (kart açar).
 - **`threats`:** Tehditler sayfasındaki tablonun kısa hâlidir.
 - **`logtabs`:** Faz 8 sekmelerinin 24 saatlik sayılarını gösterir; her satır ilgili Loglar sekmesine bağlantıdır.
 - **`devices`:** toplam, etkin, sessiz ve engelli cihaz sayısını ve son görülen cihazları gösterir.
