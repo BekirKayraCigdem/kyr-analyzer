@@ -21,7 +21,7 @@ const NO_DEVICES: Device[] = [];
 
 export function OverviewPage() {
   const devs = useDevices();
-  const { layout, isLoading, save, reset } = useOverviewLayout();
+  const { layout, isLoading, isError, save, reset } = useOverviewLayout();
   const [draft, setDraft] = useState<Layout | null>(null);
   const [settingsId, setSettingsId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -67,10 +67,11 @@ export function OverviewPage() {
       <div className="ov-header">
         <h2>Genel Bakış</h2>
         {!editing && (
-          <button type="button" disabled={isLoading} onClick={() => setDraft(layout)}>
+          <button type="button" disabled={isLoading || isError} onClick={() => setDraft(layout)}>
             Düzenle
           </button>
         )}
+        {!editing && isError && <span className="muted">Kayıtlı düzen yüklenemedi; düzenleme şimdilik kapalı.</span>}
       </div>
       <UdpWarning devices={devs.data?.data ?? NO_DEVICES} />
       {draft && (
@@ -89,6 +90,7 @@ export function OverviewPage() {
             draft ? (
               <WidgetFrame
                 key={w.id}
+                id={w.id}
                 w={w.w}
                 first={i === 0}
                 last={i === shown.widgets.length - 1}

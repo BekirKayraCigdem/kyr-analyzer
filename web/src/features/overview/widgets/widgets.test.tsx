@@ -56,9 +56,11 @@ describe("widget'lar", () => {
     setup(renderWidget(w("logtabs")));
     expect(screen.getByText("Log kategorileri")).toBeInTheDocument();
     const vpn = await screen.findByRole("link", { name: /VPN/ });
-    expect(vpn).toHaveAttribute("href", "/logs?tab=vpn");
+    expect(vpn).toHaveAttribute("href", "/logs?range=24h&tab=vpn");
     expect(vpn).toHaveTextContent("7");
-    expect(screen.getByRole("link", { name: /Trafik/ })).toHaveAttribute("href", "/logs?tab=traffic");
+    expect(screen.getByRole("link", { name: /Trafik/ })).toHaveAttribute("href", "/logs?range=24h&tab=traffic");
+    expect(screen.getByRole("link", { name: /Tümü/ })).toHaveAttribute("href", "/logs?range=24h");
+    expect(screen.getByText("Son 24 saat")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Tümü/ })).toHaveTextContent("110");
   });
 

@@ -13,26 +13,37 @@ export interface FrameActions {
   onResize: (w: Width) => void;
   onSettings: () => void;
   onRemove: () => void;
-  onDragStart: () => void;
+  onDragStart: (e: DragEvent) => void;
   onDragEnd: () => void;
   onDrop: () => void;
 }
 
 // Düzenleme modunda widget'ı sarar: sürükleme tutacağı ve işlem düğmeleri.
 export function WidgetFrame({
+  id,
   w,
   first,
   last,
   actions,
   children,
 }: {
+  id: string;
   w: Width;
   first: boolean;
   last: boolean;
   actions: FrameActions;
   children: ReactNode;
 }) {
-  const over = (e: DragEvent) => e.preventDefault();
+  const over = (e: DragEvent) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+  };
+  // Firefox, dragstart içinde setData çağrılmadan sürüklemeyi başlatmaz.
+  const start = (e: DragEvent) => {
+    e.dataTransfer.setData("text/plain", id);
+    e.dataTransfer.effectAllowed = "move";
+    actions.onDragStart(e);
+  };
   const drop = (e: DragEvent) => {
     e.preventDefault();
     actions.onDrop();
@@ -40,7 +51,7 @@ export function WidgetFrame({
   return (
     <div className={`ov-item w-${w} editing`} onDragOver={over} onDrop={drop}>
       <div className="ov-frame-bar">
-        <span className="ov-handle" draggable aria-label="Sürükle" title="Sürükle" onDragStart={actions.onDragStart} onDragEnd={actions.onDragEnd}>
+        <span className="ov-handle" draggable aria-label="Sürükle" title="Sürükle" onDragStart={start} onDragEnd={actions.onDragEnd}>
           ⠿
         </span>
         <button type="button" aria-label="Yukarı taşı" disabled={first} onClick={actions.onUp}>

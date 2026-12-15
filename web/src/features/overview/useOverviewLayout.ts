@@ -9,7 +9,7 @@ const KEY = ["prefs", "overview"] as const;
 
 export function useOverviewLayout(): {
   layout: Layout;
-  saved: boolean;
+  isError: boolean;
   isLoading: boolean;
   save: (l: Layout) => Promise<void>;
   reset: () => Promise<void>;
@@ -18,18 +18,24 @@ export function useOverviewLayout(): {
   const q = useQuery({ queryKey: KEY, queryFn: () => apiGet<Envelope<unknown>>(PATH) });
   const saveM = useMutation({
     mutationFn: (l: Layout) => apiPut(PATH, l),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: (_d, l) => {
+      qc.setQueryData(KEY, { data: l });
+      void qc.invalidateQueries({ queryKey: KEY });
+    },
   });
   const resetM = useMutation({
     mutationFn: () => apiDelete(PATH),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => {
+      qc.setQueryData(KEY, { data: null });
+      void qc.invalidateQueries({ queryKey: KEY });
+    },
   });
 
   const raw = q.isError ? null : (q.data?.data ?? null);
   const layout = useMemo(() => (raw == null ? DEFAULT_LAYOUT : sanitizeLayout(raw)), [raw]);
   return {
     layout,
-    saved: raw != null,
+    isError: q.isError,
     isLoading: q.isLoading,
     save: (l) => saveM.mutateAsync(l),
     reset: () => resetM.mutateAsync(),

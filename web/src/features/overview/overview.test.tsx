@@ -128,7 +128,7 @@ describe("kullanıcı düzeni", () => {
   type Call = { url: string; method: string; body?: string };
   const wd = (id: string, type: string, extra: Record<string, unknown> = {}) => ({ id, type, w: 6, ...extra });
 
-  function layoutSetup(opts: { saved?: unknown; putStatus?: number; role?: string } = {}) {
+  function layoutSetup(opts: { saved?: unknown; putStatus?: number; role?: string; getFails?: boolean } = {}) {
     const calls: Call[] = [];
     vi.stubGlobal(
       "fetch",
@@ -136,7 +136,10 @@ describe("kullanıcı düzeni", () => {
         const method = init?.method ?? "GET";
         calls.push({ url, method, body: init?.body as string | undefined });
         if (url === "/api/me/prefs/overview") {
-          if (method === "GET") return env(opts.saved ?? null);
+          if (method === "GET") {
+            if (opts.getFails) return new Response(JSON.stringify({ error: "geçici hata" }), { status: 500 });
+            return env(opts.saved ?? null);
+          }
           if (method === "PUT" && opts.putStatus && opts.putStatus !== 200)
             return new Response(JSON.stringify({ error: "sunucu hatası" }), { status: opts.putStatus });
           return new Response(null, { status: 204 });
@@ -213,11 +216,50 @@ describe("kullanıcı düzeni", () => {
     await ready();
     fireEvent.click(screen.getByText("Düzenle"));
     const handles = screen.getAllByLabelText("Sürükle");
-    fireEvent.dragStart(handles[0]);
+    const dataTransfer = { setData: vi.fn(), effectAllowed: "" };
+    fireEvent.dragStart(handles[0], { dataTransfer });
+    expect(dataTransfer.setData).toHaveBeenCalledWith("text/plain", "a");
+    expect(dataTransfer.effectAllowed).toBe("move");
     fireEvent.drop(handles[2].closest(".ov-item")!);
     expect(order()).toEqual(["top-dstip", "top-app", "top-srcip"]);
     fireEvent.click(screen.getByText("Kaydet"));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
+  });
+
+  it("kayıtlı düzen yüklenemezse Düzenle kapalı kalır, varsayılan çizilir", async () => {
+    layoutSetup({ getFails: true });
+    expect(await screen.findByText("Kayıtlı düzen yüklenemedi; düzenleme şimdilik kapalı.")).toBeInTheDocument();
+    expect(screen.getByText("Düzenle")).toBeDisabled();
+    expect(screen.getByTestId("top-srcip")).toBeInTheDocument();
+  });
+
+  it("kaydedince yeni düzen yeniden çekmeden hemen görünür", async () => {
+    let gets = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        if (url === "/api/me/prefs/overview") {
+          if (method === "GET") {
+            gets++;
+            if (gets > 1) return new Promise<Response>(() => {}); // yenileme hiç dönmez
+            return env(saved3);
+          }
+          return new Response(null, { status: 204 });
+        }
+        if (url.startsWith("/api/stats/summary")) return env(summary);
+        if (url.startsWith("/api/stats/timeseries")) return env([]);
+        return env([row("x", 3)]);
+      }),
+    );
+    setup();
+    await ready();
+    fireEvent.click(screen.getByText("Düzenle"));
+    fireEvent.click(screen.getAllByLabelText("Kaldır")[2]);
+    fireEvent.click(screen.getAllByLabelText("Kaldır")[1]);
+    fireEvent.click(screen.getByText("Kaydet"));
+    await waitFor(() => expect(screen.queryByLabelText("Kaldır")).toBeNull());
+    expect(order()).toEqual(["top-srcip"]);
   });
 
   it("vazgeç eski düzeni geri getirir ve kaydetmez", async () => {
