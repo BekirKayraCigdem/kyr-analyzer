@@ -1,0 +1,166 @@
+// Genel Bakış widget düzeni: tipler, katalog, temizleme ve saf işlemler.
+// Sunucudaki doğrulama (internal/api/prefs) ile aynı kuralları izler.
+
+export type WidgetType =
+  | "kpis"
+  | "events"
+  | "top"
+  | "actions"
+  | "threats"
+  | "logtabs"
+  | "devices"
+  | "system"
+  | "recent";
+export type Width = 4 | 6 | 12;
+export type OptValue = string | number;
+export type Opts = Record<string, OptValue>;
+
+export interface Widget {
+  id: string;
+  type: WidgetType;
+  w: Width;
+  title?: string;
+  opts?: Opts;
+}
+
+export interface Layout {
+  v: 1;
+  widgets: Widget[];
+}
+
+export interface CatalogEntry {
+  name: string;
+  defaultW: Width;
+  defaultOpts: Opts;
+  optChoices: Record<string, readonly OptValue[]>;
+}
+
+const TOP_DIMS = ["srcip", "dstip", "app", "appcat", "srccountry", "dstcountry", "action", "type", "subtype", "devid", "vd"] as const;
+const THREAT_DIMS = ["signature", "srcip", "dstip", "severity", "subtype"] as const;
+
+export const CATALOG: Record<WidgetType, CatalogEntry> = {
+  kpis: { name: "Özet kartları", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  events: { name: "Olay grafiği", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  top: {
+    name: "En çok listesi",
+    defaultW: 6,
+    defaultOpts: { dim: "srcip", metric: "logs", limit: 10 },
+    optChoices: { dim: TOP_DIMS, metric: ["logs", "sessions", "bytes"], limit: [5, 10, 20] },
+  },
+  actions: { name: "Aksiyon dağılımı", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  threats: {
+    name: "Tehditler",
+    defaultW: 6,
+    defaultOpts: { dim: "signature", limit: 10 },
+    optChoices: { dim: THREAT_DIMS, limit: [5, 10, 20] },
+  },
+  logtabs: { name: "Log kategorileri", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  devices: { name: "Cihazlar", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  system: { name: "Sistem durumu", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  recent: { name: "Son loglar", defaultW: 12, defaultOpts: { limit: 10 }, optChoices: { limit: [10, 20] } },
+};
+
+export const DEFAULT_LAYOUT: Layout = {
+  v: 1,
+  widgets: [
+    { id: "d1", type: "kpis", w: 12 },
+    { id: "d2", type: "events", w: 12 },
+    { id: "d3", type: "top", w: 6, title: "Kaynak IP (trafik)", opts: { dim: "srcip", metric: "bytes", limit: 10 } },
+    { id: "d4", type: "top", w: 6, title: "Hedef IP (trafik)", opts: { dim: "dstip", metric: "bytes", limit: 10 } },
+    { id: "d5", type: "top", w: 6, title: "Uygulama", opts: { dim: "app", metric: "logs", limit: 10 } },
+    { id: "d6", type: "top", w: 6, title: "Hedef ülke", opts: { dim: "dstcountry", metric: "logs", limit: 10 } },
+    { id: "d7", type: "actions", w: 6 },
+  ],
+};
+
+const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const WIDTHS: readonly number[] = [4, 6, 12];
+
+function isType(t: unknown): t is WidgetType {
+  return typeof t === "string" && Object.prototype.hasOwnProperty.call(CATALOG, t);
+}
+
+function sanitizeOpts(type: WidgetType, raw: unknown): Opts | undefined {
+  const cat = CATALOG[type];
+  const keys = Object.keys(cat.defaultOpts);
+  if (keys.length === 0) return undefined;
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const out: Opts = {};
+  for (const k of keys) {
+    const v = src[k];
+    out[k] = cat.optChoices[k].includes(v as OptValue) ? (v as OptValue) : cat.defaultOpts[k];
+  }
+  return out;
+}
+
+function cloneDefault(): Layout {
+  return {
+    v: 1,
+    widgets: DEFAULT_LAYOUT.widgets.map((w) => ({ ...w, opts: w.opts && { ...w.opts } })),
+  };
+}
+
+export function sanitizeLayout(raw: unknown): Layout {
+  if (!raw || typeof raw !== "object") return cloneDefault();
+  const r = raw as { v?: unknown; widgets?: unknown };
+  if (r.v !== 1 || !Array.isArray(r.widgets)) return cloneDefault();
+  const seen = new Set<string>();
+  const widgets: Widget[] = [];
+  for (const item of r.widgets) {
+    if (!item || typeof item !== "object") continue;
+    const x = item as Record<string, unknown>;
+    if (typeof x.id !== "string" || !ID_RE.test(x.id) || seen.has(x.id) || !isType(x.type)) continue;
+    seen.add(x.id);
+    const w: Widget = {
+      id: x.id,
+      type: x.type,
+      w: WIDTHS.includes(x.w as number) ? (x.w as Width) : CATALOG[x.type].defaultW,
+    };
+    if (typeof x.title === "string" && x.title !== "" && [...x.title].length <= 60) w.title = x.title;
+    const opts = sanitizeOpts(x.type, x.opts);
+    if (opts) w.opts = opts;
+    widgets.push(w);
+  }
+  return widgets.length === 0 ? cloneDefault() : { v: 1, widgets };
+}
+
+export function moveWidget(l: Layout, id: string, delta: -1 | 1): Layout {
+  const i = l.widgets.findIndex((w) => w.id === id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= l.widgets.length) return { ...l, widgets: [...l.widgets] };
+  const widgets = [...l.widgets];
+  [widgets[i], widgets[j]] = [widgets[j], widgets[i]];
+  return { ...l, widgets };
+}
+
+// index: öğe çıkarıldıktan sonraki listedeki hedef konum (aralığa kırpılır).
+export function moveWidgetTo(l: Layout, id: string, index: number): Layout {
+  const i = l.widgets.findIndex((w) => w.id === id);
+  if (i < 0) return { ...l, widgets: [...l.widgets] };
+  const widgets = [...l.widgets];
+  const [item] = widgets.splice(i, 1);
+  widgets.splice(Math.max(0, Math.min(index, widgets.length)), 0, item);
+  return { ...l, widgets };
+}
+
+export function resizeWidget(l: Layout, id: string, w: Width): Layout {
+  return { ...l, widgets: l.widgets.map((x) => (x.id === id ? { ...x, w } : x)) };
+}
+
+export function removeWidget(l: Layout, id: string): Layout {
+  return { ...l, widgets: l.widgets.filter((x) => x.id !== id) };
+}
+
+export function addWidget(l: Layout, type: WidgetType): Layout {
+  const used = new Set(l.widgets.map((w) => w.id));
+  let n = l.widgets.length + 1;
+  while (used.has(`w${n.toString(36)}`)) n++;
+  const cat = CATALOG[type];
+  const widget: Widget = { id: `w${n.toString(36)}`, type, w: cat.defaultW };
+  if (Object.keys(cat.defaultOpts).length > 0) widget.opts = { ...cat.defaultOpts };
+  return { ...l, widgets: [...l.widgets, widget] };
+}
+
+export function updateWidget(l: Layout, id: string, patch: { title?: string; opts?: Opts }): Layout {
+  return { ...l, widgets: l.widgets.map((x) => (x.id === id ? { ...x, ...patch } : x)) };
+}
