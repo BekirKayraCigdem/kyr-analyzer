@@ -46,7 +46,7 @@ export function OverviewPage() {
       await save(draft);
       stopEditing();
     } catch (e) {
-      setError(msg(e));
+      setError(`Düzen kaydedilemedi: ${msg(e)}`);
     } finally {
       setSaving(false);
     }
@@ -56,7 +56,7 @@ export function OverviewPage() {
       await reset();
       stopEditing();
     } catch (e) {
-      setError(msg(e));
+      setError(`Varsayılan düzene dönülemedi: ${msg(e)}`);
     }
   };
 
@@ -84,7 +84,6 @@ export function OverviewPage() {
           onSave={doSave}
         />
       )}
-      {!isLoading && (
         <div className="ov-grid">
           {shown.widgets.map((w, i) =>
             draft ? (
@@ -100,6 +99,7 @@ export function OverviewPage() {
                   onSettings: () => setSettingsId(w.id),
                   onRemove: () => edit((l) => removeWidget(l, w.id)),
                   onDragStart: () => setDragId(w.id),
+                  onDragEnd: () => setDragId(null),
                   onDrop: () => {
                     if (dragId && dragId !== w.id) edit((l) => moveWidgetTo(l, dragId, i));
                     setDragId(null);
@@ -115,7 +115,6 @@ export function OverviewPage() {
             ),
           )}
         </div>
-      )}
       {settingsWidget && (
         <WidgetSettings
           widget={settingsWidget}

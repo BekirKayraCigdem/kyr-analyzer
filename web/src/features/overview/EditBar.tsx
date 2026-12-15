@@ -40,8 +40,8 @@ export function EditBar({
         Kaydet
       </button>
       {error && (
-        <span role="alert" className="error">
-          Düzen kaydedilemedi: {error}
+        <span role="alert" className="box-error">
+          {error}
         </span>
       )}
       {adding && (

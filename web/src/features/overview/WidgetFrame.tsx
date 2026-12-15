@@ -14,6 +14,7 @@ export interface FrameActions {
   onSettings: () => void;
   onRemove: () => void;
   onDragStart: () => void;
+  onDragEnd: () => void;
   onDrop: () => void;
 }
 
@@ -39,7 +40,7 @@ export function WidgetFrame({
   return (
     <div className={`ov-item w-${w} editing`} onDragOver={over} onDrop={drop}>
       <div className="ov-frame-bar">
-        <span className="ov-handle" draggable aria-label="Sürükle" title="Sürükle" onDragStart={actions.onDragStart}>
+        <span className="ov-handle" draggable aria-label="Sürükle" title="Sürükle" onDragStart={actions.onDragStart} onDragEnd={actions.onDragEnd}>
           ⠿
         </span>
         <button type="button" aria-label="Yukarı taşı" disabled={first} onClick={actions.onUp}>
