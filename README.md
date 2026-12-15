@@ -64,6 +64,9 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/geoip` | IP veritabanı durumu: `sets` (`country`, `asn`, `city`; her biri `version`, `loaded_at`, `rows`, `size`), `last_check`, `last_error`, `running`, `auto_update`. Güncelleyici kapalıysa `503`. Yalnız `yonetici` |
 | `POST /api/geoip/update` | Güncellemeyi arka planda başlatır (`{"data":{"started":true}}`); `202`, zaten sürüyorsa `409` ("Güncelleme zaten sürüyor"), güncelleyici kapalıysa veya IP sözlükleri henüz kurulmadıysa `503`. Yalnız `yonetici` |
 | `POST /api/geoip/upload` | Elle dosya yükler (`multipart/form-data`, alan adı `file`; ad `dbip-<country|asn|city>-lite-YYYY-AA.<csv|csv.gz|mmdb|mmdb.gz>` biçiminde olmalı); başarıda `200` ve güncel durum. `400` (multipart değil, dosya alanı yok, ad tanınmadı, dosya geçersiz: mevcut veri korunur), `409` (güncelleme sürüyor), `413` (300 MiB üstü), `500` ("İçe aktarma başarısız: …"), `503` (güncelleyici kapalı ya da ülke/ASN yüklemesinde IP sözlükleri henüz kurulmadı). Yalnız `yonetici` |
+| `GET /api/me/prefs/overview` | Oturumdaki kullanıcının Genel Bakış düzenini döndürür (`{"data":{"v":1,"widgets":[...]}}`); kayıtlı düzen yoksa `{"data":null}` (web varsayılanı kullanır). Herkes; tercih deposu yoksa `503` |
+| `PUT /api/me/prefs/overview` | Oturumdaki kullanıcının düzenini kaydeder (`{"v":1,"widgets":[...]}`, en çok 30 widget, gövde en çok 16 KiB); `204`. İçerik türü `application/json` değilse `415`, gövde 16 KiB'ı aşarsa `413`, düzen geçersizse `400` (Türkçe neden). Herkes; tercih deposu yoksa `503` |
+| `DELETE /api/me/prefs/overview` | Kayıtlı düzeni siler, Genel Bakış varsayılana döner; `204` (kayıt yoksa da). Herkes; tercih deposu yoksa `503` |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
 | `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`) (`GET` herkes); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
 
@@ -116,7 +119,7 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 
 `web` servisi 6 sayfalık bir arayüz sunar (oturum açılır, her sayfada zaman aralığı seçilir):
 
-- **Genel Bakış**: özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri.
+- **Genel Bakış**: özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri; widget'larla kişiselleştirilebilir (bkz. [Genel Bakış](#genel-bakış)).
 - **Log Gezgini**: sekmeler (bkz. [Log sekmeleri](#log-sekmeleri)), filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama. Üst çubuktaki "IP sorgula" kutusu ve tablolardaki IP'ler IP bilgi kartını açar (bkz. [IP bilgisi](#ip-bilgisi)).
 - **Tehditler**: `type='utm'` kayıtlarından imza, kaynak/hedef IP ve önem derecesine göre top-N.
 - **Cihazlar**: FortiGate listesi, son log zamanı, aktarım türü (TCP/UDP) ve durum; cihaz ekleme/düzenleme/engelleme/silme, kabul modu ve kayıtsız göndericiler (bkz. [Cihazlar](#cihazlar)).
@@ -126,6 +129,28 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 `izleyici` rolü yazma düğmelerini görmez; asıl denetim API'dedir.
 
 **UDP uyarısı**: UDP ile log gönderen bir cihaz varsa Cihazlar ve Genel Bakış sayfalarında uyarı gösterilir (UDP'de teslim onayı yoktur, kayıp tespit edilemez); TCP'ye geçilmesi önerilir.
+
+## Genel Bakış
+
+Genel Bakış sayfası widget'lardan oluşur. Düzen kullanıcıya özeldir ve sunucuda saklanır (`user_prefs` tablosu, anahtar `overview`); bu yüzden hangi tarayıcıdan girilirse girilsin aynı düzen gelir. Kayıtlı düzeni olmayan kullanıcıda varsayılan düzen görünür; bu düzen eski sayfayla aynıdır: Özet kartları, Olay grafiği, "Kaynak IP (trafik)", "Hedef IP (trafik)", "Uygulama" ve "Hedef ülke" listeleri ile Aksiyon dağılımı.
+
+Widget kataloğu (9 tür):
+
+| Widget | Ayarlanabilir seçenekler |
+|---|---|
+| Özet kartları | yok |
+| Olay grafiği | yok |
+| En çok listesi | boyut (`srcip`, `dstip`, `app`, `appcat`, `srccountry`, `dstcountry`, `action`, `type`, `subtype`, `devid`, `vd`), ölçü (`logs`, `sessions`, `bytes`), adet (5/10/20) |
+| Aksiyon dağılımı | yok |
+| Tehditler | boyut (`signature`, `srcip`, `dstip`, `severity`, `subtype`), adet (5/10/20) |
+| Log kategorileri | yok |
+| Cihazlar | yok |
+| Sistem durumu | yok |
+| Son loglar | adet (10/20) |
+
+**Düzenleme modu:** sayfa başlığındaki "Düzenle" düğmesi modu açar. Her widget'ta sürükleme tutamacı, "Yukarı taşı", "Aşağı taşı", "Genişlik" (4, 6 veya 12 sütun), "Ayarlar" (başlık ve widget seçenekleri) ve "Kaldır" denetimleri çıkar. Üstteki çubukta "Widget ekle" (en çok 30 widget), "Varsayılana dön" (onay ister; kayıtlı düzeni siler), "Vazgeç" ve "Kaydet" düğmeleri bulunur. Değişiklikler "Kaydet"e basılana kadar yalnız tarayıcıdadır; kayıt başarısızsa çubukta "Düzen kaydedilemedi: ..." görünür. Düzen yalnız oturumdaki kullanıcıya aittir: istek başka kullanıcıyı adlandıramaz (`/api/me/prefs/overview`). Kullanıcı silinince düzeni de silinir; bu temizlik başarısız olursa yalnız günlüğe yazılır ("kullanıcı tercihleri silinemedi"), silme isteği başarılı sayılır.
+
+**Yükseltme notu:** bu sürüm migration `0014_user_prefs.sql` ekler. Migration'ı `collector` açılışta kendiliğinden uygular; elle işlem gerekmez.
 
 ## Log sekmeleri
 

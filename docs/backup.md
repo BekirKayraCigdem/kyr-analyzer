@@ -7,7 +7,7 @@ ana makinede `data/clickhouse/backups/` olarak görünür. Ek bir volume gerekme
 
 ## Yedeğe neler girer
 
-- `kyr` veritabanındaki tüm tablolar: olaylar, ayarlar (`settings`), cihazlar (`devices`) ve diğerleri.
+- `kyr` veritabanındaki tüm tablolar: olaylar, ayarlar (`settings`), cihazlar (`devices`), kullanıcıların Genel Bakış widget düzenleri (`user_prefs`) ve diğerleri.
 
 ## Neler girmez
 
