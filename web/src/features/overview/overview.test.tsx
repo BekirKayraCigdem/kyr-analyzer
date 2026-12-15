@@ -123,3 +123,167 @@ describe("buildSeries", () => {
     expect(times).toEqual([0, 1e9]);
   });
 });
+
+describe("kullanıcı düzeni", () => {
+  type Call = { url: string; method: string; body?: string };
+  const wd = (id: string, type: string, extra: Record<string, unknown> = {}) => ({ id, type, w: 6, ...extra });
+
+  function layoutSetup(opts: { saved?: unknown; putStatus?: number; role?: string } = {}) {
+    const calls: Call[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        calls.push({ url, method, body: init?.body as string | undefined });
+        if (url === "/api/me/prefs/overview") {
+          if (method === "GET") return env(opts.saved ?? null);
+          if (method === "PUT" && opts.putStatus && opts.putStatus !== 200)
+            return new Response(JSON.stringify({ error: "sunucu hatası" }), { status: opts.putStatus });
+          return new Response(null, { status: 204 });
+        }
+        if (url === "/api/auth/me") return env({ username: "k", role: opts.role ?? "yonetici" });
+        if (url.startsWith("/api/stats/summary")) return env(summary);
+        if (url.startsWith("/api/stats/timeseries")) return env([]);
+        return env([row("x", 3)]);
+      }),
+    );
+    setup();
+    return calls;
+  }
+  const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT");
+  const saved3 = {
+    v: 1,
+    widgets: [wd("a", "top", { opts: { dim: "srcip", metric: "logs", limit: 10 } }), wd("b", "top", { opts: { dim: "dstip", metric: "logs", limit: 10 } }), wd("c", "top", { opts: { dim: "app", metric: "logs", limit: 10 } })],
+  };
+  const order = () => screen.getAllByTestId(/^top-/).map((e) => e.getAttribute("data-testid"));
+
+  it("kayıt yoksa varsayılan düzen", async () => {
+    layoutSetup();
+    for (const id of ["top-srcip", "top-dstip", "top-app", "top-dstcountry"]) expect(await screen.findByTestId(id)).toBeInTheDocument();
+    expect(await screen.findByText("16,6 bin")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Kaldır")).toBeNull();
+  });
+
+  it("bilinmeyen widget'lı kayıtlı düzeni çökmeden çizer", async () => {
+    layoutSetup({ saved: { v: 1, widgets: [wd("a", "system"), wd("b", "x"), wd("c", "top", { opts: { dim: "dstip", metric: "logs", limit: 10 } })] } });
+    expect(await screen.findByTestId("top-dstip")).toBeInTheDocument();
+    expect(screen.queryByTestId("top-srcip")).toBeNull();
+  });
+
+  it("taşı, boyutlandır, kaldır sonra kaydet yeni düzeni PUT eder", async () => {
+    const calls = layoutSetup({ saved: saved3 });
+    await screen.findByTestId("top-srcip");
+    fireEvent.click(screen.getByText("Düzenle"));
+    fireEvent.click(screen.getAllByLabelText("Aşağı taşı")[0]);
+    fireEvent.change(screen.getAllByLabelText("Genişlik")[0], { target: { value: "12" } });
+    fireEvent.click(screen.getAllByLabelText("Kaldır")[2]);
+    fireEvent.click(screen.getByText("Kaydet"));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    const body = JSON.parse(puts(calls)[0].body!);
+    expect(body.widgets.map((w: { id: string }) => w.id)).toEqual(["b", "a"]);
+    expect(body.widgets[0].w).toBe(12);
+    await waitFor(() => expect(screen.queryByLabelText("Kaldır")).toBeNull());
+  });
+
+  it("sürükle bırak widget'ı yeniden sıralar", async () => {
+    const calls = layoutSetup({ saved: saved3 });
+    await screen.findByTestId("top-srcip");
+    fireEvent.click(screen.getByText("Düzenle"));
+    const handles = screen.getAllByLabelText("Sürükle");
+    fireEvent.dragStart(handles[0]);
+    fireEvent.drop(handles[2].closest(".ov-item")!);
+    expect(order()).toEqual(["top-dstip", "top-app", "top-srcip"]);
+    fireEvent.click(screen.getByText("Kaydet"));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+  });
+
+  it("vazgeç eski düzeni geri getirir ve kaydetmez", async () => {
+    const calls = layoutSetup({ saved: saved3 });
+    await screen.findByTestId("top-srcip");
+    const before = order();
+    fireEvent.click(screen.getByText("Düzenle"));
+    fireEvent.click(screen.getAllByLabelText("Aşağı taşı")[0]);
+    fireEvent.click(screen.getAllByLabelText("Kaldır")[0]);
+    expect(order()).not.toEqual(before);
+    fireEvent.click(screen.getByText("Vazgeç"));
+    expect(order()).toEqual(before);
+    expect(screen.queryByLabelText("Kaldır")).toBeNull();
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it("kayıt hatasında düzenleme modu açık kalır", async () => {
+    layoutSetup({ saved: saved3, putStatus: 500 });
+    await screen.findByTestId("top-srcip");
+    fireEvent.click(screen.getByText("Düzenle"));
+    fireEvent.click(screen.getByText("Kaydet"));
+    expect(await screen.findByText(/Düzen kaydedilemedi: sunucu hatası/)).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Kaldır").length).toBe(3);
+  });
+
+  it("onaydan sonra varsayılana dön DELETE gönderir", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const calls = layoutSetup({ saved: saved3 });
+    await screen.findByTestId("top-srcip");
+    fireEvent.click(screen.getByText("Düzenle"));
+    fireEvent.click(screen.getByText("Varsayılana dön"));
+    expect(confirm).toHaveBeenCalledWith("Düzen varsayılana dönsün mü?");
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/me/prefs/overview")).toBe(true));
+    await waitFor(() => expect(screen.queryByLabelText("Kaldır")).toBeNull());
+    confirm.mockRestore();
+  });
+
+  it("onay verilmezse sıfırlanmaz", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const calls = layoutSetup({ saved: saved3 });
+    await screen.findByTestId("top-srcip");
+    fireEvent.click(screen.getByText("Düzenle"));
+    fireEvent.click(screen.getByText("Varsayılana dön"));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    confirm.mockRestore();
+  });
+
+  it("widget ekle katalogdan ekler", async () => {
+    const calls = layoutSetup({ saved: saved3 });
+    await screen.findByTestId("top-srcip");
+    fireEvent.click(screen.getByText("Düzenle"));
+    fireEvent.click(screen.getByText("Widget ekle"));
+    fireEvent.click(screen.getByText("Sistem durumu"));
+    expect(screen.getAllByLabelText("Kaldır")).toHaveLength(4);
+    fireEvent.click(screen.getByText("Kaydet"));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    const body = JSON.parse(puts(calls)[0].body!);
+    expect(body.widgets).toHaveLength(4);
+    expect(body.widgets[3].type).toBe("system");
+  });
+
+  it("widget ekle 30 widget'ta devre dışı", async () => {
+    const many = { v: 1, widgets: Array.from({ length: 30 }, (_, i) => wd(`k${i}`, "logtabs")) };
+    layoutSetup({ saved: many });
+    await waitFor(() => expect(screen.getByText("Düzenle")).toBeEnabled());
+    fireEvent.click(screen.getByText("Düzenle"));
+    expect(screen.getByText("Widget ekle")).toBeDisabled();
+  });
+
+  it("ayarlardan top boyutu değişir", async () => {
+    const calls = layoutSetup({ saved: saved3 });
+    await screen.findByTestId("top-srcip");
+    fireEvent.click(screen.getByText("Düzenle"));
+    fireEvent.click(screen.getAllByLabelText("Ayarlar")[0]);
+    fireEvent.change(screen.getByLabelText("Boyut"), { target: { value: "app" } });
+    fireEvent.change(screen.getByLabelText("Başlık"), { target: { value: "Benim" } });
+    fireEvent.click(screen.getByText("Uygula"));
+    fireEvent.click(screen.getByText("Kaydet"));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    const w = JSON.parse(puts(calls)[0].body!).widgets[0];
+    expect(w.opts.dim).toBe("app");
+    expect(w.title).toBe("Benim");
+  });
+
+  it("izleyici de düzenleyip kaydedebilir", async () => {
+    const calls = layoutSetup({ saved: saved3, role: "izleyici" });
+    await screen.findByTestId("top-srcip");
+    fireEvent.click(screen.getByText("Düzenle"));
+    fireEvent.click(screen.getByText("Kaydet"));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+  });
+});

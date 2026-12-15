@@ -171,3 +171,21 @@ button.link { border: 0; background: none; color: var(--accent); cursor: pointer
 .box .stat-pair dd.danger { color: var(--danger); }
 .recent-table { width: 100%; font-size: 0.8125rem; }
 .recent-table .recent-msg { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Genel Bakış widget ızgarası */
+.ov-header { display: flex; align-items: center; gap: 12px; }
+.ov-header h2 { margin: 0; }
+.ov-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
+.ov-item { min-width: 0; }
+.ov-item.w-4 { grid-column: span 4; }
+.ov-item.w-6 { grid-column: span 6; }
+.ov-item.w-12 { grid-column: span 12; }
+.ov-item.editing { outline: 1px dashed var(--border); outline-offset: 4px; border-radius: 8px; }
+.ov-frame-bar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.ov-handle { cursor: grab; padding: 0 6px; color: var(--text-muted); user-select: none; }
+.ov-editbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ov-catalog { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ov-catalog button { width: 100%; text-align: left; }
+@media (max-width: 900px) {
+  .ov-item.w-4, .ov-item.w-6, .ov-item.w-12 { grid-column: span 12; }
+}
