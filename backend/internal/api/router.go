@@ -16,6 +16,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
+	"kyr-analyzer/backend/internal/alerts"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
@@ -61,6 +62,8 @@ type Options struct {
 	Prefs        PrefsStore
 	Agent        AgentClient
 	GeoIP        GeoUpdater
+	Alerts       *alerts.FileStore // nil ise /api/alerts 503 verir
+	AlertSender  AlertSenderFunc   // test mesajı bildiricisi
 	Now          func() time.Time
 	Log          *slog.Logger
 	QueryTimeout time.Duration
@@ -69,9 +72,10 @@ type Options struct {
 
 type server struct {
 	Options
-	usersMu sync.Mutex // kullanıcı oku-değiştir-yaz işlemlerini sıralar
-	devMu   sync.Mutex // cihaz oku-değiştir-yaz işlemlerini sıralar
-	counts  countsCache
+	usersMu  sync.Mutex // kullanıcı oku-değiştir-yaz işlemlerini sıralar
+	devMu    sync.Mutex // cihaz oku-değiştir-yaz işlemlerini sıralar
+	alertsMu sync.Mutex // uyarı ayarı oku-değiştir-yaz işlemlerini sıralar
+	counts   countsCache
 }
 
 const maxBody = 4 << 10
@@ -158,6 +162,9 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/backups", hf(s.backupsList), adminOnly)
 	route("POST", "/api/backups", s.requestJob("backup"), adminOnly)
 	route("GET", "/api/backups/{name}", hf(s.backupDownload), adminOnly)
+	route("GET", "/api/alerts", hf(s.alertsGet), adminOnly)
+	route("PUT", "/api/alerts", hf(s.alertsPut), adminOnly)
+	route("POST", "/api/alerts/test", hf(s.alertsTest), adminOnly)
 	route("GET", "/api/geoip", hf(s.geoipStatus), adminOnly)
 	route("POST", "/api/geoip/update", hf(s.geoipUpdate), adminOnly)
 	route("POST", "/api/geoip/upload", hf(s.geoipUpload), adminOnly)

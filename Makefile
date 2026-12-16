@@ -5,7 +5,7 @@ Q ?=
 .PHONY: admin-password up down logs ps test test-integration ch replay bench-up bench-seed bench bench-clean bench-down web-prep web-npm web-test web-build backup backups restore
 
 up:
-	mkdir -p data/spool data/caddy data/geoip
+	mkdir -p data/spool data/caddy data/geoip data/alerts
 	docker compose up -d --build
 
 # Yonetici parolasini sorar, bcrypt hash'ini .env'e tek tirnakli yazar (parola arguman/ekranda gorunmez).

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"kyr-analyzer/backend/internal/agent"
+	"kyr-analyzer/backend/internal/alerts"
 	"kyr-analyzer/backend/internal/api"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/config"
@@ -139,9 +140,14 @@ func run(log *slog.Logger) error {
 	geoUpd.SetReadyFunc(dictsReady.Load)
 	go geoUpd.Run(sigCtx) // sözlükler hazır olana dek kendisi bekler
 
+	alertStore := &alerts.FileStore{Dir: cfg.AlertsDir}
+	reader := store.NewReader(conn)
+	ev := alerts.NewEvaluator(reader, func() alerts.Config { return loadAlerts(log, alertStore) }, alertNotifiers, time.Now, log)
+	go ev.Run(sigCtx, alertEvery, ready.Load)
+
 	handler := api.NewRouter(api.Options{
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
-		Prefs: store.NewPrefStore(wconn),
+		Prefs: store.NewPrefStore(wconn), Alerts: alertStore, AlertSender: alertSender,
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})
@@ -361,4 +367,47 @@ func healthcheck(url string) int {
 		return 1
 	}
 	return 0
+}
+
+// alertEvery uyarı değerlendirici tik aralığıdır.
+const alertEvery = 60 * time.Second
+
+const telegramBaseURL = "https://api.telegram.org"
+
+// loadAlerts yapılandırmayı okur; bozuk dosyada uyarı loglar ve varsayılanlara döner.
+func loadAlerts(log *slog.Logger, s *alerts.FileStore) alerts.Config {
+	c, err := s.Load()
+	if err != nil {
+		log.Warn("uyarı ayarı okunamadı, varsayılanlar kullanılıyor", "err", err)
+	}
+	return c
+}
+
+// alertNotifiers etkin ve yapılandırılmış kanallardan bildirici listesi kurar.
+func alertNotifiers(c alerts.Config) []alerts.Notifier {
+	var out []alerts.Notifier
+	if t := c.Telegram; t.Enabled && t.BotToken != "" && t.ChatID != "" {
+		out = append(out, alerts.NewTelegram(telegramBaseURL, t.BotToken, t.ChatID, nil))
+	}
+	if e := c.Email; e.Enabled && e.Host != "" {
+		out = append(out, alerts.NewEmail(e))
+	}
+	return out
+}
+
+// alertSender test mesajı için tek kanalın bildiricisini kurar (etkin olması gerekmez).
+func alertSender(c alerts.Config, channel string) (alerts.Notifier, error) {
+	switch channel {
+	case "telegram":
+		if c.Telegram.BotToken == "" || c.Telegram.ChatID == "" {
+			return nil, errors.New("telegram is not configured")
+		}
+		return alerts.NewTelegram(telegramBaseURL, c.Telegram.BotToken, c.Telegram.ChatID, nil), nil
+	case "email":
+		if c.Email.Host == "" {
+			return nil, errors.New("email is not configured")
+		}
+		return alerts.NewEmail(c.Email), nil
+	}
+	return nil, errors.New("unknown channel")
 }

@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"kyr-analyzer/backend/internal/agent"
+	"kyr-analyzer/backend/internal/alerts"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
@@ -118,6 +119,10 @@ type env struct {
 	clock    time.Time // Now'ın döndürdüğü zaman; testler ilerletebilir
 	agentDir string
 	geo      *fakeGeo
+	alerts   *alerts.FileStore
+	sender   func(cfg alerts.Config, channel string) (alerts.Notifier, error)
+	nowFn    func() time.Time
+	qt       time.Duration
 }
 
 func newEnv(t *testing.T) *env { return newEnvTimeout(t, time.Second) }
@@ -149,6 +154,14 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 	if err := e.auth.RefreshUsers(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	e.nowFn, e.qt = now, qt
+	e.rebuild()
+	return e
+}
+
+// rebuild yönlendiriciyi e'nin güncel bağımlılıklarıyla yeniden kurar.
+func (e *env) rebuild() {
+	now, qt := e.nowFn, e.qt
 	e.h = NewRouter(Options{
 		Store:        e.fs,
 		Settings:     e.set,
@@ -158,11 +171,12 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 		Prefs:        e.prefs,
 		Agent:        &agent.Client{Dir: e.agentDir, Now: now},
 		GeoIP:        e.geo,
+		Alerts:       e.alerts,
+		AlertSender:  e.sender,
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },
 	})
-	return e
 }
 
 func (e *env) do(method, path, ctype, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
