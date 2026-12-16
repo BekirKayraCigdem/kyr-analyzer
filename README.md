@@ -67,6 +67,9 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/me/prefs/overview` | Oturumdaki kullanıcının Genel Bakış düzenini döndürür (`{"data":{"v":1,"widgets":[...]}}`); kayıtlı düzen yoksa `{"data":null}` (web varsayılanı kullanır). Herkes; tercih deposu yoksa `503` |
 | `PUT /api/me/prefs/overview` | Oturumdaki kullanıcının düzenini kaydeder (`{"v":1,"widgets":[...]}`, en çok 30 widget, gövde en çok 16 KiB); `204`. İçerik türü `application/json` değilse `415`, gövde 16 KiB'ı aşarsa `413`, düzen geçersizse `400` (Türkçe neden). Herkes; tercih deposu yoksa `503` |
 | `DELETE /api/me/prefs/overview` | Kayıtlı düzeni siler, Genel Bakış varsayılana döner; `204` (kayıt yoksa da). Herkes; tercih deposu yoksa `503` |
+| `GET /api/alerts` | Uyarı kurallarını ve kanalları döndürür (`{"data":{...}}`); bot anahtarı ve SMTP parolası dönmez, yalnız `bot_token_set` / `password_set`. Yalnız `yonetici`; uyarı dizini yoksa `503` |
+| `PUT /api/alerts` | Uyarı ayarlarını kaydeder; boş `bot_token`/`password` kayıtlı değeri korur, `bot_token_clear`/`password_clear` siler. `204`; geçersizse `400` (İngilizce neden). Yalnız `yonetici` |
+| `POST /api/alerts/test` | `{"channel":"telegram"\|"email"}` kanalına test mesajı gönderir; `204`, kanal ayarsızsa `400`, gönderim başarısızsa `502` (gizli bilgiler çıkarılmış hata). Yalnız `yonetici` |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
 | `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`) (`GET` herkes); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
 
@@ -155,6 +158,27 @@ Widget kataloğu (9 tür):
 **Düzenleme modu:** sayfa başlığındaki "Düzenle" düğmesi modu açar. Her widget'ta sürükleme tutamacı, "Yukarı taşı", "Aşağı taşı", "Genişlik" (4, 6 veya 12 sütun), "Ayarlar" (başlık ve widget seçenekleri) ve "Kaldır" denetimleri çıkar. Üstteki çubukta "Widget ekle" (en çok 30 widget), "Varsayılana dön" (onay ister; kayıtlı düzeni siler), "Vazgeç" ve "Kaydet" düğmeleri bulunur. Değişiklikler "Kaydet"e basılana kadar yalnız tarayıcıdadır; kayıt başarısızsa çubukta "Düzen kaydedilemedi: ..." görünür. Düzen yalnız oturumdaki kullanıcıya aittir: istek başka kullanıcıyı adlandıramaz (`/api/me/prefs/overview`). Kullanıcı silinince düzeni de silinir; bu temizlik başarısız olursa yalnız günlüğe yazılır ("kullanıcı tercihleri silinemedi"), silme isteği başarılı sayılır.
 
 **Yükseltme notu:** bu sürüm migration `0014_user_prefs.sql` ekler. Migration'ı `collector` açılışta kendiliğinden uygular; elle işlem gerekmez.
+
+## Uyarılar
+
+API servisi dakikada bir şu kuralları denetler ve açık kanallara (Telegram, e-posta) mesaj gönderir. Log toplamaya dokunmaz.
+
+| Kural | Tetiklenir | Varsayılan |
+|---|---|---|
+| Cihaz sustu | Bir cihazdan X dakikadır log gelmiyor (engelli ve hiç görülmemiş cihazlar hariç) | açık, 10 dk |
+| Collector durdu | Collector yanıt vermiyor | açık |
+| Disk dolacak | Tahmini dolma süresi X günün altında | açık, 7 gün |
+| Tehdit artışı | Son 5 dakikadaki `utm` log sayısı X'i aşıyor | kapalı, 100 |
+| Yeni kayıtsız gönderici | Daha önce görülmemiş bir IP log gönderiyor (açıldığı andaki liste bildirilmez) | kapalı |
+
+Mesajlar `🔴 FIRING` ve `🟢 RESOLVED` biçimindedir ve İngilizcedir. Aynı uyarı 60 dakika içinde yeniden gönderilmez; düzeldikten sonraki 60 dakikada yeniden tetiklenirse de gönderilmez. Durum bellekte tutulur, API yeniden başlarsa etkin bir uyarı bir kez daha gelebilir.
+
+Ayarlar **Ayarlar > Uyarılar** sekmesindedir (yalnız yönetici). Her kanalda "Test mesajı gönder" düğmesi vardır; önce kaydedin.
+
+- **Telegram:** BotFather'da `/newbot` ile bot oluşturun ve anahtarı alın. Bota bir mesaj yazın, `https://api.telegram.org/bot<anahtar>/getUpdates` yanıtındaki `chat.id` değeri sohbet numarasıdır. Grup için botu gruba ekleyin; grup numarası eksiyle başlar.
+- **E-posta (Gmail):** sunucu `smtp.gmail.com`, port 587 + STARTTLS (ya da 465 + TLS). Parola alanına Google hesabında oluşturulan **uygulama şifresi** yazılır, normal parola çalışmaz.
+
+Ayarlar ve gizli bilgiler `data/alerts/config.json` dosyasında durur (`KYR_ALERTS_DIR`, varsayılan `/data/alerts`). Dosyanın izni 0600, dizinin sahibi 1000:1000 ve izni 0700'dür. `install.sh` ve panelden güncelleme dizini kendisi hazırlar. Elle kurulumda şunu çalıştırın: `mkdir -p data/alerts && sudo chown 1000:1000 data/alerts && chmod 0700 data/alerts`. Dizin yazılamazsa API günlüğe `alerts dir not writable` yazar ve kaydetme `503` döner. Dosya `make backup` yedeğine **girmez**; yeni sunucuda uyarıları yeniden ayarlayın.
 
 ## Log sekmeleri
 

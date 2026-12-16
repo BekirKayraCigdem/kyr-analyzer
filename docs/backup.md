@@ -17,6 +17,7 @@ ana makinede `data/clickhouse/backups/` olarak görünür. Ek bir volume gerekme
 - `.env`: sırlar (parolalar, yönetici parola hash'i) içerir. Ayrıca yedekleyin ve gizli tutun.
 - `data/spool`: collector'ın henüz ClickHouse'a yazılmamış geçici kuyruğu.
 - `data/caddy` (TLS sertifikaları) ve `data/logs`.
+- `data/alerts/config.json` (uyarı kuralları, Telegram bot anahtarı ve SMTP parolası): gizli bilgi içerdiği için `make backup` yedeğine girmez. Yeni sunucuda Ayarlar > Uyarılar sekmesinden yeniden girin ya da dosyayı güvenli biçimde kendiniz taşıyın (izin 0600, sahip 1000:1000).
 - `data/geoip` (DB-IP dosyaları: `city.mmdb`, `state.json`): `make backup` yalnız `kyr` veritabanını yedekler. Gerekirse Ayarlar > "IP veritabanı" bölümünden "Şimdi güncelle" ile (ya da otomatik güncelleme açıksa en geç 6 saat içinde, güncel değilse) yeniden indirilir. Ülke ve ASN satırları (`geo_country`, `geo_asn`) `kyr` içinde olduğundan yedekle gelir; geri yükleme yalnız `kyr` veritabanına dokunur, aynı sunucuda `data/geoip` olduğu gibi kalır. Yeni sunucuda `state.json` yoktur, üç küme de (ülke, ASN, şehir) yeniden indirilir. Aynı sunucuda eski bir yedek yüklenirse `state.json` güncel sürümü gösterebilir ve otomatik güncelleme tetiklenmez; tablolar eskiyse "Şimdi güncelle" kullanın.
 
 ## Panelden yedek

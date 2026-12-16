@@ -217,7 +217,9 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 }
 
 func (e *Evaluator) tickUnknown(ctx context.Context, now time.Time, ns []Notifier) {
-	list, err := e.src.UnknownSenders(ctx)
+	qctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	list, err := e.src.UnknownSenders(qctx)
+	cancel()
 	if err != nil {
 		e.log.Warn("uyarı kuralı değerlendirilemedi", "rule", RuleUnknownSender, "err", err)
 		return
