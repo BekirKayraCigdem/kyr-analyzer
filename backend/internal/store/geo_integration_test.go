@@ -477,3 +477,37 @@ func TestBackupExcludesGeoDictsAndStage(t *testing.T) {
 		t.Fatal("yedeklenen DDL'de PASSWORD var")
 	}
 }
+
+func TestGeoStage_TruncatedAfterImportAndOnStartup(t *testing.T) {
+	old := minImportRows
+	minImportRows = 2
+	t.Cleanup(func() { minImportRows = old })
+	r, conn, _ := geoReader(t)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+	if _, err := r.ImportCountry(ctx, func(emit func(geoip.CountryRow) error) error {
+		for _, p := range []string{"::ffff:9.9.9.0/120", "::ffff:9.9.8.0/120"} {
+			if err := emit(geoip.CountryRow{Prefix: p, CC: "US"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, conn, "geo_country_stage"); n != 0 {
+		t.Fatalf("import sonrası stage boş olmalı: %d", n)
+	}
+	// Başlangıç temizliği: kalıntıyı boşaltır, tablo yokken de hata vermez.
+	if err := conn.Exec(ctx, "INSERT INTO geo_country_stage (prefix, cc) VALUES ('::ffff:1.1.1.0/120', 'AU')"); err != nil {
+		t.Fatal(err)
+	}
+	r.TruncateGeoStages(ctx)
+	if n := countRows(t, conn, "geo_country_stage"); n != 0 {
+		t.Fatalf("başlangıç temizliği sonrası stage boş olmalı: %d", n)
+	}
+	if err := conn.Exec(ctx, "DROP TABLE geo_country_stage SYNC"); err != nil {
+		t.Fatal(err)
+	}
+	r.TruncateGeoStages(ctx) // tablo yok: panik/hata yok
+}

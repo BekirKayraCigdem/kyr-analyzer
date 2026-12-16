@@ -32,16 +32,16 @@ func TestHooks_RawDaysTTL(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
 	h := hookByKey(t, DDLHooks(conn), "retention.raw_days")
-	// İlk açılış: TTL yokken 0 uygulamak hata vermemeli (idempotent).
+	// 0015 yalnız RECOMPRESS TTL'i kurar; 0 uygulamak hata vermemeli (idempotent).
 	if err := h.Apply(ctx, int64(0)); err != nil {
-		t.Fatalf("TTL yokken REMOVE: %v", err)
+		t.Fatalf("raw_days=0: %v", err)
 	}
 	if err := h.Apply(ctx, int64(30)); err != nil {
 		t.Fatal(err)
 	}
 	s := showCreate(t, conn, "logs")
-	if !strings.Contains(s, "TTL toDateTime(ts) + toIntervalDay(30)") {
-		t.Fatalf("TTL yok: %s", s)
+	if !strings.Contains(s, "toIntervalDay(30)") || !strings.Contains(s, "RECOMPRESS CODEC(ZSTD(19))") {
+		t.Fatalf("DELETE + RECOMPRESS TTL yok: %s", s)
 	}
 	if !strings.Contains(s, "ttl_only_drop_parts = 1") {
 		t.Fatalf("0008 ttl_only_drop_parts yok: %s", s)
@@ -52,11 +52,11 @@ func TestHooks_RawDaysTTL(t *testing.T) {
 	if err := h.Apply(ctx, int64(0)); err != nil {
 		t.Fatal(err)
 	}
-	if s := showCreate(t, conn, "logs"); strings.Contains(s, "TTL ") {
-		t.Fatalf("TTL kalktı sanılıyordu: %s", s)
+	if s := showCreate(t, conn, "logs"); !strings.Contains(s, "RECOMPRESS CODEC(ZSTD(19))") || strings.Contains(s, "toIntervalDay(30)") {
+		t.Fatalf("raw_days=0 yalnız DELETE'i kaldırmalı, RECOMPRESS kalmalı: %s", s)
 	}
 	if err := h.Apply(ctx, int64(0)); err != nil {
-		t.Fatalf("ikinci REMOVE: %v", err)
+		t.Fatalf("ikinci 0: %v", err)
 	}
 	var muts uint64
 	if err := conn.QueryRow(ctx, "SELECT count() FROM system.mutations WHERE database = currentDatabase() AND table = 'logs'").Scan(&muts); err != nil {
@@ -148,7 +148,7 @@ func TestHooks_CompressionLevel(t *testing.T) {
 		codecs[n] = c
 	}
 	_ = rows.Close()
-	if codecs["ts"] != "CODEC(DoubleDelta, ZSTD(9))" || codecs["received_at"] != "CODEC(DoubleDelta, ZSTD(9))" {
+	if codecs["ts"] != "CODEC(Delta(8), ZSTD(9))" || codecs["received_at"] != "CODEC(Delta(8), ZSTD(9))" || codecs["sessionid"] != "CODEC(Delta(8), ZSTD(9))" {
 		t.Fatalf("ön ek korunmalı: ts=%q received_at=%q", codecs["ts"], codecs["received_at"])
 	}
 	for n, c := range codecs {
@@ -170,8 +170,85 @@ func TestHooks_CompressionLevel(t *testing.T) {
 	if err := conn.QueryRow(ctx, "SELECT compression_codec FROM system.columns WHERE database = currentDatabase() AND table = 'logs' AND name = 'ts'").Scan(&c); err != nil {
 		t.Fatal(err)
 	}
-	if c != "CODEC(DoubleDelta, ZSTD(1))" {
+	if c != "CODEC(Delta(8), ZSTD(1))" {
 		t.Fatalf("ts: %q", c)
+	}
+	// Metin kolonları düşük seviyede bile en az ZSTD(6) kalır; tablo TTL'i (RECOMPRESS) korunur.
+	if err := conn.QueryRow(ctx, "SELECT compression_codec FROM system.columns WHERE database = currentDatabase() AND table = 'logs' AND name = 'raw'").Scan(&c); err != nil {
+		t.Fatal(err)
+	}
+	if c != "CODEC(ZSTD(6))" {
+		t.Fatalf("raw: %q", c)
+	}
+	if s := showCreate(t, conn, "logs"); !strings.Contains(s, "RECOMPRESS CODEC(ZSTD(19))") {
+		t.Fatalf("codec değişimi tablo TTL'ini bozmamalı: %s", s)
+	}
+}
+
+// 0015 codec'leri ve soğuk veri yeniden sıkıştırması: 3 günlük bir parça
+// OPTIMIZE FINAL ile ZSTD(19) kodeğine geçmeli (ClickHouse 26.3'te RECOMPRESS
+// kolon bazlı codec'lerle birlikte çalışır).
+func TestLogs_ColdRecompress(t *testing.T) {
+	conn := newTestDB(t)
+	ctx := context.Background()
+	codecs := map[string]string{}
+	rows, err := conn.Query(ctx, "SELECT name, compression_codec FROM system.columns WHERE database = currentDatabase() AND table = 'logs'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var n, c string
+		if err := rows.Scan(&n, &c); err != nil {
+			t.Fatal(err)
+		}
+		codecs[n] = c
+	}
+	_ = rows.Close()
+	for n, want := range map[string]string{"ts": "CODEC(Delta(8), ZSTD(3))", "received_at": "CODEC(Delta(8), ZSTD(3))",
+		"sessionid": "CODEC(Delta(8), ZSTD(3))", "raw": "CODEC(ZSTD(6))", "msg": "CODEC(ZSTD(6))",
+		"url": "CODEC(ZSTD(6))", "extra": "CODEC(ZSTD(6))", "devid": "CODEC(ZSTD(3))"} {
+		if codecs[n] != want {
+			t.Errorf("%s: %q, want %q", n, codecs[n], want)
+		}
+	}
+	// Taze parça (bugün) ve 3 günlük parça.
+	if err := conn.Exec(ctx, `INSERT INTO logs (ts, received_at, devid, sessionid, raw)
+		SELECT now64(3) - INTERVAL 3 DAY + number, now64(3), 'FGTA', number, concat('old line ', toString(number)) FROM numbers(1000)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Exec(ctx, `INSERT INTO logs (ts, received_at, devid, sessionid, raw)
+		SELECT now64(3) - INTERVAL 1 HOUR + number, now64(3), 'FGTA', number, concat('new line ', toString(number)) FROM numbers(1000)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Exec(ctx, "OPTIMIZE TABLE logs FINAL"); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	prow, err := conn.Query(ctx, "SELECT partition, any(default_compression_codec) FROM system.parts WHERE database = currentDatabase() AND table = 'logs' AND active GROUP BY partition")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for prow.Next() {
+		var p, c string
+		if err := prow.Scan(&p, &c); err != nil {
+			t.Fatal(err)
+		}
+		got[p] = c
+	}
+	_ = prow.Close()
+	if len(got) != 2 {
+		t.Fatalf("2 bölüm bekleniyordu: %v", got)
+	}
+	var cold, hot int
+	for _, c := range got {
+		if strings.Contains(c, "ZSTD(19)") {
+			cold++
+		} else {
+			hot++
+		}
+	}
+	if cold != 1 || hot != 1 {
+		t.Fatalf("1 soğuk (ZSTD(19)) + 1 sıcak parça bekleniyordu: %v", got)
 	}
 }
 

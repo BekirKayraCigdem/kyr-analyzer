@@ -209,19 +209,15 @@ func asDays(v any, minDays int64) (int64, error) {
 // DDLHooks ClickHouse şemasını değiştiren kancalardır (yalnız collector çalıştırır).
 func DDLHooks(conn driver.Conn) []Hook {
 	return []Hook{
-		{Key: "retention.raw_days", Apply: func(ctx context.Context, v any) error {
+		// Local: migration 0015 tablo TTL'ini (yalnız RECOMPRESS) kurar; kullanıcının
+		// DELETE süresi her süreçte yeniden eklenir. TTL her zaman RECOMPRESS
+		// maddesini içerir (soğuk veri ZSTD(19)); raw_days = 0 yalnız DELETE'i kaldırır.
+		{Key: "retention.raw_days", Local: true, Apply: func(ctx context.Context, v any) error {
 			n, err := asDays(v, 0)
 			if err != nil {
 				return err
 			}
-			if n == 0 {
-				has, err := hasTableTTL(ctx, conn, "logs")
-				if err != nil || !has {
-					return err
-				}
-				return conn.Exec(ctx, "ALTER TABLE logs REMOVE TTL")
-			}
-			return conn.Exec(ctx, fmt.Sprintf("ALTER TABLE logs MODIFY TTL toDateTime(ts) + INTERVAL %d DAY SETTINGS materialize_ttl_after_modify = 0", n))
+			return conn.Exec(ctx, "ALTER TABLE logs MODIFY TTL "+logsTTL(n)+" SETTINGS materialize_ttl_after_modify = 0")
 		}},
 		{Key: "retention.minute_days", Apply: func(ctx context.Context, v any) error {
 			n, err := asDays(v, 1)
@@ -295,18 +291,38 @@ func tableTTLDays(ctx context.Context, conn driver.Conn) (map[string]string, err
 
 var zstdLevel = regexp.MustCompile(`^([1-9]|1[0-9]|2[0-2])$`) // ZSTD 1..22
 
-// hasTableTTL tablonun tablo düzeyi TTL'i olup olmadığını döner (REMOVE TTL,
-// TTL yokken hata verdiği için).
-func hasTableTTL(ctx context.Context, conn driver.Conn, table string) (bool, error) {
-	var engine string
-	if err := conn.QueryRow(ctx, "SELECT engine_full FROM system.tables WHERE database = currentDatabase() AND name = ?", table).Scan(&engine); err != nil {
-		return false, err
+// logsTTL logs tablo TTL ifadesidir: soğuk veri (coldDays günden eski) ZSTD(19) ile
+// yeniden sıkıştırılır; rawDays > 0 ise ek olarak o günden eski veri silinir.
+func logsTTL(rawDays int64) string {
+	t := fmt.Sprintf("toDateTime(ts) + INTERVAL %d DAY RECOMPRESS CODEC(ZSTD(%d))", coldRecompressDays, coldRecompressLevel)
+	if rawDays > 0 {
+		t += fmt.Sprintf(", toDateTime(ts) + INTERVAL %d DAY DELETE", rawDays)
 	}
-	return strings.Contains(engine, " TTL "), nil
+	return t
+}
+
+const (
+	coldRecompressDays  = 2
+	coldRecompressLevel = 19
+	// textZstdMin metin kolonlarının (migration 0015: ZSTD(6)) en düşük ZSTD seviyesidir.
+	textZstdMin = 6
+)
+
+// textCols uzun metin kolonlarıdır: compression.level ne olursa olsun ZSTD seviyesi en az textZstdMin.
+var textCols = map[string]bool{"raw": true, "msg": true, "url": true, "extra": true}
+
+// columnLevel kolon için uygulanacak ZSTD seviyesini döner.
+func columnLevel(col, level string) string {
+	if textCols[col] {
+		if n, err := strconv.Atoi(level); err == nil && n < textZstdMin {
+			return strconv.Itoa(textZstdMin)
+		}
+	}
+	return level
 }
 
 // applyCodec logs'un ZSTD kullanan kolonlarında yalnız ZSTD seviyesini değiştirir;
-// codec ön ekleri (ör. DoubleDelta) korunur. Zaten istenen seviyedeki ve ZSTD
+// codec ön ekleri (ör. Delta) korunur, metin kolonları en az ZSTD(6) kalır; tablo TTL'ine dokunmaz. Zaten istenen seviyedeki ve ZSTD
 // kullanmayan kolonlar atlanır. Tüm değişiklikler tek ALTER ile gider.
 func applyCodec(ctx context.Context, conn driver.Conn, level string) error {
 	rows, err := conn.Query(ctx, "SELECT name, compression_codec FROM system.columns WHERE database = currentDatabase() AND table = 'logs' ORDER BY position")
@@ -320,7 +336,7 @@ func applyCodec(ctx context.Context, conn driver.Conn, level string) error {
 			_ = rows.Close()
 			return err
 		}
-		next, ok := replaceZstdLevel(codec, level)
+		next, ok := replaceZstdLevel(codec, columnLevel(name, level))
 		if !ok || "CODEC("+next+")" == codec {
 			continue
 		}

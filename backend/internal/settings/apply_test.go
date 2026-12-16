@@ -304,3 +304,30 @@ func TestHourTables_NoTalkers(t *testing.T) {
 		}
 	}
 }
+
+func TestColumnLevel(t *testing.T) {
+	cases := []struct{ col, level, want string }{
+		{"raw", "1", "6"}, {"raw", "3", "6"}, {"raw", "9", "9"},
+		{"msg", "1", "6"}, {"url", "3", "6"}, {"extra", "6", "6"},
+		{"ts", "1", "1"}, {"sessionid", "3", "3"}, {"devid", "9", "9"},
+	}
+	for _, c := range cases {
+		if got := columnLevel(c.col, c.level); got != c.want {
+			t.Errorf("%s/%s = %s, want %s", c.col, c.level, got, c.want)
+		}
+	}
+	// Delta ön eki korunur, ZSTD seviyesi değişir.
+	if got, ok := replaceZstdLevel("CODEC(Delta(8), ZSTD(3))", columnLevel("ts", "9")); !ok || got != "Delta(8), ZSTD(9)" {
+		t.Errorf("Delta ön eki: %q %v", got, ok)
+	}
+}
+
+func TestLogsTTL(t *testing.T) {
+	if got := logsTTL(0); got != "toDateTime(ts) + INTERVAL 2 DAY RECOMPRESS CODEC(ZSTD(19))" {
+		t.Errorf("raw_days=0: %q", got)
+	}
+	want := "toDateTime(ts) + INTERVAL 2 DAY RECOMPRESS CODEC(ZSTD(19)), toDateTime(ts) + INTERVAL 30 DAY DELETE"
+	if got := logsTTL(30); got != want {
+		t.Errorf("raw_days=30: %q", got)
+	}
+}

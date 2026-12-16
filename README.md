@@ -327,6 +327,28 @@ Collector konteyneri yeniden oluşturulduğunda (ve sunucu açılışında) Dock
 
 Docker healthcheck'i collector için şu durumlarda `unhealthy` der: spool'da veri var ve 60 sn'dir hiçbir yazma olmadı (hiç yazma olmadıysa süre işlem başlangıcından sayılır, yani ClickHouse kapalı açılışta takılan spool da işaretlenir) veya pipeline kalp atışı 60 sn'den eski (ana döngü ölü) ya da TCP dinleyici yanıt vermiyor (ör. açılışta migration sürerken) ya da sağlık dosyası yok/bozuk. Docker 10 sn aralıkla 3 başarısız kontrolden sonra işaretler; ClickHouse kesintisinde yaklaşık 80-90 sn sonra `unhealthy` olur (ölçüm: +81 sn), ClickHouse dönünce 16 sn içinde `healthy`'ye döner. Kısa kesintilerde (yaklaşık 60 sn altı) collector sağlıklı kalır; veri spool'a yazılır ve geri boşaltılır. Docker `unhealthy` konteyneri yeniden başlatmaz.
 
+### Depolama (sistem logları, codec, soğuk sıkıştırma)
+
+- ClickHouse sistem log tabloları (`query_log`, `part_log`, `metric_log` ...) `deploy/clickhouse/config.d/system_logs.xml` ile 3 gün saklanır; `processors_profile_log`, `query_views_log`, `opentelemetry_span_log`, `session_log` ve `query_thread_log` kapalıdır. Ölçüm: bu tablolar TTL'siz veri diskinin %99'una (1.15 GiB) ulaşmıştı.
+- Migration 0015: `ts`/`received_at`/`sessionid` `Delta + ZSTD(3)`, `raw`/`msg`/`url`/`extra` `ZSTD(6)`. Tablo TTL'i 2 günden eski parçaları arka planda `ZSTD(19)` ile yeniden sıkıştırır (RECOMPRESS, ClickHouse 26.3'te entegrasyon testiyle doğrulandı). `retention.raw_days` yalnız DELETE maddesini ekler/kaldırır, RECOMPRESS korunur. `compression.level` yalnız ZSTD seviyesini değiştirir; metin kolonları en az ZSTD(6) kalır.
+- GeoIP içe aktarma ve API açılışı `geo_*_stage` tablolarını boşaltır.
+
+**Güncelleme notu (mevcut kurulum, bir kez).** Yeni TTL yalnız yeni oluşturulan sistem tablolarına uygulanır. Mevcut tablolar için, `clickhouse-client` ile:
+
+```sql
+TRUNCATE TABLE system.processors_profile_log; TRUNCATE TABLE system.query_views_log;
+ALTER TABLE system.query_log MODIFY TTL event_date + INTERVAL 3 DAY DELETE;
+ALTER TABLE system.part_log MODIFY TTL event_date + INTERVAL 3 DAY DELETE;
+ALTER TABLE system.metric_log MODIFY TTL event_date + INTERVAL 3 DAY DELETE;
+ALTER TABLE system.asynchronous_metric_log MODIFY TTL event_date + INTERVAL 3 DAY DELETE;
+ALTER TABLE system.trace_log MODIFY TTL event_date + INTERVAL 3 DAY DELETE;
+ALTER TABLE system.text_log MODIFY TTL event_date + INTERVAL 3 DAY DELETE;
+ALTER TABLE system.asynchronous_insert_log MODIFY TTL event_date + INTERVAL 3 DAY DELETE;
+ALTER TABLE system.error_log MODIFY TTL event_date + INTERVAL 3 DAY DELETE;
+```
+
+(Tablo yoksa ilgili satır hata verir; atlanabilir. ClickHouse yeniden başlatılınca config.d değişikliği için eski tablolar `_0` adıyla kenara alınabilir; gerekirse `DROP TABLE system.<ad>_0`.)
+
 ### Yedekleme
 
 `make backup`, `make backups`, `make restore NAME=... CONFIRM=yes`; yedekler `data/clickhouse/backups/` altındadır (okumak için sudo gerekir). Ayrıntı ve geri yükleme: [docs/backup.md](docs/backup.md).

@@ -148,7 +148,7 @@ func TestMigration0006_BackfillAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(applied) != 9 || applied[0] != "0006_rollups_v2.sql" || applied[3] != "0009_ip_rollups.sql" {
+	if len(applied) != 10 || applied[0] != "0006_rollups_v2.sql" || applied[3] != "0009_ip_rollups.sql" {
 		t.Fatalf("applied = %v", applied)
 	}
 	var sd, rd uint64
@@ -198,7 +198,7 @@ func TestMigration0007_BackfillsThreatsDstip(t *testing.T) {
 		t.Fatal(err)
 	}
 	applied, err := Migrate(ctx, conn, migrations.FS)
-	if err != nil || len(applied) != 8 || applied[0] != "0007_threats_dstip.sql" || applied[2] != "0009_ip_rollups.sql" {
+	if err != nil || len(applied) != 9 || applied[0] != "0007_threats_dstip.sql" || applied[2] != "0009_ip_rollups.sql" {
 		t.Fatalf("applied = %v, %v", applied, err)
 	}
 	var total, d1 uint64

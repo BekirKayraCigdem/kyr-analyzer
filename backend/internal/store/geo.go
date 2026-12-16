@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -244,5 +245,27 @@ func importGeo[T any](ctx context.Context, r *Reader, table, cols string,
 		_ = geoReload(ctx, r, dict)
 		return 0, fmt.Errorf("sözlük yenilenemedi, önceki veri geri yüklendi: %w", err)
 	}
+	// Takas sonrası stage eski verinin tam kopyasını tutar; yer kaplamasın.
+	r.truncateStage(ctx, stage)
 	return n, nil
+}
+
+// geoStageTables içe aktarma ara tablolarıdır.
+var geoStageTables = []string{"geo_country_stage", "geo_asn_stage"}
+
+// TruncateGeoStages stage tablolarını boşaltır (API açılışında bir kez; içe aktarma
+// bitince importGeo kendi stage'ini boşaltır). Tablo yoksa sessizce geçilir.
+func (r *Reader) TruncateGeoStages(ctx context.Context) {
+	geoImportMu.Lock()
+	defer geoImportMu.Unlock()
+	for _, st := range geoStageTables {
+		r.truncateStage(ctx, st)
+	}
+}
+
+// truncateStage en iyi çabayla boşaltır; "tablo yok" (ilk kurulum) hata değildir.
+func (r *Reader) truncateStage(ctx context.Context, stage string) {
+	if err := r.conn.Exec(ctx, "TRUNCATE TABLE IF EXISTS "+stage); err != nil {
+		slog.Warn("geo stage table could not be truncated", "table", stage, "err", err)
+	}
 }

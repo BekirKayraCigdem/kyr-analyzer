@@ -62,6 +62,7 @@ Deliverables:
    - It applies to new parts. Existing parts are converted when they merge.
 3. **Hot/cold tiering by TTL RECOMPRESS.** `TTL toDateTime(ts) + INTERVAL 2 DAY RECOMPRESS CODEC(ZSTD(19))`. Parts older than 2 days are recompressed in the background, so ingest stays fast and cold data shrinks by a further ~25–30 %.
    - The implementer MUST verify on ClickHouse 26.3, in an integration test, that RECOMPRESS works together with per-column codecs. If it doesn't, apply cold recompression by `ALTER TABLE logs MODIFY COLUMN raw CODEC(ZSTD(19))` once all parts are older; in that case, document the decision.
+   - **Decision (verified 2026-12-16):** RECOMPRESS works on ClickHouse 26.3 together with per-column codecs (integration test `TestLogs_ColdRecompress`: a 3-day-old partition shows `ZSTD(19)` after `OPTIMIZE FINAL`). The fallback is not needed. `retention.raw_days` keeps the RECOMPRESS clause and adds/removes only the DELETE clause.
    - The existing `compression.level` setting keeps controlling the hot codec level.
 4. **Geo stage cleanup.** `TRUNCATE` the stage tables after a successful import, and once at startup.
 5. **Archive before delete.** New setting `retention.archive` (bool, default **true**).

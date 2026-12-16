@@ -116,6 +116,8 @@ func run(log *slog.Logger) error {
 			return err
 		}
 		dictsReady.Store(true)
+		// Önceki içe aktarmalardan kalan stage kopyalarını boşalt (disk yer kaplamasın).
+		store.NewReader(wconn).TruncateGeoStages(ctx)
 		// Sözlükleri arka planda ısıt: ilk IP kartı/Trafik görünümü yükleme bedelini ödemesin.
 		go func() {
 			if err := store.NewReader(wconn).WarmGeoDicts(sigCtx); err != nil {

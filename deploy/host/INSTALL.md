@@ -106,7 +106,7 @@ systemctl list-timers kyr-conntrack-fix.timer
 
 ## 6. ClickHouse sistem log tabloları
 
-`deploy/clickhouse/config.d/kyr.xml` sistem log tablolarına 7 günlük TTL verir, `trace_log`/`query_thread_log`'u kapatır ve sunucu log dosyalarını 3 x 100M ile sınırlar. TTL yalnızca yeni oluşturulan tabloya uygulanır: ayar değiştikten sonra ClickHouse eski tabloyu `<ad>_0` (`_1`, ...) adıyla kenara alır ve yenisini açar. Kenara alınan tablolar ve kapatılan `trace_log` artık yazılmaz; silinebilir:
+`deploy/clickhouse/config.d/system_logs.xml` sistem log tablolarına 3 günlük TTL verir ve `processors_profile_log`, `query_views_log`, `opentelemetry_span_log`, `session_log`, `query_thread_log`'u kapatır; `kyr.xml` sunucu log dosyalarını 3 x 100M ile sınırlar. TTL yalnızca yeni oluşturulan tabloya uygulanır: ayar değiştikten sonra ClickHouse eski tabloyu `<ad>_0` (`_1`, ...) adıyla kenara alır ve yenisini açar. Kenara alınan tablolar ve kapatılan tablolar artık yazılmaz; silinebilir:
 
 ```bash
 make ch Q="SELECT name FROM system.tables WHERE database='system' AND match(name, '_log(_[0-9]+)?$') ORDER BY name"
