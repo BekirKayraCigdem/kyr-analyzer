@@ -477,16 +477,25 @@ Sonuçlar canlı doğrulamadan sonra doldurulacaktır.
 | Sunucu yeniden başlatma | | | kullanıcı onayı bekliyor (yapılmadı) |
 | conntrack zamanlayıcısı kurulumu | | | kullanıcı onayı bekliyor (yapılmadı) |
 
-**Sorgu performansı** (`make bench`, test ClickHouse, sentetik veri): hedef 100 M satırdı; tohumlama süresi sınırı (chunk 0 = 448 sn, tam 100 M yaklaşık 75 dk) nedeniyle 40 M satır (12 gün: 2026-11-28 ile 12-10) ile durduruldu, ölçüm bu hacimde yapıldı. 18 senaryo, p95 hedefleri: top-N 24 sa 300 ms, 30 gün 2 sn. İki koşu:
+**Sorgu performansı** (`make bench`, test ClickHouse, sentetik veri, 2026-12-16): 100 M satır (30 gün, `make bench-seed` 10 x 10 M, 7247 sn; `logs` 61,4 GiB ham → 9,14 GiB disk, oran 6,7). 18 senaryo, p95 hedefleri: 24 sa 300 ms, 30 gün 2 sn, log sayfası 1 sn.
 
 | Koşu | Sonuç | Top srcip/dstip p95 |
 |---|---|---|
-| 5b öncesi (eski srcip/dstip çifti özetinden top) | 16/18 geçti | 24 sa dstip 331 ms (hedef 300) KALDI; 30 gün dstip 2876 ms (hedef 2000) KALDI; 30 gün srcip 1883 ms (sınırda) |
-| 5b sonrası (`ips_1h` / `ips_1d`, migration 0009) | 16/18 geçti | 24 sa srcip 260 ms; 24 sa dstip 494 ms KALDI; 30 gün srcip 679 ms; 30 gün dstip 2216 ms KALDI |
+| 0018 öncesi | 16/18 | 24 sa dstip 381 ms KALDI; 30 gün dstip 3564 ms KALDI; 30 gün srcip 1025 ms |
+| 0018 sonrası (`p_ip` projeksiyonu) | 18/18 | 24 sa srcip 58 ms, dstip 221 ms; 30 gün srcip 90 ms, dstip 466 ms |
 
-Diğer 14 senaryo her iki koşuda geçti: özet ≤ 44 ms, zaman serisi ≤ 115 ms, log ilk sayfa ≤ 450 ms, `q` araması 714-795 ms. 5b ile 30 gün srcip 1883 ms'den 679 ms'ye indi.
+Neden: `ips_1h`/`ips_1d` (devid, vd, action) ile de anahtarlandığından dst tarafı 30 günde 43 M satır tutuyordu (ham logun yaklaşık yarısı). Migration 0018 her iki tabloya `(side, kova, ip)` toplam projeksiyonu ekler; filtre devid/vd/action içermediğinde ClickHouse bunu kendisi seçer (30 gün dstip 43 M yerine yaklaşık 1,5 M satır okur). Filtreli sorgular ana tabloyu okur. Diğer senaryolar: özet ≤ 39 ms, zaman serisi ≤ 81 ms, 30 gün top app 773 ms, log ilk sayfa ≤ 423 ms, `q` araması 580 ms.
 
-Bilinen sınır: top dstip 24 sa (yaklaşık 0,5 sn) ve 30 gün (yaklaşık 2,2 sn) hedefi aşar. Nedeni: sentetik veride hedef IP'ler 50 bin adreslik düzgün rastgele dağılımdır, her (saat, IP) anahtarı neredeyse benzersizdir; `ips_1h` dst tarafı günde 2,77 M satır (eski çift özeti 3,0 M), yani özet satır sayısını neredeyse hiç küçültmez. Bu en kötü durumdur; gerçek trafikte hedefler yoğun biçimde yinelenir ve özet çok daha küçük olur, ancak çok yüksek kardinaliteli gerçek trafikte 30 günlük top dstip yaklaşık 2 sn civarında kalabilir.
+**Alım kapasitesi** (`make bench-ingest ARGS="tcp-octet 60 2000 5000 10000 20000"`, geçici collector + `tools/replay`, aynı 4 çekirdekli sunucuda ClickHouse ve gönderici ile birlikte, 0018 dahil):
+
+| Hedef EPS | Gönderilen | Yazılan | Kayıp | collector CPU | RSS | Boşalma gecikmesi |
+|---|---|---|---|---|---|---|
+| 2000 | 119.980 | 119.980 | 0 | %20 | 94 MB | 3 sn |
+| 5000 | 299.950 | 299.950 | 0 | %46 | 239 MB | 3 sn |
+| 10000 | 597.400 | 597.400 | 0 | %86 | 264 MB | 4 sn |
+| 20000 | 894.800 (≈14,9 bin EPS) | 894.800 | 0 | %74 | 385 MB | 13 sn |
+
+Tek sunucuda sürdürülebilir tavan yaklaşık 15 bin EPS'tir (TCP geri basıncı göndericiyi yavaşlatır, satır kaybı olmaz; `dropped`=0, `spooled`=0). Canlı ortalama yaklaşık 0,3 EPS olduğundan alım tarafında ayar değişikliği yapılmadı.
 
 Test verisi temizliği (yalnızca `FGTREPLAY%`):
 

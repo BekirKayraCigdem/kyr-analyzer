@@ -99,6 +99,10 @@ bench:
 	sleep 1; kill -0 $$pid 2>/dev/null || { echo "bench api süreci çıktı (port $(BENCH_API_ADDR) başka bir süreçte kullanımda olabilir; eski bench api'yi durdurun)" >&2; cat $(BENCH_BIN)/api.log >&2; exit 1; }; \
 	cd tools/bench && go run . -addr http://$(BENCH_API_ADDR) -user admin -n $(BENCH_N) $(ARGS)
 
+# Alım kapasitesi: geçici collector + replay, kademeli EPS (test ClickHouse, kyr_ingest DB).
+bench-ingest:
+	tools/bench/ingest.sh $(ARGS)
+
 bench-clean:
 	set -a; . ./.env; set +a; \
 	$(BENCH_COMPOSE) exec -T clickhouse clickhouse-client -u kyr -q "DROP DATABASE IF EXISTS kyr_bench SYNC"

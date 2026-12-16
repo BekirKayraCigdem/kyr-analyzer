@@ -115,8 +115,9 @@ var purgeTables = []string{"logs", "events_1m", "events_1h", "apps_1h", "countri
 
 // Purge cihazın log ve özet verisini hafif DELETE ile siler (§7.1; asenkron). Hafif
 // DELETE yalnız _row_exists maskesini yazar; klasik ALTER ... DELETE her parçanın tüm
-// sütunlarını yeniden yazar ve tablo boyu kadar boş disk ister. Hedef tablolarda
-// projeksiyon yoktur (hafif DELETE'i reddederdi). "ip:" kayıtları yalnız devid'siz
+// sütunlarını yeniden yazar ve tablo boyu kadar boş disk ister. ips_1h/ips_1d'deki
+// p_ip projeksiyonu lightweight_mutation_projection_mode='rebuild' ile hafif DELETE'e
+// izin verir (0018); diğer hedeflerde projeksiyon yoktur. "ip:" kayıtları yalnız devid'siz
 // logs satırlarını source_ip ile siler.
 func (d *DeviceAdmin) Purge(ctx context.Context, devid string, sourceIP netip.Addr) error {
 	if devid == "" {
