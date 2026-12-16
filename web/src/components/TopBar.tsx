@@ -7,6 +7,9 @@ import { useMe } from "../app/useMe";
 import { ChangePasswordDialog } from "../features/account/ChangePasswordDialog";
 import { isValidIp, useIpCard } from "../features/ip/useIpCard";
 import { useT } from "../i18n";
+import { Breadcrumb } from "./Breadcrumb";
+import { CommandPalette } from "./CommandPalette";
+import { NotificationsBell } from "./NotificationsBell";
 import { CollectorStatus } from "./CollectorStatus";
 import { DevicePicker } from "./DevicePicker";
 import { LangSwitch } from "./LangSwitch";
@@ -43,6 +46,8 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
           <Menu size={20} aria-hidden="true" />
         </button>
       )}
+      <Breadcrumb />
+      <CommandPalette />
       <TimeRangePicker />
       <DevicePicker />
       <form
@@ -78,6 +83,7 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
       </form>
       <span className="spacer" />
       <CollectorStatus />
+      <NotificationsBell />
       <LangSwitch />
       <ThemeToggle />
       {logoutError && (

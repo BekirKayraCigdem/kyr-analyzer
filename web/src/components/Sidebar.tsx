@@ -1,63 +1,11 @@
-import {
-  ChevronDown,
-  ChevronRight,
-  Globe,
-  LayoutDashboard,
-  type LucideIcon,
-  PanelLeftClose,
-  PanelLeftOpen,
-  RefreshCw,
-  Router,
-  ScrollText,
-  Settings,
-  ShieldAlert,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useMe } from "../app/useMe";
 import { useT, type TKey } from "../i18n";
-import { LOG_TABS } from "../features/logs/tabs";
+import { GROUPS, isActivePath } from "./navModel";
 import { filterToSearch } from "../lib/filter";
 import { useGlobalFilter } from "../lib/useGlobalFilter";
-
-type Sub = { id: string; label: TKey; adminOnly?: boolean };
-type Item = { key: string; to?: string; label: TKey; icon: LucideIcon; end?: boolean; subs?: Sub[]; action?: "ip" };
-type Group = { id: string; label: TKey; items: Item[] };
-
-const SETTINGS_SUBS: Sub[] = [
-  { id: "general", label: "nav.sub.general" },
-  { id: "users", label: "nav.sub.users", adminOnly: true },
-  { id: "backups", label: "nav.sub.backups", adminOnly: true },
-  { id: "alerts", label: "nav.sub.alerts", adminOnly: true },
-];
-
-const GROUPS: Group[] = [
-  {
-    id: "monitor",
-    label: "nav.group.monitor",
-    items: [
-      { key: "overview", to: "/", label: "nav.overview", icon: LayoutDashboard, end: true },
-      { key: "logs", to: "/logs", label: "nav.logs", icon: ScrollText, subs: LOG_TABS.map((t) => ({ id: t.id, label: `nav.logtab.${t.id}` as TKey })) },
-      { key: "threats", to: "/threats", label: "nav.threats", icon: ShieldAlert },
-    ],
-  },
-  {
-    id: "network",
-    label: "nav.group.network",
-    items: [
-      { key: "devices", to: "/devices", label: "nav.devices", icon: Router },
-      { key: "ip", label: "nav.ip", icon: Globe, action: "ip" },
-    ],
-  },
-  {
-    id: "admin",
-    label: "nav.group.admin",
-    items: [
-      { key: "settings", to: "/settings", label: "nav.settings", icon: Settings, subs: SETTINGS_SUBS },
-      { key: "update", to: "/update", label: "nav.update", icon: RefreshCw },
-    ],
-  },
-];
 
 const OPEN_KEY = "kyr.nav.open";
 const COLLAPSED_KEY = "kyr.nav.collapsed";
@@ -86,9 +34,6 @@ function save(key: string, value: string) {
     // depolama kapalı: durum yalnız oturum boyunca tutulur
   }
 }
-
-const isActivePath = (pathname: string, it: Item) =>
-  it.to !== undefined && (it.end ? pathname === it.to : pathname === it.to || pathname.startsWith(`${it.to}/`));
 
 const NARROW_QUERY = "(max-width: 900px)";
 

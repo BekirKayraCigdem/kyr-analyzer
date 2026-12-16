@@ -20,4 +20,5 @@ export function setTheme(t: Theme): void {
   } catch {
     /* depolama kapalı */
   }
+  window.dispatchEvent(new Event("kyr-theme")); // açık ThemeToggle düğmeleri eşitlenir
 }

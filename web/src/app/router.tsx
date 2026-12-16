@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { onUnauthorized } from "../api/client";
 import { Layout } from "../components/Layout";
+import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { LogsPage } from "../features/logs/LogsPage";
 import { ThreatsPage } from "../features/threats/ThreatsPage";
@@ -40,7 +41,8 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route element={<AuthGate />}>
           <Route element={<Layout />}>
-            <Route index element={<OverviewPage />} />
+            <Route index element={<DashboardPage />} />
+            <Route path="panel" element={<OverviewPage />} />
             <Route path="logs" element={<LogsPage />} />
             <Route path="threats" element={<ThreatsPage />} />
             <Route path="devices" element={<DevicesPage />} />

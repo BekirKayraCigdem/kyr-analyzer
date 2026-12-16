@@ -58,7 +58,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 }
 .sidebar.collapsed .nav-link { justify-content: center; padding: 10px; width: 44px; }
 .nav-link:hover:not(:disabled) { background: var(--surface-2); color: var(--text); border-color: transparent; }
-.nav-link.active { background: var(--accent-soft); color: var(--accent); }
+.nav-link.active { background: var(--surface-2); color: var(--text); }
 .nav-link.active::before {
   content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
 }
@@ -66,7 +66,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 .nav-subs { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 var(--sp-1) 22px; padding-left: var(--sp-2); border-left: 1px solid var(--border); }
 .nav-sub { padding: 5px var(--sp-3); border-radius: var(--radius); color: var(--text-muted); text-decoration: none; font-size: 0.8125rem; transition: background-color var(--ease), color var(--ease); }
 .nav-sub:hover { background: var(--surface-2); color: var(--text); }
-.nav-sub.active { color: var(--accent); font-weight: 600; background: var(--accent-soft); }
+.nav-sub.active { color: var(--text); font-weight: 600; background: var(--surface-2); }
 .nav-backdrop { display: none; }
 .hamburger { display: none; }
 
@@ -77,6 +77,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   border-bottom: 1px solid var(--border);
 }
 .topbar .spacer { flex: 1; }
+.topbar .breadcrumb { margin-right: var(--sp-2); }
+.topbar .cmdk-trigger { font-family: inherit; }
 .content { padding: var(--sp-6) var(--sp-5); max-width: 1600px; width: 100%; }
 .page { display: flex; flex-direction: column; gap: var(--sp-4); }
 
