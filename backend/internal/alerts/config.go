@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,6 +126,14 @@ func (c Config) Validate() error {
 				return errors.New("email recipient must not be empty")
 			}
 		}
+		if _, err := mail.ParseAddress(e.From); err != nil {
+			return errors.New("email from is not a valid address")
+		}
+		for _, a := range e.To {
+			if _, err := mail.ParseAddress(a); err != nil {
+				return fmt.Errorf("email recipient %q is not a valid address", a)
+			}
+		}
 	}
 	return nil
 }
@@ -151,11 +160,11 @@ func (s FileStore) Load() (Config, error) {
 		return Defaults(), nil
 	}
 	if err != nil {
-		return Defaults(), fmt.Errorf("alerts config okuma: %w", err)
+		return Defaults(), fmt.Errorf("alerts config read: %w", err)
 	}
 	stored := Config{}
 	if err := json.Unmarshal(b, &stored); err != nil {
-		return Defaults(), fmt.Errorf("alerts config bozuk: %w", err)
+		return Defaults(), fmt.Errorf("alerts config corrupt: %w", err)
 	}
 	cfg := Defaults()
 	for id, r := range stored.Rules {
@@ -214,4 +223,15 @@ func (s FileStore) Save(c Config) error {
 	}
 	ok = true
 	return nil
+}
+
+// CheckWritable dizinde geçici dosya oluşturabildiğini yoklar (başlangıç denetimi).
+func CheckWritable(dir string) error {
+	f, err := os.CreateTemp(dir, ".probe-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	_ = f.Close()
+	return os.Remove(name)
 }

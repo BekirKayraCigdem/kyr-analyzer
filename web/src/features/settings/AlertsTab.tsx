@@ -36,6 +36,9 @@ const RULES: { id: string; unit: TKey | null }[] = [
   { id: "unknown_sender", unit: null },
 ];
 
+// Sunucu sınırlarıyla (backend config.go bounds) uyumlu üst sınırlar.
+const RULE_MAX: Record<string, number> = { device_silent: 1440, disk_low: 365, threat_spike: 1000000 };
+
 function toForm(v: AlertsView): Form {
   return {
     rules: JSON.parse(JSON.stringify(v.rules)) as Record<string, Rule>,
@@ -55,12 +58,14 @@ function toForm(v: AlertsView): Form {
   };
 }
 
+const fetchAlerts = () => apiGet<{ data: AlertsView }>("/api/alerts");
+
 export function AlertsTab() {
   const { t, lang } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["alerts"],
-    queryFn: () => apiGet<{ data: AlertsView }>("/api/alerts"),
+    queryFn: fetchAlerts,
     retry: false,
   });
   const view = q.data?.data;
@@ -107,9 +112,12 @@ export function AlertsTab() {
     try {
       await apiPut("/api/alerts", { rules: form.rules, telegram, email });
       setMsg(t("alerts.saved"));
-      setBase(null); // yeniden okununca form sunucudaki durumla eşitlenir
       setTests({});
-      await qc.invalidateQueries({ queryKey: ["alerts"] });
+      // Önbellekteki eski yanıttan değil, taze yanıttan eşitle (aksi halde form eski değerlere döner).
+      const fresh = await qc.fetchQuery({ queryKey: ["alerts"], queryFn: fetchAlerts, staleTime: 0 });
+      const f = toForm(fresh.data);
+      setBase(f);
+      setForm(f);
     } catch (e) {
       setError(errText(e, t("common.saveFailed")));
     }
@@ -127,7 +135,7 @@ export function AlertsTab() {
 
   const testRow = (channel: "telegram" | "email") => (
     <p>
-      <button type="button" disabled={dirty} onClick={() => void sendTest(channel)}>
+      <button type="button" disabled={dirty || tests[channel]?.text === "…"} onClick={() => void sendTest(channel)}>
         {t("alerts.test")}
       </button>{" "}
       {dirty && <span className="muted">{t("alerts.saveFirst")}</span>}
@@ -153,7 +161,7 @@ export function AlertsTab() {
         />
       </label>{" "}
       {set_ && (
-        <button type="button" onClick={onClear} disabled={clear}>
+        <button type="button" aria-label={`${label} — ${t("alerts.clear")}`} onClick={onClear} disabled={clear}>
           {t("alerts.clear")}
         </button>
       )}
@@ -188,6 +196,7 @@ export function AlertsTab() {
                       <input
                         type="number"
                         min={1}
+                        max={RULE_MAX[id]}
                         aria-label={`${name} — ${t("alerts.threshold")}`}
                         value={r.threshold}
                         onChange={(e) => setRule(id, { threshold: Number(e.target.value) })}
@@ -236,7 +245,13 @@ export function AlertsTab() {
           </label>{" "}
           <label>
             TLS{" "}
-            <select value={form.tls} onChange={(e) => set({ tls: e.target.value })}>
+            <select value={form.tls} onChange={(e) => {
+                const v = e.target.value;
+                // Varsayılan port hâlâ ayarlıysa TLS kipine uygun portu öner.
+                if (v === "tls" && form.port === "587") set({ tls: v, port: "465" });
+                else if (v === "starttls" && form.port === "465") set({ tls: v, port: "587" });
+                else set({ tls: v });
+              }}>
               <option value="starttls">STARTTLS</option>
               <option value="tls">TLS</option>
               <option value="none">{t("alerts.tlsNone")}</option>

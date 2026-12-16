@@ -257,3 +257,52 @@ func TestEval_RunSkipsWhenNotReady(t *testing.T) {
 		t.Fatalf("hazır değilken değerlendirdi: %q", h.n.msgs)
 	}
 }
+
+func TestEval_OscillationSuppressedWithinCooldownAfterResolved(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleCollectorDown)
+	h.src.sys.CollectorAlive = false
+	h.tick() // FIRING
+	h.now = h.now.Add(time.Minute)
+	h.src.sys.CollectorAlive = true
+	h.tick() // RESOLVED
+	h.now = h.now.Add(time.Minute)
+	h.src.sys.CollectorAlive = false
+	h.tick() // flap: cooldown after RESOLVED -> no new FIRING
+	if len(h.n.msgs) != 2 {
+		t.Fatalf("flap içinde yeni FIRING gönderilmemeli: %q", h.n.msgs)
+	}
+	h.now = h.now.Add(58 * time.Minute) // resolved'dan 59 dk
+	h.tick()
+	if len(h.n.msgs) != 2 {
+		t.Fatalf("cooldown dolmadan gönderildi: %q", h.n.msgs)
+	}
+	h.now = h.now.Add(2 * time.Minute) // resolved'dan 61 dk
+	h.tick()
+	if len(h.n.msgs) != 3 || !strings.HasPrefix(h.n.msgs[2], "🔴 FIRING") {
+		t.Fatalf("cooldown sonrası FIRING beklenir: %q", h.n.msgs)
+	}
+}
+
+type countSrc struct {
+	*fakeSrc
+	sysCalls int
+}
+
+func (c *countSrc) System(ctx context.Context, now time.Time) (store.SystemInfo, error) {
+	c.sysCalls++
+	return c.fakeSrc.System(ctx, now)
+}
+
+func TestEval_SystemQueriedOncePerTick(t *testing.T) {
+	h := newHarness(t)
+	cs := &countSrc{fakeSrc: h.src}
+	h.ev.src = cs
+	h.enable(RuleCollectorDown, 0)
+	h.enable(RuleDiskLow, 7)
+	h.tick()
+	h.tick()
+	if cs.sysCalls != 2 {
+		t.Fatalf("System tick başına bir kez çağrılmalı, çağrı=%d", cs.sysCalls)
+	}
+}

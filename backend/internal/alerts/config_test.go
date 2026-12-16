@@ -116,3 +116,12 @@ func TestValidate(t *testing.T) {
 		t.Errorf("kapalı kanal: %v", err)
 	}
 }
+
+func TestCheckWritable(t *testing.T) {
+	if err := CheckWritable(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckWritable(t.TempDir() + "/missing"); err == nil {
+		t.Fatal("olmayan dizin hata vermeli")
+	}
+}

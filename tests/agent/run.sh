@@ -160,9 +160,10 @@ check "update-ok: istek sahibi" pj_eq 's["last_jobs"][0]["requested_by"]' admin
 check "update-ok: git fetch/pull timeout ile" test "$(grep -cE '^timeout .* git -C .* (fetch|pull) ' "$CALLS")" -ge 3
 check "ownership-unchanged: her git runuser ile" test -s "$T/git.log" -a "$(grep -vc '^1 ' "$T/git.log")" -eq 0
 check "ownership-unchanged: runuser cagrildi" grep -q "^runuser -u $ME -- git -C $T/repo" "$CALLS"
-check "ownership-unchanged: yalniz ajan dizinleri root:root" test "$(cat "$T/chown.log")" = "chown root:root $A $A/jobs $A/exports"
-after=$(find "$T/repo" -path "$T/repo/.git" -prune -o -printf '%u %p\n' | grep -v "/data/agent" | sort)
-check "ownership-unchanged: depo dosya sahibi ayni" test "$(grep -v '/data/agent' <<<"$before")" = "$after"
+check "ownership-unchanged: yalniz ajan dizinleri root:root" test "$(cat "$T/chown.log")" = "chown 1000:1000 $T/repo/data/alerts
+chown root:root $A $A/jobs $A/exports"
+after=$(find "$T/repo" -path "$T/repo/.git" -prune -o -printf '%u %p\n' | grep -v -e "/data/agent" -e "/data/alerts" | sort)
+check "ownership-unchanged: depo dosya sahibi ayni" test "$(grep -v -e '/data/agent' -e '/data/alerts' <<<"$before")" = "$after"
 
 # --- update-dirty-refused
 setup
@@ -390,11 +391,18 @@ timeout 20 env PATH="$T/bin:$PATH" KYR_AGENT_ENV="$T/agent.env" KYR_FAKE_LOG="$C
 check "invalid-names: cikis 0" test "$rc" -eq 0
 check "invalid-names: requests bos" test -z "$(ls -A "$A/requests")"
 
+# --- alerts-dir-owned-by-api-uid
+setup
+agent check-timer >"$T/out" 2>&1
+check "alerts-dir: data/alerts olusturuldu 0700" test "$(stat -c %a "$T/repo/data/alerts")" = "700"
+check "alerts-dir: API UID'ine verildi" grep -q "^chown 1000:1000 $T/repo/data/alerts\$" "$T/chown.log"
+
 # --- requests-created-chown-api-uid
 setup
 rmdir "$A/requests"
 agent check-timer >"$T/out" 2>&1
 check "requests-chown: requests API UID'ine, ajan dizinleri root'a" test "$(cat "$T/chown.log")" = "chown 1000 $A/requests
+chown 1000:1000 $T/repo/data/alerts
 chown root:root $A $A/jobs $A/exports"
 
 # --- status-tmp-symlink: status.json.tmp symlink'i izlenmez (hedef dosya degismez)

@@ -405,6 +405,11 @@ main() {
     # requests/ API'nin UID'ine yazılabilir olmalı (yalnızca bu dizin; depo dosyalarına dokunulmaz).
     mkdir -p "$AGENT_DIR/requests" && chown "$KYR_API_UID" "$AGENT_DIR/requests"
   fi
+  # data/alerts: uyarı ayarları; API'nin UID'ine ait olmalı (yoksa docker root olarak yaratır, kayıt 503 verir).
+  if mkdir -p "$KYR_DIR/data/alerts"; then
+    chown "$KYR_API_UID:$KYR_API_UID" "$KYR_DIR/data/alerts" && chmod 0700 "$KYR_DIR/data/alerts" \
+      || say "UYARI: data/alerts API kullanıcısına verilemedi" >&2
+  fi
   # Root'un yazdığı dizinler root'a ait olmalı (requests/ hariç: onu API yazar); aksi halde
   # dizin sahibi .lock/günlük yerine symlink koyup root'a başka dosya yazdırabilir.
   chown root:root "$AGENT_DIR" "$AGENT_DIR/jobs" "$AGENT_DIR/exports" || say "UYARI: ajan dizinleri root'a verilemedi" >&2

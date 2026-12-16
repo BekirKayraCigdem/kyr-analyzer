@@ -173,8 +173,9 @@ func (s *server) alertsTest(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	if err := n.Send(ctx, "kyr-analyzer test message"); err != nil {
-		msg := alerts.Redact(err, secretsOf(cfg)...).Error()
-		if errors.Is(err, context.Canceled) {
+		rerr := alerts.Redact(err, secretsOf(cfg)...)
+		msg := rerr.Error()
+		if errors.Is(rerr, context.Canceled) {
 			msg = "request canceled"
 		}
 		writeError(w, http.StatusBadGateway, msg)

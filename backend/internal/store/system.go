@@ -191,7 +191,7 @@ func (r *Reader) ThreatCount(ctx context.Context, since time.Time) (uint64, erro
 	var n uint64
 	if err := r.conn.QueryRow(ctx, "SELECT count() FROM logs WHERE type = 'utm' AND ts >= fromUnixTimestamp64Milli(?, 'UTC')",
 		since.UnixMilli()).Scan(&n); err != nil {
-		return 0, fmt.Errorf("tehdit sayısı: %w", err)
+		return 0, fmt.Errorf("threat count: %w", err)
 	}
 	return n, nil
 }

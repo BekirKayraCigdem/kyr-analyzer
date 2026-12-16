@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -149,5 +150,33 @@ func TestEmail_ConnectError(t *testing.T) {
 	err := NewEmail(Email{Host: host, Port: p, From: "a", To: []string{"b"}, TLS: "none", Password: "hunter2"}).Send(context.Background(), "x")
 	if err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestBuildMessage_MessageIDAndAddressParsing(t *testing.T) {
+	msg := buildMessage(Email{From: "kyr@example.test", To: []string{"a@example.test"}}, "x")
+	if !strings.Contains(msg, "Message-ID: <") || !strings.Contains(msg, "@example.test>\r\n") {
+		t.Fatalf("Message-ID eksik: %q", msg)
+	}
+	c := Defaults()
+	c.Email = Email{Enabled: true, Host: "h", Port: 25, TLS: "none", From: "not an address", To: []string{"a@example.test"}}
+	if err := c.Validate(); err == nil {
+		t.Fatal("geçersiz From reddedilmeli")
+	}
+	c.Email.From = `KYR <kyr@example.test>`
+	c.Email.To = []string{"bad"}
+	if err := c.Validate(); err == nil {
+		t.Fatal("geçersiz To reddedilmeli")
+	}
+	c.Email.To = []string{"a@example.test"}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRedact_KeepsErrorChain(t *testing.T) {
+	err := Redact(fmt.Errorf("x hunter2: %w", context.Canceled), "hunter2")
+	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("zincir korunmalı, sır temizlenmeli: %v", err)
 	}
 }

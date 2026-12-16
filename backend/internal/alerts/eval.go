@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"time"
 
 	"kyr-analyzer/backend/internal/model"
@@ -16,6 +17,9 @@ const Cooldown = 60 * time.Minute
 
 const threatWindow = 5 * time.Minute
 
+// queryTimeout bir kuralın ClickHouse sorguları için üst süredir.
+const queryTimeout = 15 * time.Second
+
 // Source değerlendiricinin okuduğu veri kaynağıdır (store.Reader karşılar).
 type Source interface {
 	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
@@ -25,6 +29,11 @@ type Source interface {
 }
 
 type active struct{ title, detail string }
+
+type sysResult struct {
+	si  store.SystemInfo
+	err error
+}
 
 type alertState struct {
 	title    string
@@ -39,8 +48,10 @@ type Evaluator struct {
 	now       func() time.Time
 	log       *slog.Logger
 
-	state       map[string]alertState
-	unknownSeen map[string]bool // nil: henüz taban çizgisi alınmadı
+	state        map[string]alertState
+	lastResolved map[string]time.Time // anahtar -> son RESOLVED zamanı (flap sönümleme)
+	sys          *sysResult           // yalnız bir Tick içinde geçerli
+	unknownSeen  map[string]bool      // nil: henüz taban çizgisi alınmadı
 }
 
 // NewEvaluator değerlendirici kurar.
@@ -48,7 +59,7 @@ func NewEvaluator(src Source, load func() Config, notifiers func(Config) []Notif
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Evaluator{src: src, load: load, notifiers: notifiers, now: now, log: log, state: map[string]alertState{}}
+	return &Evaluator{src: src, load: load, notifiers: notifiers, now: now, log: log, state: map[string]alertState{}, lastResolved: map[string]time.Time{}}
 }
 
 // Run her every'de bir ready() true ise Tick çalıştırır; ctx bitince döner.
@@ -72,6 +83,13 @@ func (e *Evaluator) Tick(ctx context.Context) {
 	cfg := e.load()
 	now := e.now()
 	ns := e.notifiers(cfg)
+	e.sys = nil
+	defer func() { e.sys = nil }()
+	for k, at := range e.lastResolved {
+		if now.Sub(at) >= Cooldown {
+			delete(e.lastResolved, k)
+		}
+	}
 
 	// Kural başına etkin koşullar; sorgusu hata veren kural atlanır (durumu korunur).
 	for _, id := range ruleIDs {
@@ -87,13 +105,24 @@ func (e *Evaluator) Tick(ctx context.Context) {
 			e.tickUnknown(ctx, now, ns)
 			continue
 		}
-		act, err := e.conditions(ctx, id, rule, now)
+		qctx, cancel := context.WithTimeout(ctx, queryTimeout)
+		act, err := e.conditions(qctx, id, rule, now)
+		cancel()
 		if err != nil {
 			e.log.Warn("uyarı kuralı değerlendirilemedi", "rule", id, "err", err)
 			continue
 		}
 		e.apply(ctx, id, act, now, ns)
 	}
+}
+
+// system bir Tick içinde System sorgusunu bir kez çalıştırır.
+func (e *Evaluator) system(ctx context.Context, now time.Time) (store.SystemInfo, error) {
+	if e.sys == nil {
+		si, err := e.src.System(ctx, now)
+		e.sys = &sysResult{si: si, err: err}
+	}
+	return e.sys.si, e.sys.err
 }
 
 func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now time.Time) (map[string]active, error) {
@@ -121,7 +150,7 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 			}
 		}
 	case RuleCollectorDown:
-		si, err := e.src.System(ctx, now)
+		si, err := e.system(ctx, now)
 		if err != nil {
 			return nil, err
 		}
@@ -133,7 +162,7 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 			out[id] = active{title: "Collector is down", detail: detail}
 		}
 	case RuleDiskLow:
-		si, err := e.src.System(ctx, now)
+		si, err := e.system(ctx, now)
 		if err != nil {
 			return nil, err
 		}
@@ -165,6 +194,9 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		if firing && now.Sub(st.lastSent) < Cooldown {
 			continue
 		}
+		if at, ok := e.lastResolved[key]; !firing && ok && now.Sub(at) < Cooldown {
+			continue // RESOLVED sonrası cooldown: salınan koşul fırtına yaratmasın
+		}
 		title := a.title
 		if firing {
 			title = st.title // çözüldü mesajı için ilk başlık korunur
@@ -179,6 +211,7 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		}
 		st := e.state[key]
 		delete(e.state, key)
+		e.lastResolved[key] = now
 		e.send(ctx, ns, "🟢 RESOLVED · "+st.title)
 	}
 }
@@ -244,6 +277,11 @@ func (e *Evaluator) ruleKeys(id string) []string {
 func (e *Evaluator) dropRule(id string) {
 	for _, k := range e.ruleKeys(id) {
 		delete(e.state, k)
+	}
+	for k := range e.lastResolved {
+		if k == id || strings.HasPrefix(k, id+":") {
+			delete(e.lastResolved, k)
+		}
 	}
 }
 

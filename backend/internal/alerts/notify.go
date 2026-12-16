@@ -2,13 +2,14 @@ package alerts
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/smtp"
 	"net/url"
 	"strconv"
@@ -33,8 +34,17 @@ func Redact(err error, secrets ...string) error {
 			msg = strings.ReplaceAll(msg, url.QueryEscape(s), "***")
 		}
 	}
-	return errors.New(msg)
+	return &redacted{msg: msg, err: err}
 }
+
+// redacted gizli değerleri temizlenmiş metni taşır; errors.Is/As için zinciri korur.
+type redacted struct {
+	msg string
+	err error
+}
+
+func (r *redacted) Error() string { return r.msg }
+func (r *redacted) Unwrap() error { return r.err }
 
 type telegram struct {
 	base, token, chat string
@@ -96,7 +106,7 @@ func (e *email) send(ctx context.Context, text string) error {
 		conn, err = d.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
-		return fmt.Errorf("smtp bağlantı: %w", err)
+		return fmt.Errorf("smtp connect: %w", err)
 	}
 	defer conn.Close()
 	if dl, ok := ctx.Deadline(); ok {
@@ -117,11 +127,21 @@ func (e *email) send(ctx context.Context, text string) error {
 			return fmt.Errorf("smtp auth: %w", err)
 		}
 	}
-	if err := cl.Mail(c.From); err != nil {
+	from, hdrFrom := c.From, c.From
+	if a, err := mail.ParseAddress(c.From); err == nil {
+		from, hdrFrom = a.Address, header(a)
+	}
+	if err := cl.Mail(from); err != nil {
 		return fmt.Errorf("smtp from: %w", err)
 	}
+	hdrTo := make([]string, 0, len(c.To))
 	for _, to := range c.To {
-		if err := cl.Rcpt(to); err != nil {
+		rcpt, h := to, to
+		if a, err := mail.ParseAddress(to); err == nil {
+			rcpt, h = a.Address, header(a)
+		}
+		hdrTo = append(hdrTo, h)
+		if err := cl.Rcpt(rcpt); err != nil {
 			return fmt.Errorf("smtp rcpt: %w", err)
 		}
 	}
@@ -129,13 +149,32 @@ func (e *email) send(ctx context.Context, text string) error {
 	if err != nil {
 		return fmt.Errorf("smtp data: %w", err)
 	}
-	if _, err := io.WriteString(w, buildMessage(c, text)); err != nil {
+	if _, err := io.WriteString(w, buildMessage(c.withHeaders(hdrFrom, hdrTo), text)); err != nil {
 		return fmt.Errorf("smtp data: %w", err)
 	}
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("smtp data: %w", err)
 	}
-	return cl.Quit()
+	_ = cl.Quit() // mesaj kabul edildi; QUIT hatası gönderimi başarısız saymaz
+	return nil
+}
+
+func (c Email) withHeaders(from string, to []string) Email {
+	c.From, c.To = from, to
+	return c
+}
+
+// messageID gönderen alanın etki alanıyla benzersiz bir Message-ID üretir.
+func messageID(from string) string {
+	domain := "kyr-analyzer.local"
+	if a, err := mail.ParseAddress(from); err == nil {
+		if i := strings.LastIndexByte(a.Address, '@'); i >= 0 && i+1 < len(a.Address) {
+			domain = a.Address[i+1:]
+		}
+	}
+	var r [8]byte
+	_, _ = rand.Read(r[:])
+	return fmt.Sprintf("<%d.%x@%s>", time.Now().UnixNano(), r, domain)
 }
 
 func buildMessage(c Email, text string) string {
@@ -148,9 +187,18 @@ func buildMessage(c Email, text string) string {
 	b.WriteString("From: " + c.From + "\r\n")
 	b.WriteString("To: " + strings.Join(c.To, ", ") + "\r\n")
 	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", "[kyr-analyzer] "+subject) + "\r\n")
+	b.WriteString("Message-ID: " + messageID(c.From) + "\r\n")
 	b.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
 	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
 	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n"))
 	b.WriteString("\r\n")
 	return b.String()
+}
+
+// header görünen ad yoksa yalın adresi, varsa kodlanmış "Ad <adres>" biçimini verir.
+func header(a *mail.Address) string {
+	if a.Name == "" {
+		return a.Address
+	}
+	return a.String()
 }

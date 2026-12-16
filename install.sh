@@ -521,6 +521,10 @@ prepare_data_dirs() {
   # IP veritabanı (DB-IP Lite) dosyaları: yalnız API yazar.
   run mkdir -p "$d/geoip"
   run chown "$API_UID:$API_UID" "$d/geoip"
+  # Uyarı ayarları (config.json, sırlar içerir): yalnız API okur/yazar.
+  run mkdir -p "$d/alerts"
+  run chown "$API_UID:$API_UID" "$d/alerts"
+  run chmod 0700 "$d/alerts"
 }
 
 # agent.env yazar (mevcut olana dokunulmaz). Git kullanıcısı = klonun sahibi (root'a ait klonda root).

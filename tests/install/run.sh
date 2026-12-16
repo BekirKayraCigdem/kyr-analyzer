@@ -27,6 +27,9 @@ if [ "${1:-}" = "--inner" ]; then
   check "dry-run data/agent/requests API UID'ine verilir" grep -q "chown 1000:1000 /opt/kyr-analyzer/data/agent/requests" <<<"$out"
   check "dry-run data/geoip API UID'ine verilir" grep -q "chown 1000:1000 /opt/kyr-analyzer/data/geoip" <<<"$out"
   check "dry-run data/geoip olusturulur" grep -q "mkdir -p /opt/kyr-analyzer/data/geoip" <<<"$out"
+  check "dry-run data/alerts API UID'ine verilir" grep -q "chown 1000:1000 /opt/kyr-analyzer/data/alerts" <<<"$out"
+  check "dry-run data/alerts olusturulur" grep -q "mkdir -p /opt/kyr-analyzer/data/alerts" <<<"$out"
+  check "dry-run data/alerts 0700" grep -q "chmod 0700 /opt/kyr-analyzer/data/alerts" <<<"$out"
   check "dry-run data/agent dizinleri 0755" grep -q "chmod 0755 /opt/kyr-analyzer/data/agent /opt/kyr-analyzer/data/agent/requests" <<<"$out"
   check "path birimi istek dizinini izler" bash -c 'grep -q "^PathChanged=<KYR_DIR>/data/agent/requests" /repo/deploy/host/kyr-agent.path && grep -q "^DirectoryNotEmpty=<KYR_DIR>/data/agent/requests" /repo/deploy/host/kyr-agent.path'
   check "check zamanlayicisi 2dk/6sa" bash -c 'grep -q "^OnBootSec=2min" /repo/deploy/host/kyr-agent-check.timer && grep -q "^OnUnitActiveSec=6h" /repo/deploy/host/kyr-agent-check.timer'

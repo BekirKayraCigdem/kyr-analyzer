@@ -51,6 +51,33 @@ afterEach(() => {
 });
 
 describe("AlertsTab", () => {
+  it("kayıttan sonra form sunucudaki yeni değerleri gösterir (eski değere dönmez)", async () => {
+    let server = JSON.parse(JSON.stringify(view));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/alerts" && init?.method === "PUT") {
+          const b = JSON.parse(init.body as string);
+          server = { ...server, rules: b.rules, telegram: { ...server.telegram, enabled: b.telegram.enabled, chat_id: b.telegram.chat_id } };
+          return new Response(null, { status: 204 });
+        }
+        if (url === "/api/alerts") {
+          await new Promise((r) => setTimeout(r, 30));
+          return ok(server);
+        }
+        return ok([]);
+      }),
+    );
+    wrap(<AlertsTab />);
+    const disk = await screen.findByLabelText("Disk dolu — eşik");
+    fireEvent.change(disk, { target: { value: "14" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    expect(await screen.findByText("Kaydedildi")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.getByLabelText("Disk dolu — eşik")).toHaveValue(14);
+    expect(screen.getByRole("button", { name: "Kaydet" })).toBeDisabled();
+  });
+
   it("izleyici için sekme gizlidir", async () => {
     stub("izleyici");
     wrap(<SettingsPage />, "/?tab=alerts");

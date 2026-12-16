@@ -141,6 +141,9 @@ func run(log *slog.Logger) error {
 	go geoUpd.Run(sigCtx) // sözlükler hazır olana dek kendisi bekler
 
 	alertStore := &alerts.FileStore{Dir: cfg.AlertsDir}
+	if err := alerts.CheckWritable(cfg.AlertsDir); err != nil {
+		log.Warn("alerts dir not writable: run 'sudo chown 1000:1000 data/alerts' (saving alert settings will fail until fixed)", "dir", cfg.AlertsDir, "err", err)
+	}
 	reader := store.NewReader(conn)
 	ev := alerts.NewEvaluator(reader, func() alerts.Config { return loadAlerts(log, alertStore) }, alertNotifiers, time.Now, log)
 	go ev.Run(sigCtx, alertEvery, ready.Load)
