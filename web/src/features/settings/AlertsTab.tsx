@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, apiGet, apiPost, apiPut } from "../../api/client";
-import { Bell, Mail, Save, Send } from "lucide-react";
+import { Link } from "react-router";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from "../../api/client";
+import type { SearchRule } from "../../api/types";
+import { Bell, ExternalLink, Mail, Save, Send, Trash2 } from "lucide-react";
+import { toast } from "../../components/ui/toaster";
+import { windowLabel } from "../logs/SearchAlertDialog";
+import { LOG_TABS } from "../logs/tabs";
+import { formatInt } from "../../lib/format";
 import { Panel } from "../../components/Panel";
 import { Button } from "../../components/ui/button";
 import { Field, FormError } from "../../components/ui/field";
@@ -18,6 +24,7 @@ type Rule = { enabled: boolean; threshold: number };
 type AlertsView = {
   rules: Record<string, Rule>;
   telegram: { enabled: boolean; chat_id: string; bot_token_set: boolean };
+  search_rules?: SearchRule[] | null;
   email: { enabled: boolean; host: string; port: number; username: string; from: string; to: string[]; tls: string; password_set: boolean };
 };
 type Form = {
@@ -48,6 +55,106 @@ const RULES: { id: string; unit: TKey | null }[] = [
 
 // Sunucu sınırlarıyla (backend config.go bounds) uyumlu üst sınırlar.
 const RULE_MAX: Record<string, number> = { device_silent: 1440, disk_low: 365, threat_spike: 1000000 };
+
+// Kuralın API biçimli sorgusunu Log sayfasının URL'sine çevirir: tek `type` süzgeç olur, tür kümesi bir sekmeyle
+// birebir eşleşirse sekme seçilir; from/to/limit/cursor/columns atılır, diğer anahtarlar olduğu gibi geçer.
+export function searchRuleToLogsUrl(query: string): string {
+  const src = new URLSearchParams(query);
+  const out = new URLSearchParams();
+  const types = src.getAll("type");
+  for (const [k, v] of src) {
+    if (["type", "from", "to", "limit", "cursor", "columns"].includes(k)) continue;
+    out.append(k, v);
+  }
+  if (types.length === 1) out.append("f", `type:${types[0]}`);
+  else if (types.length > 1) {
+    const key = [...types].sort().join(",");
+    const tab = LOG_TABS.find((x) => x.types.length > 0 && [...x.types].sort().join(",") === key);
+    if (tab) out.set("tab", tab.id);
+  }
+  const qs = out.toString();
+  return qs ? `/logs?${qs}` : "/logs";
+}
+
+function SearchAlertsSection({ rules }: { rules: SearchRule[] }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const setRules = (next: SearchRule[]) =>
+    qc.setQueryData<{ data: AlertsView }>(["alerts"], (old) => (old ? { data: { ...old.data, search_rules: next } } : old));
+
+  // Yalnız değişen kuralı günceller; araya giren başka değişiklikler korunur.
+  const patchRule = (id: string, enabled: boolean) =>
+    qc.setQueryData<{ data: AlertsView }>(["alerts"], (old) =>
+      old ? { data: { ...old.data, search_rules: (old.data.search_rules ?? []).map((x) => (x.id === id ? { ...x, enabled } : x)) } } : old,
+    );
+
+  async function toggle(r: SearchRule, enabled: boolean) {
+    patchRule(r.id, enabled);
+    try {
+      await apiPatch(`/api/alerts/search-rules/${encodeURIComponent(r.id)}`, { enabled });
+    } catch {
+      patchRule(r.id, !enabled);
+      toast.error(t("sa.updateFailed"));
+    }
+  }
+  async function remove(r: SearchRule) {
+    try {
+      await apiDelete(`/api/alerts/search-rules/${encodeURIComponent(r.id)}`);
+      setRules(rules.filter((x) => x.id !== r.id));
+      toast.success(t("sa.deleted"));
+    } catch {
+      toast.error(t("sa.updateFailed"));
+    }
+  }
+
+  return (
+    <Panel title={t("sa.title")} testId="alerts-search" bodyClassName={rules.length > 0 ? "p-0 pt-3" : undefined}>
+      {rules.length === 0 ? (
+        <p className="m-0 text-sm text-muted">{t("sa.empty")}</p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("common.name")}</TableHead>
+              <TableHead>{t("alerts.description")}</TableHead>
+              <TableHead>{t("alerts.enabled")}</TableHead>
+              <TableHead>
+                <span className="sr-only">{t("cmdk.actions")}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rules.map((r) => (
+              <TableRow key={r.id}>
+                <TableCell className="font-medium">{r.name}</TableCell>
+                <TableCell className="text-muted">
+                  {t("sa.summary", { n: formatInt(r.threshold), w: windowLabel(r.window_min, t) })}
+                </TableCell>
+                <TableCell>
+                  <Switch aria-label={t("sa.enabledFor", { name: r.name })} checked={r.enabled} onCheckedChange={(v) => void toggle(r, v)} />
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center justify-end gap-1">
+                    <Link
+                      to={searchRuleToLogsUrl(r.query)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-control px-2 text-xs font-medium text-accent hover:bg-surface-2"
+                    >
+                      <ExternalLink size={14} aria-hidden="true" />
+                      {t("sa.open")}
+                    </Link>
+                    <Button variant="ghost" size="sm" className="size-8 px-0" aria-label={t("sa.delete", { name: r.name })} onClick={() => void remove(r)}>
+                      <Trash2 size={14} aria-hidden="true" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Panel>
+  );
+}
 
 function toForm(v: AlertsView): Form {
   return {
@@ -232,6 +339,8 @@ export function AlertsTab() {
           </TableBody>
         </Table>
       </Panel>
+
+      <SearchAlertsSection rules={view.search_rules ?? []} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Telegram" testId="alerts-telegram" aside={<Bell size={16} aria-hidden="true" className="text-muted" />}>

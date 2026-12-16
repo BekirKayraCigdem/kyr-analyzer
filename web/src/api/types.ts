@@ -204,3 +204,13 @@ export type GeoipStatus = {
   running: boolean;
   auto_update: boolean;
 };
+
+export type SavedSearch = { id: string; name: string; query: string; created_at?: string };
+export type SearchRule = {
+  id: string;
+  name: string;
+  query: string;
+  window_min: number;
+  threshold: number;
+  enabled: boolean;
+};

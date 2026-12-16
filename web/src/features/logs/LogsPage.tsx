@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, PanelLeftClose, PanelLeftOpen, RefreshCw, ScrollText, SearchX } from "lucide-react";
+import { BellPlus, Download, PanelLeftClose, PanelLeftOpen, RefreshCw, ScrollText, SearchX } from "lucide-react";
 import { useT, type Lang } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -28,6 +28,9 @@ import { ColumnPicker } from "./ColumnPicker";
 import { FilterBar } from "./FilterBar";
 import { LogDetail } from "./LogDetail";
 import { LogTabs } from "./LogTabs";
+import { SavedSearches } from "./SavedSearches";
+import { SearchAlertDialog } from "./SearchAlertDialog";
+import { useMe } from "../../app/useMe";
 import { parseSub, tabById, tabFields } from "./tabs";
 
 const PAGE_SIZES = [25, 50, 100];
@@ -93,6 +96,8 @@ export function LogsPage() {
   );
   const state = useMemo(() => parseLogQuery(search), [search]);
   const [selected, setSelected] = useState<string | null>(null);
+  const { isAdmin } = useMe();
+  const [alertOpen, setAlertOpen] = useState(false);
 
   const update = useCallback(
     (fn: (s: LogQueryState) => LogQueryState) =>
@@ -279,6 +284,13 @@ export function LogsPage() {
               {facetsOpen ? <PanelLeftClose size={14} aria-hidden="true" /> : <PanelLeftOpen size={14} aria-hidden="true" />}
               {t("facet.title")}
             </Button>
+            <SavedSearches search={search} defaultName={state.q} onApply={(q) => setSearch(new URLSearchParams(q))} />
+            {isAdmin && (
+              <Button variant="outline" size="sm" onClick={() => setAlertOpen(true)}>
+                <BellPlus size={14} aria-hidden="true" />
+                {t("sa.create")}
+              </Button>
+            )}
             <ColumnPicker cols={state.cols} defaultCols={tab.columns} onChange={(cols) => update((s) => ({ ...s, cols }))} />
             <Button variant="outline" size="sm" onClick={() => setRefreshTick((n) => n + 1)}>
               <RefreshCw size={14} aria-hidden="true" />
@@ -378,6 +390,7 @@ export function LogsPage() {
           )}
         </div>
       </div>
+      {isAdmin && <SearchAlertDialog open={alertOpen} onOpenChange={setAlertOpen} params={params} defaultName={state.q} />}
       {selected && (
         <LogDetail
           id={selected}

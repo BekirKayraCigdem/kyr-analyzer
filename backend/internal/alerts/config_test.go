@@ -125,3 +125,86 @@ func TestCheckWritable(t *testing.T) {
 		t.Fatal("olmayan dizin hata vermeli")
 	}
 }
+
+func TestNormalizeSearchQuery(t *testing.T) {
+	long := "q=" + strings.Repeat("a", 2001)
+	cases := []struct {
+		in, want string
+		wantErr  bool
+	}{
+		{"", "", false},
+		{"?type=traffic&q=abc", "q=abc&type=traffic", false},
+		{"type=traffic&from=1&to=2&range=1h&limit=50&cursor=x&columns=a&ps=100&devid=D1", "devid=D1&type=traffic", false},
+		{"f=srcip%3A10.0.0.1&f=action!%3Aaccept", "f=srcip%3A10.0.0.1&f=action%21%3Aaccept", false},
+		{"f=nosuch%3A1", "", true},
+		{"f=srcip%3Anotip", "", true},
+		{"a=%zz", "", true},
+		{long, "", true},
+	}
+	for _, c := range cases {
+		got, err := NormalizeSearchQuery(c.in)
+		if (err != nil) != c.wantErr || got != c.want {
+			t.Errorf("%q = %q, %v; want %q err=%v", c.in, got, err, c.want, c.wantErr)
+		}
+	}
+}
+
+func TestValidateSearchRules(t *testing.T) {
+	ok := SearchRule{ID: "a", Name: "n", Query: "q=x", WindowMin: 5, Threshold: 1}
+	mk := func(f func(*SearchRule)) Config {
+		r := ok
+		f(&r)
+		c := Defaults()
+		c.SearchRules = []SearchRule{r}
+		return c
+	}
+	bad := map[string]Config{
+		"empty id":       mk(func(r *SearchRule) { r.ID = "" }),
+		"blank name":     mk(func(r *SearchRule) { r.Name = "  " }),
+		"long name":      mk(func(r *SearchRule) { r.Name = strings.Repeat("x", 81) }),
+		"long query":     mk(func(r *SearchRule) { r.Query = strings.Repeat("x", 2001) }),
+		"window 0":       mk(func(r *SearchRule) { r.WindowMin = 0 }),
+		"window 1441":    mk(func(r *SearchRule) { r.WindowMin = 1441 }),
+		"threshold 0":    mk(func(r *SearchRule) { r.Threshold = 0 }),
+		"threshold 1e6+": mk(func(r *SearchRule) { r.Threshold = 1_000_001 }),
+	}
+	dup := Defaults()
+	dup.SearchRules = []SearchRule{ok, ok}
+	bad["duplicate id"] = dup
+	many := Defaults()
+	for i := 0; i < 21; i++ {
+		r := ok
+		r.ID = string(rune('a' + i))
+		many.SearchRules = append(many.SearchRules, r)
+	}
+	bad["21 rules"] = many
+	for name, c := range bad {
+		if c.Validate() == nil {
+			t.Errorf("%s: want error", name)
+		}
+	}
+	good := mk(func(r *SearchRule) { r.WindowMin, r.Threshold = 1440, 1_000_000 })
+	if err := good.Validate(); err != nil {
+		t.Errorf("good: %v", err)
+	}
+}
+
+func TestFileStore_PersistsSearchRules(t *testing.T) {
+	s := FileStore{Dir: t.TempDir()}
+	c := Defaults()
+	c.SearchRules = []SearchRule{{ID: "a", Name: "n", Query: "q=x", WindowMin: 5, Threshold: 2, Enabled: true}}
+	if err := s.Save(c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load()
+	if err != nil || len(got.SearchRules) != 1 || got.SearchRules[0] != c.SearchRules[0] {
+		t.Fatalf("got %+v err %v", got.SearchRules, err)
+	}
+}
+
+func TestNewSearchRuleID(t *testing.T) {
+	id, err := NewSearchRuleID()
+	if err != nil || len(id) != 12 || strings.Trim(id, "0123456789abcdef") != "" {
+		t.Fatalf("id = %q %v", id, err)
+	}
+}
