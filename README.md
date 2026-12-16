@@ -138,6 +138,18 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 
 **UDP uyarısı**: UDP ile log gönderen bir cihaz varsa Cihazlar ve Genel Bakış sayfalarında uyarı gösterilir (UDP'de teslim onayı yoktur, kayıp tespit edilemez); TCP'ye geçilmesi önerilir.
 
+## Arayüz tasarımı
+
+Arayüz, güvenlik ürünlerinden (Elastic Security / Kibana Discover, Wazuh, FortiView, CrowdStrike Falcon) alınan desenlerle koyu tema ağırlıklı tasarlanmıştır. Tüm sayfalarda aynı düzen kullanılır: başlık ve tek satırlık canlı özet, istatistik kartları, araç çubuğu kartı, tablo kartı ve alt bilgi.
+
+- **Önem derecesi ölçeği:** kritik, yüksek, orta, düşük ve bilgi. Her yerde aynı renkle gösterilir, rozette nokta ve yazı da bulunur, yani renk tek işaret değildir.
+- **Loglar:** kategori kartları (sayı, değişim, sparkline), fareyle aralık seçilen histogram ve sol alan paneli. Alan panelinde bir değere tıklamak filtreye ekler, Alt+tık hariç tutar. Detay paneli yandan açılır (Tablo / JSON). Sayfalama Önceki/Sonraki ve sayfa numarasıyla yapılır, sayfa başına 25/50/100 satır gösterilir. Toplam yalnızca son 24 saatte ve filtresizken gösterilir. "Dışa Aktar" mevcut filtreyle en çok 10.000 satırı CSV indirir ve iptal edilebilir.
+- **Tehditler:** önem derecesi kartları, kaynak ülke haritası (ülkeye tıklamak loglara gider), önem derecesine göre zaman çizelgesi (en çok 7 gün; daha uzun aralıkta aksiyon kırılımı) ve sıralı listeler.
+- **Cihazlar:** durum özeti ve her cihaz için 24 saatlik etkinlik şeridi.
+- **Kütüphaneler:** Tailwind v4 (preflight yok), Radix, Recharts, TanStack Table/Virtual, d3-geo + topojson + world-atlas (harita), react-day-picker, cmdk, sonner, Lucide. ECharts kaldırılmıştır.
+
+API notu: `GET /api/stats/timeseries?group=severity`, `type` parametresi ister, en çok 7 günlük aralıkla çalışır ve ham loglardan okur. Bu koşullar sağlanmazsa `400` döner.
+
 ## Dashboard
 
 Ana sayfa (`/`) koyu tema ağırlıklı bir izleme panosudur:
