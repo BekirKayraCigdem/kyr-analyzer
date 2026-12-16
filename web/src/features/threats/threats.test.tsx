@@ -13,12 +13,12 @@ function Loc() {
 const meta = { from: 0, to: 1, source: "hour", step: 3600000 };
 const env = (data: unknown) => new Response(JSON.stringify({ meta, data }), { status: 200 });
 
-function setup(handler: (u: string) => Response) {
+function setup(handler: (u: string) => Response, url = "/threats?range=24h&devid=FGT1") {
   vi.stubGlobal("fetch", vi.fn(async (u: string) => handler(u)));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/threats?range=24h&devid=FGT1"]}>
+      <MemoryRouter initialEntries={[url]}>
         <ThreatsPage />
         <Loc />
       </MemoryRouter>
@@ -124,6 +124,26 @@ describe("Tehditler", () => {
     expect(ts).toContain("group=severity");
     expect(chart.querySelectorAll("[data-sev=critical]")).toHaveLength(2);
     expect(chart.querySelectorAll("[data-sev=low]")).toHaveLength(2);
+  });
+
+  it("7 günden geniş aralıkta önem kırılımı istenmez; eylem kırılımı ve ipucu gösterilir", async () => {
+    const calls: string[] = [];
+    setup((u) => {
+      calls.push(u);
+      if (u.startsWith("/api/stats/timeseries")) {
+        return env([{ t: 0, key: "pass", logs: 3, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 }]);
+      }
+      return env([]);
+    }, "/threats?range=30d");
+    const chart = await screen.findByTestId("threat-timeline-chart");
+    expect(chart.getAttribute("data-buckets")).toBe("1");
+    expect(screen.getByTestId("threat-timeline-hint")).toHaveTextContent("7 güne kadar");
+    const ts = calls.filter((c) => c.startsWith("/api/stats/timeseries"));
+    expect(ts.length).toBeGreaterThan(0);
+    for (const c of ts) {
+      expect(c).toContain("group=action");
+      expect(c).not.toContain("group=severity");
+    }
   });
 
   it("son tehditler satırı akış panelini açar", async () => {

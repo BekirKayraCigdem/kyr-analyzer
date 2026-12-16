@@ -1,43 +1,49 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { geoCentroid, geoEqualEarth, geoPath } from "d3-geo";
 import { feature } from "topojson-client";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import type { Topology, GeometryCollection } from "topojson-specification";
-import world from "world-atlas/countries-110m.json";
 import { CENTROID_OVERRIDES, numericOf } from "../../../lib/countryNumeric";
 import { useT } from "../../../i18n";
 import { cn } from "../../../lib/cn";
+import { Skeleton } from "../skeleton";
 
 export type MapDatum = { cc: string; value: number };
 
 const W = 960;
 const H = 500;
 
-// Harita geometrisi bir kez hesaplanır (modül düzeyi, tembel).
-let geo: { paths: { id: string; d: string }[]; centroid: Map<string, [number, number]>; project: (p: [number, number]) => [number, number] | null } | null = null;
-function build() {
-  if (geo) return geo;
-  const topo = world as unknown as Topology<{ countries: GeometryCollection }>;
-  const fc = feature(topo, topo.objects.countries) as FeatureCollection<Geometry>;
-  const projection = geoEqualEarth().fitSize([W, H], fc);
-  const path = geoPath(projection);
-  const paths: { id: string; d: string }[] = [];
-  const centroid = new Map<string, [number, number]>();
-  for (const f of fc.features as Feature<Geometry>[]) {
-    const id = String(f.id);
-    paths.push({ id, d: path(f) ?? "" });
-    centroid.set(id, geoCentroid(f));
-  }
-  geo = { paths, centroid, project: (p) => projection(p) as [number, number] | null };
-  return geo;
+type Geo = { paths: { id: string; d: string }[]; centroid: Map<string, [number, number]>; project: (p: [number, number]) => [number, number] | null };
+
+// Harita geometrisi ilk kullanımda bir kez yüklenir: TopoJSON (~100 kB) ana pakette değil, ayrı parçadadır.
+let geo: Geo | null = null;
+let geoLoad: Promise<Geo> | null = null;
+function loadGeo(): Promise<Geo> {
+  geoLoad ??= import("world-atlas/countries-110m.json").then((mod) => {
+    const topo = (mod.default ?? mod) as unknown as Topology<{ countries: GeometryCollection }>;
+    const fc = feature(topo, topo.objects.countries) as FeatureCollection<Geometry>;
+    const projection = geoEqualEarth().fitSize([W, H], fc);
+    const path = geoPath(projection);
+    const paths: { id: string; d: string }[] = [];
+    const centroid = new Map<string, [number, number]>();
+    for (const f of fc.features as Feature<Geometry>[]) {
+      const id = String(f.id);
+      paths.push({ id, d: path(f) ?? "" });
+      centroid.set(id, geoCentroid(f));
+    }
+    geo = { paths, centroid, project: (p) => projection(p) as [number, number] | null };
+    return geo;
+  });
+  return geoLoad;
 }
 
-function lonLat(cc: string): [number, number] | null {
+// Sabit konumu olan ülkeler (CENTROID_OVERRIDES) 110m haritada çokgeni olmasa da (SG, HK, BH, MT…) balonla çizilir.
+function lonLat(g: Geo, cc: string): [number, number] | null {
+  const fixed = CENTROID_OVERRIDES[cc];
+  if (fixed) return fixed;
   const num = numericOf(cc);
-  if (!num) return null;
-  const g = build();
-  if (!g.centroid.has(num)) return null;
-  return CENTROID_OVERRIDES[cc] ?? g.centroid.get(num)!;
+  if (!num || !g.centroid.has(num)) return null;
+  return g.centroid.get(num)!;
 }
 
 export function WorldMap({
@@ -56,7 +62,15 @@ export function WorldMap({
 }) {
   const { t, lang } = useT();
   const [active, setActive] = useState<string | null>(null);
-  const g = build();
+  const [g, setG] = useState<Geo | null>(geo);
+  useEffect(() => {
+    if (g) return;
+    let live = true;
+    void loadGeo().then((v) => live && setG(v));
+    return () => {
+      live = false;
+    };
+  }, [g]);
 
   const names = useMemo(() => {
     try {
@@ -74,6 +88,7 @@ export function WorldMap({
   };
 
   const { bubbles, unknown } = useMemo(() => {
+    if (!g) return { bubbles: [], unknown: [] as MapDatum[] };
     // Aynı ülke kodu birden çok kez gelirse toplanır (anahtar çakışması olmasın).
     const merged = new Map<string, number>();
     for (const d of data) merged.set(d.cc.toUpperCase(), (merged.get(d.cc.toUpperCase()) ?? 0) + d.value);
@@ -81,7 +96,7 @@ export function WorldMap({
     const bubbles: { cc: string; value: number; x: number; y: number; r: number }[] = [];
     const unknown: MapDatum[] = [];
     for (const [cc, value] of merged) {
-      const ll = lonLat(cc);
+      const ll = lonLat(g, cc);
       const xy = ll ? g.project(ll) : null;
       if (xy) bubbles.push({ cc, value, x: xy[0], y: xy[1], r: 3 + (maxBubble - 4) * Math.sqrt(value / max) });
       else unknown.push({ cc, value });
@@ -92,6 +107,15 @@ export function WorldMap({
 
   const tip = bubbles.find((b) => b.cc === active);
   const label = (cc: string, v: number) => `${nameOf(cc)} (${cc}): ${t("map.events", { n: v.toLocaleString(lang) })}`;
+
+  if (!g) {
+    return (
+      <div className={cn("flex flex-col gap-2", className)} role="status">
+        <span className="sr-only">{t("common.loading")}</span>
+        <Skeleton className="aspect-[960/500] w-full" />
+      </div>
+    );
+  }
 
   return (
     <div className={cn("flex flex-col gap-2", className)}>

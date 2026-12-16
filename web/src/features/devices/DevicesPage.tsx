@@ -21,7 +21,7 @@ import { formatCount, formatInt, formatTime } from "../../lib/format";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { useNow } from "../../lib/useNow";
 import { statusOf, type DevStatus } from "../dashboard/deviceStatus";
-import { useBlockDevices } from "../dashboard/useBlockDevices";
+import { BlockDialog, type BlockRequest } from "../dashboard/BlockDialog";
 import { AcceptModeControl } from "./AcceptModeControl";
 import { bucketActivity, hourStartOf, trackerBlocks } from "./activity";
 import { DeleteDeviceDialog } from "./DeleteDeviceDialog";
@@ -93,7 +93,8 @@ export function DevicesPage() {
   const now = useNow(30_000);
   const devs = useDevices();
   const activity = useDeviceActivity(now);
-  const runBlock = useBlockDevices();
+  // Engelle / engeli kaldır: Pano ile aynı onay penceresi (cihazı ve sonucu adıyla söyler).
+  const [block, setBlock] = useState<BlockRequest | null>(null);
   const { isAdmin } = useMe();
   const [dialog, setDialog] = useState<{ kind: "add" } | { kind: "edit" | "delete"; device: Device } | null>(null);
   const acceptMode = useAcceptMode();
@@ -152,7 +153,7 @@ export function DevicesPage() {
             isAdmin
               ? {
                   onEdit: (device) => setDialog({ kind: "edit", device }),
-                  onToggleBlock: (d) => void runBlock([d], d.status === "blocked" ? "active" : "blocked"),
+                  onToggleBlock: (d) => setBlock({ devices: [d], action: d.status === "blocked" ? "unblock" : "block", origin: { kind: "row", id: d.devid } }),
                   onDelete: (device) => setDialog({ kind: "delete", device }),
                 }
               : undefined
@@ -187,6 +188,15 @@ export function DevicesPage() {
         {rows.length > 0 && <TableFooter text={t("devices.sum.total", { n: formatCount(rows.length) })} />}
       </DataTableCard>
       <UnknownSenders />
+      <BlockDialog
+        request={block}
+        onCancel={() => setBlock(null)}
+        onConfirm={() => setBlock(null)}
+        returnFocus={(r) => {
+          const id = r.origin.kind === "row" ? r.origin.id : "";
+          document.querySelector<HTMLElement>(`[data-block-for="${CSS.escape(id)}"]`)?.focus();
+        }}
+      />
       {dialog?.kind === "add" && <DeviceDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === "edit" && <DeviceDialog device={dialog.device} onClose={() => setDialog(null)} />}
       {dialog?.kind === "delete" && <DeleteDeviceDialog device={dialog.device} acceptMode={acceptMode} onClose={() => setDialog(null)} />}

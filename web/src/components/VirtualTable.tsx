@@ -13,7 +13,7 @@ type Props = {
   rows: LogRow[];
   rowKey: (row: LogRow) => string;
   onRowClick: (row: LogRow) => void;
-  onEndReached: () => void;
+  onEndReached?: () => void;
   loading?: boolean;
   // Değişince sona-ulaşma koruması ve kaydırma konumu sıfırlanır (ör. sorgu dizgesi).
   resetKey?: string;
@@ -49,7 +49,7 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
   // Aynı liste ve uzunluk için en fazla bir kez tetiklenir.
   const firedFor = useRef("");
   useEffect(() => {
-    if (loading || rows.length === 0 || last < rows.length - END_THRESHOLD) return;
+    if (!onEndReached || loading || rows.length === 0 || last < rows.length - END_THRESHOLD) return;
     const id = `${listId}|${rows.length}`;
     if (firedFor.current === id) return;
     firedFor.current = id;

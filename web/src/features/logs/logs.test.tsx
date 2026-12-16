@@ -6,6 +6,9 @@ import { LogsPage } from "./LogsPage";
 import { LOG_TABS, tabCount } from "./tabs";
 import * as csv from "../../lib/csv";
 
+// Recharts ölçümü bu testlerin konusu değil; 7 sekme kartının sparkline'ı render maliyetini katlıyordu.
+vi.mock("../../components/ui/viz/SparkArea", () => ({ SparkArea: () => null }));
+
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
@@ -19,6 +22,7 @@ afterEach(() => {
 const ts = 1_765_289_109_000;
 const mk = (ids: string[]) => ids.map((id) => ({ id, ts, srcip: `ip-${id}`, action: "deny" }));
 const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+const empty = () => new Response(JSON.stringify({ meta: { from: 0, to: 1, step: 60_000, source: "raw" }, data: [] }), { status: 200 });
 const bad = (status: number, error: string) => new Response(JSON.stringify({ error }), { status });
 
 function Loc() {
@@ -33,8 +37,17 @@ function Loc() {
   );
 }
 
+// Liste/ayrıntı dışındaki uç noktalar (sayımlar, seriler, top) için gövde şekli bozuk ({rows,next}) yanıtlar
+// sorguları gereksiz yere yeniden çizdirip testi yavaşlatıyordu: onlar iyi biçimli boş zarfa çevrilir.
+async function shaped(handler: (url: string) => Response, url: string): Promise<Response> {
+  const res = await handler(url);
+  if (url.startsWith("/api/logs?")) return res;
+  const body = (await res.clone().json().catch(() => null)) as { data?: { rows?: unknown } } | null;
+  return body?.data && !Array.isArray(body.data) && Array.isArray(body.data.rows) ? empty() : res;
+}
+
 function setup(handler: (url: string) => Response, path = "/logs?range=24h") {
-  const fetchMock = vi.fn(async (url: string) => handler(url));
+  const fetchMock = vi.fn((url: string) => shaped(handler, url));
   vi.stubGlobal("fetch", fetchMock);
   const qc = new QueryClient();
   render(
@@ -56,18 +69,65 @@ describe("Log Gezgini", () => {
     expect(screen.getByText("ip-2-b")).toBeInTheDocument();
   });
 
-  it("sona ulaşılınca cursor ile ikinci istek atılır, next boşken atılmaz", async () => {
+  it("sayfalama: Sonraki imleçle ikinci sayfayı getirir, Önceki geri döner, son sayfada Sonraki kapanır", async () => {
     const { logCalls } = setup((u) =>
       u.includes("cursor=2-b") ? ok({ rows: mk(["3-c"]), next: "" }) : ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }),
     );
-    expect(await screen.findByText("ip-3-c")).toBeInTheDocument();
-    expect(screen.getByText("ip-1-a")).toBeInTheDocument();
+    expect(await screen.findByText("ip-1-a")).toBeInTheDocument();
+    const pager = screen.getByRole("navigation", { name: "Sayfalama" });
+    expect(within(pager).getByRole("button", { name: "Önceki" })).toBeDisabled();
+    expect(pager).toHaveTextContent("1");
+    expect(screen.getByText("1–2 log gösteriliyor")).toBeInTheDocument();
+    // Sonraki sayfa istenmeden atılmaz (sonsuz kaydırma yok).
     await new Promise((r) => setTimeout(r, 50));
-    const calls = logCalls();
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toContain("limit=200");
-    expect(calls[0]).not.toContain("cursor=");
-    expect(calls[1]).toContain("cursor=2-b");
+    expect(logCalls()).toHaveLength(1);
+    expect(logCalls()[0]).toContain("limit=50");
+    expect(logCalls()[0]).not.toContain("cursor=");
+
+    fireEvent.click(within(pager).getByRole("button", { name: "Sonraki" }));
+    expect(await screen.findByText("ip-3-c")).toBeInTheDocument();
+    expect(screen.queryByText("ip-1-a")).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Sayfalama" }).querySelector("[aria-current=page]")).toHaveTextContent("2");
+    expect(screen.getByText("51–51 log gösteriliyor")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sonraki" })).toBeDisabled();
+    expect(logCalls()[1]).toContain("cursor=2-b");
+
+    fireEvent.click(screen.getByRole("button", { name: "Önceki" }));
+    expect(await screen.findByText("ip-1-a")).toBeInTheDocument();
+    expect(screen.queryByText("ip-3-c")).toBeNull();
+    expect(screen.getByRole("button", { name: "Önceki" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sonraki" })).toBeEnabled();
+  });
+
+  it("süzgeç değişince 1. sayfaya dönülür ve imleç gönderilmez", async () => {
+    const { logCalls } = setup((u) =>
+      u.includes("cursor=2-b") ? ok({ rows: mk(["3-c"]), next: "" }) : ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }),
+    );
+    await screen.findByText("ip-1-a");
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    await screen.findByText("ip-3-c");
+    fireEvent.change(screen.getByLabelText("Alan"), { target: { value: "srcip" } });
+    fireEvent.change(screen.getByLabelText("Değer"), { target: { value: "10.0.0.1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ekle" }));
+    expect(await screen.findByText("ip-1-a")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Sayfalama" }).querySelector("[aria-current=page]")).toHaveTextContent("1");
+    const last = logCalls().at(-1)!;
+    expect(last).toContain("f=srcip%3A10.0.0.1");
+    expect(last).not.toContain("cursor=");
+  });
+
+  it("sayfa boyutu değişince 1. sayfaya dönülür", async () => {
+    const { logCalls } = setup((u) =>
+      u.includes("cursor=2-b") ? ok({ rows: mk(["3-c"]), next: "" }) : ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }),
+    );
+    await screen.findByText("ip-1-a");
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    await screen.findByText("ip-3-c");
+    fireEvent.change(screen.getByRole("combobox", { name: "Sayfa boyutu" }), { target: { value: "100" } });
+    expect(await screen.findByText("ip-1-a")).toBeInTheDocument();
+    const last = logCalls().at(-1)!;
+    expect(last).toContain("limit=100");
+    expect(last).not.toContain("cursor=");
   });
 
   it("filtre çipi eklemek URL'yi ve isteği değiştirir", async () => {
@@ -90,7 +150,7 @@ describe("Log Gezgini", () => {
   });
 
   it("400 hata mesajı filtre çubuğunda görünür", async () => {
-    setup(() => bad(400, "geçersiz alan: x"));
+    setup((u) => (u.startsWith("/api/logs?") ? bad(400, "geçersiz alan: x") : empty()));
     expect(await screen.findByRole("alert")).toHaveTextContent("geçersiz alan: x");
     expect(screen.getByText("Log Gezgini")).toBeInTheDocument();
   });
@@ -185,9 +245,9 @@ describe("Log Gezgini", () => {
     expect(screen.getByText("ip-N-new")).toBeInTheDocument();
   });
 
-  it("hızlı iki sona-ulaşma sayfayı iki kez eklemez", async () => {
+  it("Sonraki'ye hızlı iki tıklama aynı sayfayı iki kez istemez", async () => {
     let release: (r: Response) => void = () => {};
-    const { logCalls, fetchMock } = setup((u) =>
+    const { fetchMock } = setup((u) =>
       u.includes("cursor=2-b")
         ? (new Promise<Response>((res) => {
             release = res;
@@ -195,16 +255,14 @@ describe("Log Gezgini", () => {
         : ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }),
     );
     await screen.findByText("ip-1-a");
-    await waitFor(() => expect(logCalls()).toHaveLength(2));
-    const scroller = document.querySelector(".vtable-scroll") as HTMLElement;
-    fireEvent.scroll(scroller);
-    fireEvent.scroll(scroller);
+    const next = screen.getByRole("button", { name: "Sonraki" });
+    fireEvent.click(next);
+    fireEvent.click(next);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sonraki" })).toBeDisabled());
     release(ok({ rows: mk(["3-c"]), next: "" }));
     await screen.findByText("ip-3-c");
-    await new Promise((r) => setTimeout(r, 50));
     expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes("cursor=2-b"))).toHaveLength(1);
-    expect(screen.getAllByText("ip-3-c")).toHaveLength(1);
-    expect(screen.getAllByText("ip-1-a")).toHaveLength(1);
+    expect(screen.getByRole("navigation", { name: "Sayfalama" }).querySelector("[aria-current=page]")).toHaveTextContent("2");
   });
 
   it("detayda extra nesnesi extra.<anahtar> satırlarına açılır, [object Object] yok", async () => {
@@ -224,7 +282,7 @@ describe("Log Gezgini", () => {
     expect(document.body.textContent).not.toContain("[object Object]");
   });
 
-  it("sonraki sayfa hata verirse yüklü satırlar kalır, Tekrar dene yeniden dener", async () => {
+  it("sonraki sayfa hata verirse tabloda hata + Tekrar dene çıkar, Önceki geri döner", async () => {
     let fail = true;
     const { logCalls } = setup((u) =>
       u.includes("cursor=2-b")
@@ -233,13 +291,26 @@ describe("Log Gezgini", () => {
           : ok({ rows: mk(["3-c"]), next: "" })
         : ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }),
     );
+    await screen.findByText("ip-1-a");
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
     expect(await screen.findByText("sunucu hatası")).toBeInTheDocument();
-    expect(screen.getByText("ip-1-a")).toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
     expect(await screen.findByText("ip-3-c")).toBeInTheDocument();
     expect(screen.queryByText("sunucu hatası")).toBeNull();
     expect(logCalls().length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("ilk sayfa 5xx hatasında tabloda hata ve Tekrar dene görünür; tekrar deneyince satırlar gelir", async () => {
+    let fail = true;
+    setup((u) => (u.startsWith("/api/logs?") && fail ? bad(503, "sunucu hazır değil") : ok({ rows: mk(["1-a"]), next: "" })));
+    const alert = await screen.findByRole("alert", {}, { timeout: 4000 });
+    expect(alert).toHaveTextContent("sunucu hazır değil");
+    expect(within(alert).getByRole("button", { name: "Tekrar dene" })).toBeInTheDocument();
+    fail = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Tekrar dene" }));
+    // 5xx'te sorgu bir kez daha dener (geri çekilme 1 sn): bütçe ona göre.
+    expect(await screen.findByText("ip-1-a", {}, { timeout: 4000 })).toBeInTheDocument();
   });
 
   it("detay 404 ise log bulunamadı gösterilir", async () => {
@@ -403,6 +474,31 @@ describe("Discover düzeni", () => {
     expect(loc.get("range")).toBeNull();
   });
 
+  it("histogram klavyeyle kullanılır: oklar kova seçer, Enter o kovaya yakınlaştırır", async () => {
+    setup(discover);
+    const hist = await screen.findByTestId("histogram");
+    await waitFor(() => expect(hist.getAttribute("data-buckets")).toBe("10"));
+    fireEvent.focus(hist);
+    fireEvent.keyDown(hist, { key: "ArrowRight" });
+    fireEvent.keyDown(hist, { key: "ArrowRight" });
+    fireEvent.keyDown(hist, { key: "Enter" });
+    const loc = new URLSearchParams(screen.getByTestId("loc").textContent!);
+    const from = 1_000_000 * 60_000;
+    expect(loc.get("from")).toBe(String(from + 2 * 60_000));
+    expect(loc.get("to")).toBe(String(from + 3 * 60_000));
+    expect(loc.get("range")).toBeNull();
+  });
+
+  it("histogram yüklenemezse Tekrar dene düğmesi çıkar", async () => {
+    let fail = true;
+    setup((u) => (u.startsWith("/api/stats/timeseries") ? (fail ? bad(500, "iç hata") : discover(u)) : discover(u)));
+    const alert = await screen.findByText(/Zaman çizelgesi yüklenemedi/);
+    const box = alert.closest("[role=alert]") as HTMLElement;
+    fail = false;
+    fireEvent.click(within(box).getByRole("button", { name: "Tekrar dene" }));
+    expect(await screen.findByTestId("histogram")).toBeInTheDocument();
+  });
+
   it("detay panelinde JSON sekmesi ham alanları gösterir, Hariç tut ≠ çipi ekler", async () => {
     setup((u) => (u.startsWith("/api/logs/") ? ok({ id: "1-a", ts, srcip: "10.1.1.1", action: "deny" }) : discover(u)));
     fireEvent.click(await screen.findByText("ip-1-a"));
@@ -418,19 +514,26 @@ describe("Discover düzeni", () => {
 });
 
 describe("Tutarlı düzen: alt bilgi, sayfa boyutu, dışa aktarma", () => {
-  it("alt bilgi yüklenen satır sayısını ve sayfa boyutu seçimini gösterir; boyut değişince limit değişir", async () => {
+  it("alt bilgi aralığı ve sayfa boyutu seçimini gösterir; süzgeçsiz 24 sa görünümde toplam bilinir", async () => {
     const { logCalls } = setup(withCounts(mk(["1-a", "2-b"])));
-    expect(await screen.findByText("2 log gösteriliyor")).toBeInTheDocument();
+    expect(await screen.findByText("1–2 / 3.460 log gösteriliyor")).toBeInTheDocument();
     const sel = screen.getByRole("combobox", { name: "Sayfa boyutu" });
-    expect(sel).toHaveValue("200");
-    fireEvent.change(sel, { target: { value: "50" } });
-    await waitFor(() => expect(logCalls().some((u) => u.includes("limit=50"))).toBe(true));
+    expect(sel).toHaveValue("50");
+    expect(within(sel).getAllByRole("option").map((o) => o.textContent)).toEqual(["25 / sayfa", "50 / sayfa", "100 / sayfa"]);
+    fireEvent.change(sel, { target: { value: "25" } });
+    await waitFor(() => expect(logCalls().some((u) => u.includes("limit=25"))).toBe(true));
+  });
+
+  it("süzgeç varsa toplam dürüstçe bilinmez: yalnız aralık yazar", async () => {
+    setup(withCounts(mk(["1-a", "2-b"])), "/logs?range=24h&f=srcip:10.0.0.1");
+    expect(await screen.findByText("1–2 log gösteriliyor")).toBeInTheDocument();
+    expect(screen.queryByText(/\/ 3\.460/)).toBeNull();
   });
 
   it("Dışa Aktar: geçerli süzgeçle sayfalar ve başlık + satırlarla CSV indirir", async () => {
     const dl = vi.spyOn(csv, "downloadText").mockImplementation(() => {});
     const { logCalls } = setup(withCounts(mk(["1-a", "2-b"])), "/logs?range=24h&f=srcip:10.0.0.1");
-    await screen.findByText("2 log gösteriliyor");
+    await screen.findByText("1–2 log gösteriliyor");
     fireEvent.click(screen.getByRole("button", { name: "Dışa Aktar" }));
     await waitFor(() => expect(dl).toHaveBeenCalledTimes(1));
     const [name, text] = dl.mock.calls[0] as [string, string];
@@ -440,5 +543,43 @@ describe("Tutarlı düzen: alt bilgi, sayfa boyutu, dışa aktarma", () => {
     expect(lines).toHaveLength(3);
     const exportCall = logCalls().find((u) => u.includes("limit=500"))!;
     expect(exportCall).toContain("f=srcip%3A10.0.0.1");
+  });
+
+  it("Dışa aktarma sürerken sayfadan ayrılınca istek iptal edilir, indirme ve yeni istek olmaz", async () => {
+    const dl = vi.spyOn(csv, "downloadText").mockImplementation(() => {});
+    let release: (r: Response) => void = () => {};
+    const signals: (AbortSignal | undefined)[] = [];
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((u: string, init?: RequestInit) => {
+        calls.push(u);
+        if (u.startsWith("/api/logs?") && u.includes("limit=500")) {
+          signals.push(init?.signal ?? undefined);
+          return u.includes("cursor=2-b")
+            ? new Promise<Response>((res) => {
+                release = res;
+              })
+            : Promise.resolve(ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }));
+        }
+        return shaped(() => ok({ rows: mk(["1-a"]), next: "" }), u);
+      }),
+    );
+    const { unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/logs?range=24h"]}>
+          <LogsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("ip-1-a");
+    fireEvent.click(screen.getByRole("button", { name: "Dışa Aktar" }));
+    await waitFor(() => expect(calls.some((u) => u.includes("cursor=2-b"))).toBe(true));
+    unmount();
+    expect(signals[1]?.aborted).toBe(true);
+    release(ok({ rows: mk(["3-c"]), next: "" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(dl).not.toHaveBeenCalled();
+    expect(calls.filter((u) => u.includes("limit=500"))).toHaveLength(2);
   });
 });

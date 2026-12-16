@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { CalendarDays, Check } from "lucide-react";
 import type { DateRange } from "react-day-picker";
 import { useGlobalFilter } from "../lib/useGlobalFilter";
@@ -6,10 +6,13 @@ import { useT, type TKey } from "../i18n";
 import { MAX_SPAN, type Range } from "../lib/filter";
 import { cn } from "../lib/cn";
 import { Button } from "./ui/button";
-import { Calendar } from "./ui/calendar";
+import { Skeleton } from "./ui/skeleton";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+
+// react-day-picker yalnız özel aralık açıkken (pencere açılınca) yüklenir.
+const Calendar = lazy(() => import("./ui/calendar").then((m) => ({ default: m.Calendar })));
 
 const OPTIONS: [Range, TKey][] = [
   ["1h", "range.1h"],
@@ -91,17 +94,19 @@ export function TimeRangePicker() {
           </div>
           <div className="flex flex-col gap-2 sm:border-l sm:border-border sm:pl-3">
             <div className="text-xs font-medium text-muted">{t("range.customTitle")}</div>
-            <Calendar
-              mode="range"
-              numberOfMonths={1}
-              selected={selected}
-              defaultMonth={f ?? new Date(filter.from)}
-              weekStartsOn={lang === "tr" ? 1 : 0}
-              onSelect={(r) => {
-                setFrom(r?.from ? toInput(r.from.getTime()) : "");
-                setTo(r?.to ? toInput(r.to.getTime()) : "");
-              }}
-            />
+            <Suspense fallback={<Skeleton className="h-[260px] w-[252px]" />}>
+              <Calendar
+                mode="range"
+                numberOfMonths={1}
+                selected={selected}
+                defaultMonth={f ?? new Date(filter.from)}
+                weekStartsOn={lang === "tr" ? 1 : 0}
+                onSelect={(r) => {
+                  setFrom(r?.from ? toInput(r.from.getTime()) : "");
+                  setTo(r?.to ? toInput(r.to.getTime()) : "");
+                }}
+              />
+            </Suspense>
             <div className="flex gap-2">
               <div className="flex flex-1 flex-col gap-1">
                 <Label htmlFor="range-from">{t("range.from")}</Label>

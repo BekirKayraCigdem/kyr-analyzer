@@ -116,6 +116,9 @@ func (s *server) summary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, analytic(f, src, 0, toSummary(sum)))
 }
 
+// severityGroupMax group=severity için en geniş aralıktır (ham logs taraması).
+const severityGroupMax = 7 * 24 * time.Hour
+
 func (s *server) timeseries(w http.ResponseWriter, r *http.Request) {
 	now := s.Now()
 	q := r.URL.Query()
@@ -126,6 +129,15 @@ func (s *server) timeseries(w http.ResponseWriter, r *http.Request) {
 	}
 	src := query.ChooseSeries(f, now)
 	if store.NeedsRawSeries(q.Get("group")) {
+		// Ham tarama pahalıdır: type zorunlu, aralık sınırlı.
+		if q.Get("type") == "" {
+			s.fail(w, r, &query.Error{Msg: "severity grouping requires type"})
+			return
+		}
+		if f.To.Sub(f.From) > severityGroupMax {
+			s.fail(w, r, &query.Error{Msg: "severity grouping is limited to 7 days"})
+			return
+		}
 		src = query.Raw
 	}
 	f = query.Snap(f, src)

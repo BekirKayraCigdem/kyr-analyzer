@@ -1,14 +1,13 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, CircleEllipsis, Globe, Layers, Settings, ShieldAlert, Users, type LucideIcon } from "lucide-react";
 import { useT, type TKey } from "../../i18n";
 import { formatInt, formatMax1 } from "../../lib/format";
 import { buildSeries } from "../../lib/series";
-import { apiGet } from "../../api/client";
-import type { SeriesPoint, TypeCount } from "../../api/types";
+import type { SeriesPoint } from "../../api/types";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
 import { Segmented } from "../../components/ui/segmented";
 import { StatCard, StatTabs, type StatDelta } from "../../components/ui/stat-card";
+import { useLogCounts } from "./useLogCounts";
 import { LOG_TABS, tabCount, type LogTab, type LogTabId, type TrafficSub } from "./tabs";
 
 type Props = { active: LogTabId; sub: TrafficSub; onTab: (id: LogTabId) => void; onSub: (s: TrafficSub) => void };
@@ -46,11 +45,7 @@ function trend(spark: number[], tab: LogTab): StatDelta | undefined {
 // Log kategorileri: eşit genişlikli StatCard sekmeleri (sayı: son 24 sa türü sayımı; çizgi/eğilim: seçili aralık, type bazlı).
 export function LogTabs({ active, sub, onTab, onSub }: Props) {
   const { t } = useT();
-  const counts = useQuery({
-    queryKey: ["log-counts"],
-    queryFn: () => apiGet<{ data: TypeCount[] }>("/api/logs/counts").then((r) => r.data),
-    refetchInterval: 60_000,
-  });
+  const counts = useLogCounts();
   const ts = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { group: "type" });
   const meta = ts.data?.meta;
   const sparks = useMemo(() => {
@@ -86,6 +81,7 @@ export function LogTabs({ active, sub, onTab, onSub }: Props) {
               sparkColor={tab.id === "security" ? "var(--sev-critical)" : undefined}
               delta={spark ? trend(spark, tab) : undefined}
               deltaLabel={t("log.tabDelta")}
+              controls="logs-panel"
               selected={tab.id === active}
               onSelect={(id) => onTab(id as LogTabId)}
             />

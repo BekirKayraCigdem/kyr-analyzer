@@ -3,7 +3,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Switch } from "./switch";
 import { Label } from "./label";
-import { Checkbox } from "./checkbox";
 import { Input } from "./input";
 import { SeverityBadge } from "../SeverityBadge";
 import { normalizeSeverity } from "../../lib/severity";
@@ -30,15 +29,15 @@ describe("form bileşenleri", () => {
     expect(sw).toHaveAttribute("aria-checked", "false");
   });
 
-  it("Checkbox ve Input etiketle bulunur", () => {
+  it("Input etiketle bulunur", () => {
     render(
       <>
-        <Checkbox id="c" />
         <Label htmlFor="c">Hatırla</Label>
+        <Input id="c" />
         <Input aria-label="Ad" aria-invalid />
       </>,
     );
-    expect(screen.getByRole("checkbox", { name: "Hatırla" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Hatırla")).toBeInTheDocument();
     expect(screen.getByLabelText("Ad")).toHaveAttribute("aria-invalid", "true");
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createColumnHelper,
@@ -117,19 +117,39 @@ function AddDialog({ onDone, onClose }: { onDone: (password?: string) => void; o
   );
 }
 
-function DeleteDialog({ user, onConfirm, onClose }: { user: UserRow; onConfirm: () => void; onClose: () => void }) {
+function DeleteDialog({
+  user,
+  onConfirm,
+  onClose,
+  returnFocus,
+}: {
+  user: UserRow;
+  onConfirm: () => void;
+  onClose: () => void;
+  returnFocus: () => HTMLElement | null;
+}) {
   const { t } = useT();
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent aria-describedby={undefined}>
-        <DialogTitle>{t("common.delete")}</DialogTitle>
+      <DialogContent
+        aria-describedby={undefined}
+        // Menü öğesi kapanınca kaybolur: odak, satırın "…" düğmesine (silindiyse "Kullanıcı ekle"ye) döner.
+        onCloseAutoFocus={(e) => {
+          const el = returnFocus();
+          if (el) {
+            e.preventDefault();
+            el.focus();
+          }
+        }}
+      >
+        <DialogTitle>{t("users.deleteTitle")}</DialogTitle>
         <p className="m-0 text-sm">{t("users.confirmDelete", { name: user.username })}</p>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t("common.dismiss")}
           </Button>
           <Button variant="destructive" onClick={onConfirm}>
-            {t("common.delete")}
+            {t("users.deleteAction")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -155,6 +175,10 @@ export function UsersPage() {
   const qc = useQueryClient();
   const { me } = useMe();
   const [error, setError] = useState("");
+  // Hata iletisinde "Tekrar dene": son denenen işlem yeniden çalıştırılır.
+  const lastAction = useRef<(() => Promise<unknown>) | null>(null);
+  const triggers = useRef(new Map<string, HTMLElement>());
+  const addBtn = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<UserRow | null>(null);
@@ -165,6 +189,7 @@ export function UsersPage() {
   });
 
   async function run(fn: () => Promise<unknown>) {
+    lastAction.current = fn;
     setError("");
     try {
       await fn();
@@ -210,7 +235,18 @@ export function UsersPage() {
 
   return (
     <div className="users grid gap-3">
-      {error && <FormError>{error}</FormError>}
+      {error && (
+        <FormError>
+          <span className="flex flex-wrap items-center gap-2">
+            {error}
+            {lastAction.current && (
+              <Button variant="outline" size="sm" onClick={() => void run(lastAction.current!)}>
+                {t("common.retry")}
+              </Button>
+            )}
+          </span>
+        </FormError>
+      )}
       <Panel
         title={t("nav.sub.users")}
         testId="users"
@@ -220,7 +256,7 @@ export function UsersPage() {
         onRetry={() => void users.refetch()}
         empty={!!users.data && list.length === 0}
         aside={
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button ref={addBtn} size="sm" onClick={() => setAdding(true)}>
             <UserPlus size={14} aria-hidden="true" />
             {t("users.add")}
           </Button>
@@ -263,7 +299,16 @@ export function UsersPage() {
                     <td className="row-actions px-2 py-1 text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("users.rowActions", { name: u.username })}>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label={t("users.rowActions", { name: u.username })}
+                            ref={(el) => {
+                              if (el) triggers.current.set(u.username, el);
+                              else triggers.current.delete(u.username);
+                            }}
+                          >
                             <MoreHorizontal size={16} aria-hidden="true" />
                           </Button>
                         </DropdownMenuTrigger>
@@ -300,6 +345,7 @@ export function UsersPage() {
       {deleting && (
         <DeleteDialog
           user={deleting}
+          returnFocus={() => triggers.current.get(deleting.username) ?? addBtn.current}
           onClose={() => setDeleting(null)}
           onConfirm={() => {
             const u = deleting;

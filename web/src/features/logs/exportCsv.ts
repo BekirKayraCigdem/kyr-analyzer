@@ -27,17 +27,17 @@ export async function collectRows(
   const rows: LogRow[] = [];
   let cursor = "";
   for (;;) {
+    if (opts.signal?.aborted) throw new DOMException("aborted", "AbortError");
     const p = new URLSearchParams(params);
     p.set("limit", String(Math.min(PAGE, max - rows.length)));
     p.set("columns", columns.join(","));
     p.delete("cursor");
     if (cursor) p.set("cursor", cursor);
-    const page = await apiGet<{ data: LogPage }>("/api/logs", p).then((r) => r.data);
+    const page = await apiGet<{ data: LogPage }>("/api/logs", p, opts.signal).then((r) => r.data);
     rows.push(...page.rows);
     opts.onProgress?.(rows.length);
     if (!page.next || page.rows.length === 0) return { rows, capped: false };
     if (rows.length >= max) return { rows, capped: true };
-    if (opts.signal?.aborted) throw new DOMException("aborted", "AbortError");
     cursor = page.next;
   }
 }

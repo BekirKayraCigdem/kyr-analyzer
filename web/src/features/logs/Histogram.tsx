@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { BarChart3 } from "lucide-react";
 import { apiGet } from "../../api/client";
 import type { Envelope, SeriesPoint } from "../../api/types";
+import { Button } from "../../components/ui/button";
 import { Card, CardHeader, CardTitle } from "../../components/ui/card";
 import { Skeleton } from "../../components/ui/skeleton";
 import { useT } from "../../i18n";
@@ -106,9 +107,14 @@ export function Histogram({ params, onBrush }: { params: URLSearchParams; onBrus
   let body: React.ReactNode;
   if (q.error && !q.data) {
     body = (
-      <p role="status" className="m-0 py-6 text-center text-sm text-muted">
-        {t("hist.error")}: {translateServerMessage(q.error.message, lang)}
-      </p>
+      <div role="alert" className="flex flex-col items-center gap-2 py-4 text-center text-sm text-muted">
+        <p className="m-0">
+          {t("hist.error")}: {translateServerMessage(q.error.message, lang)}
+        </p>
+        <Button variant="outline" size="sm" onClick={() => void q.refetch()}>
+          {t("common.retry")}
+        </Button>
+      </div>
     );
   } else if (q.isLoading) {
     body = <Skeleton className="h-24 w-full" />;
@@ -124,9 +130,32 @@ export function Histogram({ params, onBrush }: { params: URLSearchParams; onBrus
       <>
         <div
           ref={box}
-          role="img"
+          role="group"
+          tabIndex={0}
           aria-label={t("hist.label")}
+          aria-describedby="hist-live"
           data-testid="histogram"
+          onKeyDown={(e) => {
+            // Klavye: oklar kovalar arasında gezer, Enter/Boşluk seçili kovaya yakınlaştırır (fare fırçasının karşılığı).
+            const last = buckets.length - 1;
+            const cur = hover ?? (e.key === "ArrowLeft" || e.key === "End" ? last + 1 : -1);
+            let nx: number | null = null;
+            if (e.key === "ArrowRight") nx = Math.min(last, cur + 1);
+            else if (e.key === "ArrowLeft") nx = Math.max(0, cur - 1);
+            else if (e.key === "Home") nx = 0;
+            else if (e.key === "End") nx = last;
+            else if ((e.key === "Enter" || e.key === " ") && hover !== null) {
+              e.preventDefault();
+              const [from, to] = bucketRange(buckets.map((x) => x.t), step, hover, hover);
+              onBrush(from, to);
+              return;
+            }
+            if (nx === null) return;
+            e.preventDefault();
+            setHover(nx);
+          }}
+          onFocus={() => setHover((h) => h ?? 0)}
+          onBlur={() => setHover(null)}
           data-buckets={n}
           onMouseDown={(e) => {
             if (e.button !== 0) return;
@@ -173,7 +202,7 @@ export function Histogram({ params, onBrush }: { params: URLSearchParams; onBrus
       <CardHeader className="pb-1">
         <CardTitle>{t("hist.title")}</CardTitle>
         <div className="flex items-center gap-3 text-xs text-muted">
-          <span aria-live="polite" className="num hidden min-[560px]:inline">
+          <span id="hist-live" aria-live="polite" className="num hidden min-[560px]:inline">
             {hb ? t("hist.bucket", { time: formatDateTime(hb.t), allowed: formatInt(hb.allowed), blocked: formatInt(hb.blocked) }) : t("hist.hint")}
           </span>
           <span aria-hidden="true" className="flex items-center gap-1.5">

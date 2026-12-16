@@ -594,7 +594,7 @@ func (f *fakeStore) TypeCounts(ctx context.Context, now time.Time) ([]store.Type
 func TestTimeseries_SeverityForcesRaw(t *testing.T) {
 	e := newEnv(t)
 	ck := e.login(t)
-	w := e.do("GET", "/api/stats/timeseries?group=severity&"+rangeQ(24*time.Hour), "", "", ck)
+	w := e.do("GET", "/api/stats/timeseries?group=severity&type=utm&"+rangeQ(24*time.Hour), "", "", ck)
 	if w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -607,5 +607,23 @@ func TestTimeseries_SeverityForcesRaw(t *testing.T) {
 	e.do("GET", "/api/stats/timeseries?group=devid&"+rangeQ(24*time.Hour), "", "", ck)
 	if e.fs.gotSrc == query.Raw {
 		t.Fatal("devid group ham kaynağı zorlamamalı")
+	}
+}
+
+func TestTimeseries_SeverityGuards(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	cases := []struct{ name, q, msg string }{
+		{"type yok", "group=severity&" + rangeQ(time.Hour), "severity grouping requires type"},
+		{"8 gün", "group=severity&type=utm&" + rangeQ(8*24*time.Hour), "severity grouping is limited to 7 days"},
+	}
+	for _, tc := range cases {
+		w := e.do("GET", "/api/stats/timeseries?"+tc.q, "", "", ck)
+		if w.Code != 400 || decode(t, w)["error"] != tc.msg {
+			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body)
+		}
+	}
+	if w := e.do("GET", "/api/stats/timeseries?group=severity&type=utm&"+rangeQ(7*24*time.Hour), "", "", ck); w.Code != 200 {
+		t.Errorf("7 gün: %d %s", w.Code, w.Body)
 	}
 }

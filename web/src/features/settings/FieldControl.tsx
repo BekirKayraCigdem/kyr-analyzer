@@ -8,10 +8,10 @@ import { useT } from "../../i18n";
 import { defHelp, defLabel, optLabel, unitLabel } from "./defText";
 import { RulesEditor } from "./RulesEditor";
 
-type Props = { def: SettingDef; value: unknown; onChange: (v: unknown) => void; applying: boolean };
+type Props = { def: SettingDef; value: unknown; onChange: (v: unknown) => void; applying: boolean; error?: string; onBlur?: () => void };
 
 // Tek ayar satırı: solda etiket + yardım metni, sağda denetim. Dar ekranda alt alta dizilir.
-export function FieldControl({ def, value, onChange, applying }: Props) {
+export function FieldControl({ def, value, onChange, applying, error, onBlur }: Props) {
   const { t } = useT();
   const id = `set-${def.key}`;
   const pending = def.key === "retention.disk_cap_gb" && value === 0;
@@ -28,6 +28,9 @@ export function FieldControl({ def, value, onChange, applying }: Props) {
             max={def.max ?? undefined}
             placeholder={pending ? t("sys.computing") : undefined}
             value={pending || value === "" ? "" : String(value)}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${id}-err` : undefined}
+            onBlur={onBlur}
             onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))}
           />
           {def.unit && <span className="unit text-sm text-muted">{unitLabel(t, def.unit)}</span>}
@@ -66,6 +69,11 @@ export function FieldControl({ def, value, onChange, applying }: Props) {
           {control}
           {applying && <Badge variant="warning">{t("settings.applying")}</Badge>}
         </div>
+        {error && (
+          <p id={`${id}-err`} role="alert" className="field-error m-0 text-xs text-danger-text">
+            {error}
+          </p>
+        )}
         {rawOff && <p className="field-warn m-0 text-xs text-danger-text">{t("settings.rawWarn")}</p>}
       </div>
     </div>

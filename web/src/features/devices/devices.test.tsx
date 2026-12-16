@@ -132,8 +132,8 @@ describe("UDP uyarısı", () => {
     render(<DeviceTable rows={[mk("A", "fw-A", "udp"), mk("B", "fw-B", "tcp")]} now={0} onSelect={() => {}} />);
     const a = screen.getByText("fw-A", { selector: "td strong" }).closest("tr")!;
     const b = screen.getByText("fw-B", { selector: "td strong" }).closest("tr")!;
-    expect(a.querySelector(".badge-warn")).toHaveTextContent("UDP");
-    expect(b.querySelector(".badge-warn")).toBeNull();
+    expect(within(a).getByText("UDP")).toBeInTheDocument();
+    expect(within(b).queryByText("UDP")).toBeNull();
   });
 });
 
@@ -285,9 +285,21 @@ describe("Cihaz yönetimi", () => {
     const calls = setupAdmin({ devices: [{ ...dev("A", 1000), devid: "A", status: "active" }, { ...dev("B", 1000), devid: "B", status: "blocked" }] });
     const rowOf = async (id: string) => (await screen.findAllByText(id, { selector: "td:nth-child(2)" }))[0].closest("tr")!;
     fireEvent.click(within(await rowOf("A")).getByRole("button", { name: "Engelle" }));
+    // Onay penceresi cihazı adıyla söyler; onaylanmadan PATCH gitmez.
+    let dlg = await screen.findByRole("dialog", { name: /engellensin mi/ });
+    expect(within(dlg).getByText(/engellenecek/)).toBeInTheDocument();
+    expect(calls).toHaveLength(0);
+    fireEvent.click(within(dlg).getByRole("button", { name: "İptal" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls).toHaveLength(0);
+    fireEvent.click(within(await rowOf("A")).getByRole("button", { name: "Engelle" }));
+    dlg = await screen.findByRole("dialog", { name: /engellensin mi/ });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Cihazı engelle" }));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]).toMatchObject({ method: "PATCH", url: "/api/devices/A", body: { status: "blocked" } });
     fireEvent.click(within(await rowOf("B")).getByRole("button", { name: "Engeli kaldır" }));
+    dlg = await screen.findByRole("dialog", { name: /engel kaldırılsın mı/ });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Engeli kaldır" }));
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1]).toMatchObject({ method: "PATCH", url: "/api/devices/B", body: { status: "active" } });
   });

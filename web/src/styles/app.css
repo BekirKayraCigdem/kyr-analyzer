@@ -125,7 +125,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 .user-menu { position: relative; }
 .user-popover { left: auto; right: 0; min-width: 200px; }
 .user-popover p { margin: 4px 8px; }
-.badge-warn { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 500; color: var(--warning); border: 1px solid var(--warning); background: color-mix(in srgb, var(--warning) 10%, transparent); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

@@ -43,14 +43,16 @@ export function useAcceptMode(): string {
 }
 
 // Son 24 saatin cihaz başına etkinliği. Küresel zaman/cihaz filtresinden bağımsızdır; saat sınırına
-// hizalı `from` ile 24 kova tam olur, `to` dakikaya yuvarlanır (anahtar dakikada bir değişir).
+// hizalı `from` ile 24 kova tam olur; anahtar yalnız saatte bir değişir (önbellekte kayıt birikmez),
+// güncellik refetchInterval ile sağlanır ve `to` her istekte dakikaya yuvarlanarak güncel alınır.
 export function useDeviceActivity(now: number) {
   const from = hourStartOf(now) - (HOURS - 1) * 3_600_000;
   const to = Math.floor(now / 60_000) * 60_000;
   return useQuery({
-    queryKey: ["devices-activity", from, to],
+    queryKey: ["devices-activity", from],
     queryFn: () => apiGet<Envelope<SeriesPoint[]>>("/api/stats/timeseries", new URLSearchParams({ from: String(from), to: String(to), group: "devid" })),
     placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
     retry: false,
   });
 }

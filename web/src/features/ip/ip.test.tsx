@@ -59,7 +59,7 @@ describe("IP kartı", () => {
   it("opens card from log row and shows identity", async () => {
     setup(info());
     fireEvent.click(screen.getByRole("button", { name: "185.1.2.3" }));
-    expect(await screen.findByText("Almanya · Frankfurt (Hessen)")).toBeInTheDocument();
+    expect(await screen.findByText("Almanya · Frankfurt (Hessen)", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText("AS24940 Hetzner Online GmbH")).toBeInTheDocument();
     expect(screen.getByText(/1\.240 kayıt/)).toBeInTheDocument();
     expect(screen.getByText("IP verisi: DB-IP.com")).toBeInTheDocument();

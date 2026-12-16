@@ -45,7 +45,12 @@ describe("sayfa kiti", () => {
         <StatCard id="b" label="B" value="2" selected={false} onSelect={onSelect} />
       </StatTabs>,
     );
+    screen.getByRole("tab", { name: /A/ }).focus();
     fireEvent.keyDown(screen.getByRole("tab", { name: /A/ }), { key: "ArrowRight" });
+    // elle etkinleştirme: ok yalnız odağı taşır, seçmez
+    expect(screen.getByRole("tab", { name: /B/ })).toHaveFocus();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: /B/ }));
     expect(onSelect).toHaveBeenCalledWith("b");
   });
 

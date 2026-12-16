@@ -27,9 +27,10 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   throw new ApiError(res.status, msg);
 }
 
-export async function apiGet<T>(path: string, params?: URLSearchParams): Promise<T> {
+// signal: istek sürerken iptal (ör. CSV dışa aktarma); iptalde fetch AbortError ile reddeder.
+export async function apiGet<T>(path: string, params?: URLSearchParams, signal?: AbortSignal): Promise<T> {
   const qs = params && params.toString() ? `?${params.toString()}` : "";
-  const res = await request(path + qs, { method: "GET" });
+  const res = await request(path + qs, { method: "GET", signal });
   return (await res.json()) as T;
 }
 

@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiPut } from "../../api/client";
 import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
-import type { SettingsSchema, SettingsState } from "../../api/types";
+import type { SettingDef, SettingsSchema, SettingsState } from "../../api/types";
 import { AlertTriangle, Check, Save } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { FormError } from "../../components/ui/field";
@@ -47,6 +47,18 @@ export function consequences(body: Record<string, unknown>, old: Record<string, 
   return out;
 }
 
+// İstemci doğrulaması (sayı alanları): sayı mı, disk sınırı ≥ 1 mi, şemadaki min/max içinde mi. Boş dize = geçerli.
+export function validateInt(def: SettingDef, value: unknown, t: T): string {
+  const label = defLabel(t, def);
+  if (typeof value !== "number" || !Number.isFinite(value)) return t("settings.errInt", { label });
+  const min = def.key === "retention.disk_cap_gb" ? Math.max(1, def.min ?? 1) : def.min;
+  if (min !== null && min !== undefined && value < min) {
+    return def.key === "retention.disk_cap_gb" && min === 1 ? t("settings.errMin1", { label }) : t("settings.errMin", { label, min });
+  }
+  if (def.max !== null && value > def.max) return t("settings.errMax", { label, max: def.max });
+  return "";
+}
+
 const DEVICE_PAGE_KEYS = new Set(["devices.accept_mode"]);
 
 type Props = { schema: SettingsSchema; state: SettingsState; used?: number; readOnly?: boolean };
@@ -56,6 +68,7 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
   const qc = useQueryClient();
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   // Onay bekleyen kayıt: veri silen değişikliklerde PUT kullanıcı onaylayana dek gönderilmez.
@@ -63,7 +76,19 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
 
   const cur = (k: string) => (k in edits ? edits[k] : state.values[k]);
   const changed = () => Object.keys(edits).filter((k) => !same(edits[k], state.values[k]));
+  const setFieldError = (k: string, msg: string) =>
+    setFieldErrors((fe) => {
+      if ((fe[k] ?? "") === msg) return fe;
+      const { [k]: _drop, ...rest } = fe;
+      return msg ? { ...rest, [k]: msg } : rest;
+    });
+  const checkField = (k: string, v: unknown) => {
+    const def = schema.defs.find((d) => d.key === k);
+    if (def?.kind === "int") setFieldError(k, validateInt(def, v, t));
+  };
   const set = (k: string, v: unknown) => {
+    // Hata gösteriliyorsa yazdıkça yeniden denetlenir; ilk denetim blur ve kayıt anındadır.
+    if (k in fieldErrors) checkField(k, v);
     setSaved(false);
     setPending(null);
     setEdits((e) => ({ ...e, [k]: v }));
@@ -80,11 +105,21 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
     const keys = changed();
     setError("");
     const body: Record<string, unknown> = {};
+    const errs: Record<string, string> = {};
     for (const k of keys) {
       const def = schema.defs.find((d) => d.key === k);
-      if (def?.kind === "int" && typeof edits[k] !== "number") return setError(t("settings.errInt", { label: defLabel(t, def) }));
-      if (k === "retention.disk_cap_gb" && (edits[k] as number) < 1) return setError(t("settings.errMin1", { label: def ? defLabel(t, def) : k }));
+      const msg = def?.kind === "int" ? validateInt(def, edits[k], t) : "";
+      if (msg) errs[k] = msg;
       body[k] = edits[k];
+    }
+    setFieldErrors(errs);
+    const firstBad = keys.find((k) => errs[k]);
+    if (firstBad) {
+      // Odak ilk geçersiz alana taşınır (gelişmiş bölümdeyse önce açılır).
+      const el = document.getElementById(`set-${firstBad}`);
+      el?.closest("details")?.setAttribute("open", "");
+      el?.focus();
+      return;
     }
     if (keys.length === 0) return;
     const msgs = consequences(body, state.values, used, t);
@@ -108,9 +143,20 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
     }
   };
 
+  const blurCheck = (k: string) => {
+    if (k in edits) checkField(k, edits[k]);
+  };
   const applying = (k: string) => !NO_HOOK.has(k) && !appliedMatches(state.applied[k], state.values[k]);
   const field = (d: SettingsSchema["defs"][number]) => (
-    <FieldControl key={d.key} def={d} value={cur(d.key)} onChange={(v) => set(d.key, v)} applying={applying(d.key)} />
+    <FieldControl
+      key={d.key}
+      def={d}
+      value={cur(d.key)}
+      onChange={(v) => set(d.key, v)}
+      applying={applying(d.key)}
+      error={fieldErrors[d.key]}
+      onBlur={() => blurCheck(d.key)}
+    />
   );
   const profileDef = schema.defs.find((d) => d.key === "profile");
   // Seçilen profil ham mesajı kapatıyorsa uyarı katlı "Gelişmiş" bölümünde kalmaz.

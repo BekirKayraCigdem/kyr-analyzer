@@ -57,6 +57,10 @@ export function Tracker({ data, className, label }: { data: TrackerBlock[]; clas
           />
         ))}
       </div>
+      {/* aria-activedescendant img çocuklarını çoğu ekran okuyucu okumaz: etkin bloğun metni canlı bölgeye yansıtılır. */}
+      <span aria-live="polite" className="sr-only" data-testid="tracker-live">
+        {focused && tip ? tip.tooltip : ""}
+      </span>
       {tip && (
         <div
           role="tooltip"

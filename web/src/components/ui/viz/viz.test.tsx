@@ -47,13 +47,35 @@ describe("Tracker odak", () => {
     fireEvent.keyDown(g, { key: "Home" });
     expect(screen.getByRole("tooltip")).toHaveTextContent("0:00 durum");
   });
+
+  it("etkin bloğun metni aria-live bölgesine yansır; odak dışında boştur", () => {
+    render(<Tracker data={blocks} label="Son 24 saat" />);
+    const g = screen.getByRole("group", { name: "Son 24 saat" });
+    const live = screen.getByTestId("tracker-live");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveTextContent("");
+    fireEvent.focus(g);
+    fireEvent.keyDown(g, { key: "ArrowLeft" });
+    expect(live).toHaveTextContent("22:00 durum");
+    fireEvent.blur(g);
+    expect(live).toHaveTextContent("");
+  });
 });
 
 describe("WorldMap", () => {
-  it("yinelenen anahtar uyarısı yok; mini harita (interactive=false) düğme üretmez", () => {
+  // Atlas modül düzeyinde önbelleğe alınır: iskelet yalnız ilk render'da görülür, bu yüzden bu test ilk sıradadır.
+  it("atlas yüklenene dek iskelet gösterir (TopoJSON ayrı parçada, tembel)", async () => {
+    const { container } = render(<WorldMap data={[{ cc: "TR", value: 1 }]} />);
+    expect(container.querySelectorAll("path[data-country]")).toHaveLength(0);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    await screen.findByRole("button", { name: /TR/ });
+    expect(container.querySelectorAll("path[data-country]").length).toBeGreaterThan(100);
+  });
+
+  it("yinelenen anahtar uyarısı yok; mini harita (interactive=false) düğme üretmez", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const { container, rerender } = render(<WorldMap data={[{ cc: "DE", value: 2 }, { cc: "de", value: 3 }]} />);
-    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(await screen.findAllByRole("button")).toHaveLength(1);
     rerender(<WorldMap interactive={false} data={[{ cc: "DE", value: 1 }]} />);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(container.querySelector("[tabindex]")).toBeNull();
@@ -73,10 +95,18 @@ describe("CategoryBar", () => {
 });
 
 describe("WorldMap", () => {
-  it("ülke yollarını çizer, bilinmeyen kodları listeye koyar", () => {
+  it("atlasta çokgeni olmayan küçük devletler (SG, HK) balonla çizilir, bilinmeyen listesine düşmez", async () => {
+    const { container } = render(<WorldMap data={[{ cc: "SG", value: 5 }, { cc: "HK", value: 2 }]} />);
+    await screen.findByRole("button", { name: /SG/ });
+    expect(container.querySelectorAll("circle[data-cc]")).toHaveLength(2);
+    expect(screen.queryByRole("list", { name: /bilinmeyen/i })).toBeNull();
+  });
+
+  it("ülke yollarını çizer, bilinmeyen kodları listeye koyar", async () => {
     const { container } = render(
       <WorldMap data={[{ cc: "TR", value: 40 }, { cc: "US", value: 10 }, { cc: "XL", value: 3 }]} />,
     );
+    await screen.findAllByRole("button");
     expect(container.querySelectorAll("path[data-country]").length).toBeGreaterThan(100);
     expect(container.querySelectorAll("circle[data-cc]")).toHaveLength(2);
     const list = screen.getByRole("list", { name: /bilinmeyen/i });
@@ -84,10 +114,10 @@ describe("WorldMap", () => {
     expect(list).toHaveTextContent("3");
   });
 
-  it("baloncuk klavye ile odaklanır ve seçim üretir", () => {
+  it("baloncuk klavye ile odaklanır ve seçim üretir", async () => {
     const onSelect = vi.fn();
     render(<WorldMap data={[{ cc: "TR", value: 40 }]} onSelect={onSelect} />);
-    const b = screen.getByRole("button", { name: /TR/ });
+    const b = await screen.findByRole("button", { name: /TR/ });
     expect(b).toHaveAttribute("tabindex", "0");
     fireEvent.keyDown(b, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith("TR");

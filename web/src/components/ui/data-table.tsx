@@ -11,7 +11,6 @@ export function DataTableCard({ className, ...props }: HTMLAttributes<HTMLDivEle
 
 // Başlık hücresi sınıfı: büyük harf, 11-12 px, soluk, hafif dolgulu.
 export const TH_CLASS = "whitespace-nowrap border-b border-border bg-surface-2 px-3 py-2.5 text-left text-[0.6875rem] font-semibold uppercase tracking-wider text-muted";
-export const TD_CLASS = "border-b border-border px-3 py-3";
 
 // Yalnız gerçekten sıralanabilen sütunlarda kullanılır (süs değil, işlev); aria-sort/ikon çağıran sağlar.
 export function SortIcon({ dir }: { dir?: "asc" | "desc" }) {

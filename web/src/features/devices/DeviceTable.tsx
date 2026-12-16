@@ -107,7 +107,7 @@ export function DeviceTable({ rows, now, onSelect, actions, tracker }: { rows: D
               <td className={cn(TD, "mono text-xs")}>{d.source_ip}</td>
               <td className={TD}>
                 {d.transport}
-                {d.transport === "udp" && <span className="badge-warn">UDP</span>}
+                {d.transport === "udp" && <Badge variant="warning" className="ml-2">UDP</Badge>}
               </td>
               <td className={cn(TD, "whitespace-nowrap text-muted")} title={formatDateTime(d.first_seen)}>{formatAgo(d.first_seen, now)}</td>
               <td className={cn(TD, "whitespace-nowrap")} title={formatDateTime(d.last_seen)}>
@@ -135,7 +135,7 @@ export function DeviceTable({ rows, now, onSelect, actions, tracker }: { rows: D
               {actions && (
                 <td className={cn(TD, "whitespace-nowrap text-right")} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                   <Button variant="ghost" size="sm" onClick={() => actions.onEdit(d)}>{t("common.edit")}</Button>
-                  <Button variant="ghost" size="sm" onClick={() => actions.onToggleBlock(d)} className={d.status === "blocked" ? undefined : "text-danger"}>
+                  <Button variant="ghost" size="sm" data-block-for={d.devid} onClick={() => actions.onToggleBlock(d)} className={d.status === "blocked" ? undefined : "text-danger"}>
                     {d.status === "blocked" ? t("devices.unblock") : t("devices.block")}
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => actions.onDelete(d)}>{t("common.delete")}</Button>

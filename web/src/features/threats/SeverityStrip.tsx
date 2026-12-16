@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { CircleAlert, CircleDot, Info, OctagonAlert, ShieldAlert, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Card } from "../../components/ui/card";
+import { Skeleton } from "../../components/ui/skeleton";
 import { StatCard } from "../../components/ui/stat-card";
 import { ErrorState } from "../../components/ui/states";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
@@ -44,7 +45,7 @@ export function SeverityStrip() {
           data-testid="threat-kpi"
           icon={ShieldAlert}
           label={t("threats.kpi")}
-          value={<span className={total ? "text-danger" : undefined}>{sum.isLoading ? "…" : total === undefined ? "–" : formatCount(total)}</span>}
+          value={<span className={total ? "text-danger" : undefined}>{sum.isLoading ? <Skeleton className="inline-block h-7 w-16 align-middle" /> : total === undefined ? "–" : formatCount(total)}</span>}
           spark={totalSpark}
           sparkColor="var(--sev-critical)"
           className="col-span-2 sm:col-span-3 lg:col-span-1"
@@ -56,7 +57,7 @@ export function SeverityStrip() {
               data-sev={s}
               icon={SEV_ICON[s]}
               label={t(SEVERITY_KEY[s])}
-              value={sev.isLoading ? "…" : formatCount(counts[s])}
+              value={sev.isLoading ? <Skeleton className="h-7 w-16" /> : formatCount(counts[s])}
               spark={perSeverity[s]}
               sparkColor={SEVERITY_VAR[s]}
             />

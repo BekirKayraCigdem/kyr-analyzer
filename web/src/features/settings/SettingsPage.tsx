@@ -37,7 +37,9 @@ function SubNav({ visible }: { visible: typeof SECTIONS }) {
     const el = document.getElementById(id);
     if (!el) return;
     el.focus({ preventScroll: true });
-    el.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    // Hareket azaltma tercihi: animasyonsuz atlanır.
+    const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView?.({ behavior: calm ? "auto" : "smooth", block: "start" });
   };
   return (
     <nav aria-label={t("settings.sections")} className="settings-subnav md:sticky md:top-20 md:self-start">

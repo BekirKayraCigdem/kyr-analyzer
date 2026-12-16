@@ -5,7 +5,7 @@ const NUMERIC = /^-?\d+(\.\d+)?$/;
 export function csvCell(v: unknown): string {
   if (v === null || v === undefined) return "";
   let s = typeof v === "object" ? JSON.stringify(v) : String(v);
-  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s) && !NUMERIC.test(s)) s = `'${s}`;
+  if (typeof v === "string" && /^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/.test(s) && !NUMERIC.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

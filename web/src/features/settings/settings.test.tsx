@@ -130,6 +130,35 @@ describe("Veri silen ayarlar onay ister", () => {
   });
 });
 
+describe("Satır içi doğrulama", () => {
+  it("min/max dışı değer: blur'da alan altında hata, aria-invalid + aria-describedby; düzeltince kalkar", async () => {
+    const { puts } = setup({ sys: big });
+    await change(/Ham log saklama süresi/, "9999");
+    const input = screen.getByLabelText(/Ham log saklama süresi/);
+    fireEvent.blur(input);
+    const err = await screen.findByText("Ham log saklama süresi: en çok 3650 olmalı");
+    expect(err).toHaveAttribute("role", "alert");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input.getAttribute("aria-describedby")).toBe(err.id);
+    await change(/Ham log saklama süresi/, "30");
+    expect(screen.queryByText(/en çok 3650/)).toBeNull();
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("kayıtta geçersiz alanlar PUT göndermez, ilk geçersiz alana odaklanılır", async () => {
+    const { puts } = setup({ sys: big });
+    await screen.findByText(/Disk sınırı:/);
+    await change(/Ham log saklama süresi/, "-1");
+    await change(/Disk üst sınırı/, "-3");
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    expect(await screen.findByText("Disk üst sınırı: en az 1 olmalı")).toBeInTheDocument();
+    expect(screen.getByText("Ham log saklama süresi: en az 0 olmalı")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Ham log saklama süresi/)).toHaveFocus();
+    expect(puts()).toHaveLength(0);
+  });
+});
+
 describe("Ayarlar", () => {
   it("şemadan int, bool ve enum alanlarını çizer; gelişmiş bölüm katlıdır", async () => {
     setup();
@@ -186,9 +215,9 @@ describe("Ayarlar", () => {
 
   it("400 mesajı formun üstünde görünür", async () => {
     setup({ put: () => new Response(JSON.stringify({ error: "retention.raw_days: 0 ile 3650 arasında olmalı" }), { status: 400 }) });
-    fireEvent.change(await screen.findByLabelText(/Ham log saklama süresi/), { target: { value: "99999" } });
+    fireEvent.change(await screen.findByLabelText(/Ham log saklama süresi/), { target: { value: "30" } });
     fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
-    fireEvent.click(screen.getByRole("button", { name: "Onayla ve kaydet" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Onayla ve kaydet" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("retention.raw_days: 0 ile 3650 arasında olmalı");
   });
 

@@ -34,6 +34,19 @@ describe("CSV dışa aktarma", () => {
     expect(res.capped).toBe(true);
   });
 
+  it("iptal sinyali istekte iletilir; iptalden sonra yeni sayfa çekilmez ve AbortError atılır", async () => {
+    const fetchMock = vi.fn(async (_u: string, init?: RequestInit) => {
+      expect(init?.signal).toBeDefined();
+      return page(["a", "b"], "n");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const ctl = new AbortController();
+    await expect(
+      collectRows(new URLSearchParams(), ["ts"], { signal: ctl.signal, onProgress: () => ctl.abort() }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("dosya adı tarih damgalıdır", () => {
     expect(exportFileName(new Date(2026, 11, 16, 9, 5))).toBe("kyr-logs-20261216-0905.csv");
   });

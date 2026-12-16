@@ -45,7 +45,8 @@ describe("IP (EN)", () => {
         </I18nProvider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText("Germany · Frankfurt")).toBeInTheDocument();
+    // Kart gövdesi tembel yüklenir: ilk dinamik içe aktarma soğuk dönüşümü birkaç saniye sürebilir.
+    expect(await screen.findByText("Germany · Frankfurt", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText("Public IP")).toBeInTheDocument();
     expect(screen.getByText(/1,240 records/)).toBeInTheDocument();
     expect(screen.getByText("Logs as source")).toBeInTheDocument();

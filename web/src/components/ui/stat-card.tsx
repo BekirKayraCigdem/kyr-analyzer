@@ -24,11 +24,13 @@ type Props = {
   selected?: boolean;
   onSelect?: (id: string) => void;
   ariaLabel?: string;
+  // Sekmenin yönettiği panelin kimliği (aria-controls).
+  controls?: string;
   className?: string;
 } & { [K in `data-${string}`]?: string };
 
 // KPI / sekme kartı: simge, etiket, delta hapı, büyük tabular-nums sayı ve sparkline.
-export function StatCard({ id = "", icon: Icon, label, value, delta, deltaLabel, spark, sparkColor, selected, onSelect, ariaLabel, className, ...rest }: Props) {
+export function StatCard({ id = "", icon: Icon, label, value, delta, deltaLabel, spark, sparkColor, selected, onSelect, ariaLabel, controls, className, ...rest }: Props) {
   const body = (
     <>
       <span className="flex items-center justify-between gap-2">
@@ -67,6 +69,7 @@ export function StatCard({ id = "", icon: Icon, label, value, delta, deltaLabel,
       id={id ? `stat-${id}` : undefined}
       data-stat={id}
       aria-selected={selected}
+      aria-controls={controls}
       aria-label={ariaLabel}
       tabIndex={selected ? 0 : -1}
       onClick={() => onSelect?.(id)}
@@ -89,16 +92,17 @@ export function StatTabs({ label, children, className }: { label: string; childr
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
     if (!keys.includes(e.key) || cards.length === 0) return;
-    const cur = cards.findIndex((c) => c.props.selected);
+    // Elle etkinleştirme: oklar yalnız odağı taşır; seçim Enter/Boşluk (tıklama) ile yapılır (ok basılı tutulunca sorgu yağmuru olmaz).
+    const tabs = Array.from(root.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
+    const focused = tabs.findIndex((el) => el === document.activeElement);
+    const cur = focused >= 0 ? focused : cards.findIndex((c) => c.props.selected);
     let next = cur < 0 ? 0 : cur;
     if (e.key === "ArrowRight") next = (cur + 1) % cards.length;
     else if (e.key === "ArrowLeft") next = (cur - 1 + cards.length) % cards.length;
     else if (e.key === "Home") next = 0;
     else next = cards.length - 1;
     e.preventDefault();
-    const target = cards[next].props;
-    target.onSelect?.(target.id ?? "");
-    root.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+    tabs[next]?.focus();
   };
   return (
     <div
