@@ -1,4 +1,6 @@
+import { useMemo, useState } from "react";
 import type { Device } from "../../api/types";
+import { SortIcon, TH_CLASS } from "../../components/ui/data-table";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
@@ -20,37 +22,73 @@ const ORIGIN: Record<string, TKey> = { auto: "devices.origin.auto", manual: "dev
 export type TrackerSource = { state: "loading" | "error" | "ready"; blocks: (d: Device) => TrackerBlock[] };
 
 // Boş dizi: cihazın günlük kaydı devid ile eşleşmez (IP anahtarlı kayıt); çizgi yerine tire.
-function TrackerCell({ blocks }: { blocks: TrackerBlock[] }) {
-  return blocks.length > 0 ? <Tracker data={blocks} className="h-6 min-w-44" /> : <span className="text-muted">–</span>;
+function TrackerCell({ blocks, label }: { blocks: TrackerBlock[]; label: string }) {
+  return blocks.length > 0 ? <Tracker data={blocks} label={label} className="h-6 min-w-44" /> : <span className="text-muted">–</span>;
 }
 
-const TH = "whitespace-nowrap border-b border-border px-3 py-2 text-left text-xs font-medium text-muted";
-const TD = "border-b border-border px-3 py-2";
+const TH = TH_CLASS;
+const TD = "border-b border-border/60 px-3 py-3";
+
+type SortKey = "name" | "last_seen" | "logs_24h" | "bytes_24h" | "eps_1h" | "status";
+const SORT: Record<SortKey, (d: Device) => string | number> = {
+  name: (d) => (d.devname || d.devid).toLowerCase(),
+  last_seen: (d) => d.last_seen,
+  logs_24h: (d) => d.logs_24h,
+  bytes_24h: (d) => d.bytes_24h,
+  eps_1h: (d) => d.eps_1h,
+  status: (d) => d.status,
+};
 
 export function DeviceTable({ rows, now, onSelect, actions, tracker }: { rows: Device[]; now: number; onSelect: (devid: string) => void; actions?: DeviceActions; tracker?: TrackerSource }) {
   const { t } = useT();
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" } | null>(null);
+  const sorted = useMemo(() => {
+    if (!sort) return rows;
+    const f = SORT[sort.key];
+    const m = sort.dir === "asc" ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      const x = f(a);
+      const y = f(b);
+      return (x < y ? -1 : x > y ? 1 : 0) * m;
+    });
+  }, [rows, sort]);
+  // Tıklama: yok → artan → azalan → yok.
+  const toggle = (key: SortKey) =>
+    setSort((s) => (s?.key !== key ? { key, dir: "asc" } : s.dir === "asc" ? { key, dir: "desc" } : null));
+  const th = (key: SortKey, label: string, extra?: string) => (
+    <th className={cn(TH, extra)} aria-sort={sort?.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button
+        type="button"
+        onClick={() => toggle(key)}
+        className={cn("inline-flex items-center gap-1 border-0 bg-transparent p-0 text-inherit font-[inherit] uppercase tracking-[inherit] shadow-none hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", extra?.includes("text-right") && "flex-row-reverse")}
+      >
+        {label}
+        <SortIcon dir={sort?.key === key ? sort.dir : undefined} />
+      </button>
+    </th>
+  );
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr>
-            <th className={TH}>{t("common.name")}</th>
+            {th("name", t("common.name"))}
             <th className={TH}>Devid</th>
             <th className={TH}>{t("devices.colSourceIp")}</th>
             <th className={TH}>{t("devices.colTransport")}</th>
             <th className={TH}>{t("devices.colFirstSeen")}</th>
-            <th className={TH}>{t("devices.colLastSeen")}</th>
-            <th className={cn(TH, "text-right")}>{t("devices.colLogs24")}</th>
-            <th className={cn(TH, "text-right")}>{t("devices.colBytes24")}</th>
-            <th className={cn(TH, "text-right")}>{t("devices.colEps")}</th>
-            <th className={TH}>{t("common.status")}</th>
+            {th("last_seen", t("devices.colLastSeen"))}
+            {th("logs_24h", t("devices.colLogs24"), "text-right")}
+            {th("bytes_24h", t("devices.colBytes24"), "text-right")}
+            {th("eps_1h", t("devices.colEps"), "text-right")}
+            {th("status", t("common.status"))}
             <th className={TH}>{t("devices.colOrigin")}</th>
             {tracker && <th className={cn(TH, "min-w-48")}>{t("devices.track.col")}</th>}
             {actions && <th className={TH} />}
           </tr>
         </thead>
         <tbody>
-          {rows.map((d) => (
+          {sorted.map((d) => (
             <tr
               key={d.devid}
               className="cursor-pointer transition-colors duration-150 hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
@@ -86,7 +124,7 @@ export function DeviceTable({ rows, now, onSelect, actions, tracker }: { rows: D
               {tracker && (
                 <td className={TD}>
                   {tracker.state === "ready" ? (
-                    <TrackerCell blocks={tracker.blocks(d)} />
+                    <TrackerCell blocks={tracker.blocks(d)} label={`${d.devname || d.devid}: ${t("devices.track.col")}`} />
                   ) : tracker.state === "loading" ? (
                     <Skeleton className="h-6 min-w-44" />
                   ) : (

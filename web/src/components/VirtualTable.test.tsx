@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { VirtualTable } from "./VirtualTable";
+import { ROW_HEIGHT, VirtualTable } from "./VirtualTable";
 
 // jsdom'da yerleşim yok: kaydırma kutusuna sabit boyut verilir.
 beforeEach(() => {
@@ -68,7 +68,7 @@ describe("VirtualTable", () => {
     const scrollEnd = (c: HTMLElement) => {
       const sc = c.querySelector(".vtable-scroll") as HTMLElement;
       act(() => {
-        sc.scrollTop = 200 * 32;
+        sc.scrollTop = 200 * ROW_HEIGHT;
         fireEvent.scroll(sc);
       });
     };

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, ShieldAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, ShieldAlert, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useMe } from "../app/useMe";
@@ -54,7 +54,7 @@ export function useIsNarrow(): boolean {
 
 export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boolean; onNavigate?: () => void }) {
   const { filter } = useGlobalFilter();
-  const { isAdmin } = useMe();
+  const { isAdmin, me } = useMe();
   const { t } = useT();
   const loc = useLocation();
   const [openMap, setOpenMap] = useState<Record<string, boolean>>(readOpen);
@@ -109,15 +109,6 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
           <ShieldAlert size={20} aria-hidden="true" className="brand-mark" />
           {label("kyr-analyzer")}
         </div>
-        <button
-          type="button"
-          className="icon-btn collapse-toggle"
-          aria-label={collapsed ? t("nav.expand") : t("nav.collapse")}
-          title={collapsed ? t("nav.expand") : t("nav.collapse")}
-          onClick={toggleCollapsed}
-        >
-          {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
-        </button>
       </div>
       {GROUPS.map((g) => {
         const open = openMap[g.id] !== false;
@@ -184,6 +175,23 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
           </div>
         );
       })}
+      <div className="sidebar-foot">
+        <span className="sidebar-user" title={me?.username} aria-label={me ? `${t("nav.account")}: ${me.username}` : undefined} role={me ? "img" : undefined}>
+          <span className="avatar" aria-hidden="true">
+            {me ? me.username.slice(0, 1).toUpperCase() : <UserRound size={16} />}
+          </span>
+          {!collapsed && me && <span className="sidebar-user-name">{me.username}</span>}
+        </span>
+        <button
+          type="button"
+          className="icon-btn collapse-toggle"
+          aria-label={collapsed ? t("nav.expand") : t("nav.collapse")}
+          title={collapsed ? t("nav.expand") : t("nav.collapse")}
+          onClick={toggleCollapsed}
+        >
+          {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
+        </button>
+      </div>
     </nav>
   );
 }

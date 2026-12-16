@@ -9,7 +9,7 @@ import { useMe } from "../../app/useMe";
 import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { Panel } from "../../components/Panel";
-import { PageTitle } from "../../components/PageTitle";
+import { PageHeader } from "../../components/ui/page-header";
 import { CollectorHealth } from "./CollectorHealth";
 import { DiskStatus } from "./DiskStatus";
 import { AlertsTab } from "./AlertsTab";
@@ -104,9 +104,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const visible = SECTIONS.filter((x) => !x.adminOnly || isAdmin);
   return (
     <section className="page settings grid gap-4">
-      <PageTitle icon={Settings} summary={t("settings.summary")}>
-        {t("nav.settings")}
-      </PageTitle>
+      <PageHeader icon={Settings} title={t("nav.settings")} summary={t("settings.summary")} />
       <div role="tablist" className="flex flex-wrap gap-1 border-b border-border">
         {tabBtn("general", "nav.sub.general")}
         <AdminOnly>

@@ -1,8 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
-import { PanelLeftClose, PanelLeftOpen, RefreshCw, ScrollText, SearchX } from "lucide-react";
+import { Download, PanelLeftClose, PanelLeftOpen, RefreshCw, ScrollText, SearchX } from "lucide-react";
 import { useT, type Lang } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
-import { PageTitle } from "../../components/PageTitle";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { apiGet, ApiError } from "../../api/client";
@@ -13,6 +12,11 @@ import { columnLabel, logQueryToApiParams, logQueryToSearch, parseLogQuery, type
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
+import { PageHeader } from "../../components/ui/page-header";
+import { DataTableCard, TableFooter } from "../../components/ui/data-table";
+import { toast } from "../../components/ui/toaster";
+import { downloadText } from "../../lib/csv";
+import { buildCsv, collectRows, EXPORT_MAX, exportFileName } from "./exportCsv";
 import { EmptyState, LoadingState } from "../../components/ui/states";
 import { SeverityBadge } from "../../components/SeverityBadge";
 import { formatDateTime, formatInt, formatValue } from "../../lib/format";
@@ -26,7 +30,8 @@ import { LogDetail } from "./LogDetail";
 import { LogTabs } from "./LogTabs";
 import { parseSub, tabById, tabFields } from "./tabs";
 
-const LIMIT = "200";
+const PAGE_SIZES = [50, 100, 200, 500];
+const DEFAULT_PAGE_SIZE = 200;
 const MONO_COLS = new Set([
   "ts", "received_at", "srcport", "dstport", "trans_port", "proto", "sessionid", "policyid", "logid", "devid",
   "duration", "sentbyte", "rcvdbyte", "sentpkt", "rcvdpkt", "crscore", "src_asn", "dst_asn",
@@ -35,15 +40,27 @@ const OK_ACTIONS = new Set(["accept", "allow", "pass", "close", "permit", "start
 const BAD_ACTIONS = new Set(["deny", "blocked", "block", "dropped", "drop", "reset", "reject", "timeout"]);
 
 // Eylem rozeti; ciddiyet/seviye SeverityBadge; sayısal/zaman sütunları mono. null = varsayılan metin.
-function styledCell(col: string, v: unknown, lang: Lang) {
+function styledCell(col: string, v: unknown, lang: Lang, row: Record<string, unknown>) {
   const base = renderLogCell(col, v, lang);
   if (base !== null) return base;
   if (typeof v === "string" && v !== "") {
     if (col === "action") {
       const l = v.toLowerCase();
-      return <Badge variant={OK_ACTIONS.has(l) ? "success" : BAD_ACTIONS.has(l) ? "danger" : "neutral"}>{v}</Badge>;
+      const bad = BAD_ACTIONS.has(l);
+      return (
+        <Badge variant={OK_ACTIONS.has(l) ? "success" : bad ? "danger" : "neutral"}>
+          <span aria-hidden="true" className={`size-1.5 rounded-full ${OK_ACTIONS.has(l) ? "bg-success" : bad ? "bg-danger" : "bg-muted"}`} />
+          {v}
+        </Badge>
+      );
     }
     if (col === "severity" || col === "level") return <span title={v}><SeverityBadge level={v} /></span>;
+    // Mesaj metni sonuca göre renklenir (engellenen kırmızı, izin verilen yeşil).
+    if (col === "msg" || col === "raw_head") {
+      const a = typeof row.action === "string" ? row.action.toLowerCase() : "";
+      const tone = BAD_ACTIONS.has(a) ? "text-danger-text" : OK_ACTIONS.has(a) ? "text-success-text" : "";
+      if (tone) return <span className={tone}>{v}</span>;
+    }
   }
   if (MONO_COLS.has(col) && v !== null && v !== undefined && v !== "") {
     return <span className="mono">{(col === "ts" || col === "received_at") && typeof v === "number" ? formatDateTime(v) : formatValue(v)}</span>;
@@ -55,6 +72,7 @@ const rowKey = (r: Record<string, unknown>) => String(r.id);
 
 export function LogsPage() {
   const { t, lang } = useT();
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useSearchParams();
   const state = useMemo(() => parseLogQuery(search), [search]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -94,7 +112,7 @@ export function LogsPage() {
     if (tab.id !== "all" && state.cols.length === 0) p.set("columns", tab.columns.join(","));
     return p;
   }, [state, searchKey, now, tab, sub]);
-  const key = params.toString();
+  const key = `${params.toString()}|${pageSize}`;
   const { setCustomRange, setDevids } = useGlobalFilter();
   const [facetsOpen, setFacetsOpen] = useState(true);
   const facetInclude = useCallback(
@@ -107,7 +125,7 @@ export function LogsPage() {
     initialPageParam: "",
     queryFn: ({ pageParam }) => {
       const p = new URLSearchParams(params);
-      p.set("limit", LIMIT);
+      p.set("limit", String(pageSize));
       if (pageParam) p.set("cursor", pageParam);
       return apiGet<{ data: LogPage }>("/api/logs", p).then((r) => r.data);
     },
@@ -121,13 +139,44 @@ export function LogsPage() {
     if (hasNextPage && !isFetching) void fetchNextPage();
   }, [hasNextPage, isFetching, fetchNextPage]);
 
+  const [exporting, setExporting] = useState(false);
+
   const error = query.error ? translateServerMessage(query.error.message, lang) : null;
   const hasRows = rows.length > 0;
   const columns = state.cols.length > 0 ? state.cols : tab.columns;
 
+  // Dışa aktarma: geçerli süzgeçle, en çok EXPORT_MAX satır, ilerleme bildirimiyle (arka uçta CSV uç noktası yok).
+  const runExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    const id = toast.loading(t("log.export.progress", { n: "0", max: formatInt(EXPORT_MAX) }));
+    try {
+      const res = await collectRows(params, columns, {
+        onProgress: (n) => toast.loading(t("log.export.progress", { n: formatInt(n), max: formatInt(EXPORT_MAX) }), { id }),
+      });
+      if (res.rows.length === 0) {
+        toast.info(t("log.export.none"), { id });
+        return;
+      }
+      downloadText(exportFileName(), buildCsv(columns, res.rows));
+      const msg = res.capped
+        ? t("log.export.capped", { n: formatInt(res.rows.length), max: formatInt(EXPORT_MAX) })
+        : t("log.export.done", { n: formatInt(res.rows.length) });
+      toast.success(msg, { id });
+    } catch {
+      toast.error(t("log.export.failed"), { id });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
-    <section className="page logs flex min-w-0 flex-col gap-3">
-      <PageTitle icon={ScrollText}>{t("log.title")}</PageTitle>
+    <section className="page logs flex min-w-0 flex-col gap-4">
+      <PageHeader
+        icon={ScrollText}
+        title={t("log.title")}
+        summary={hasRows ? t(hasNextPage ? "log.summaryMore" : "log.summary", { n: formatInt(rows.length) }) : undefined}
+      />
       <LogTabs
         active={tab.id}
         sub={sub}
@@ -157,16 +206,8 @@ export function LogsPage() {
         onAdd={addFilter}
         onRemove={(i) => update((s) => ({ ...s, filters: s.filters.filter((_, j) => j !== i) }))}
         onSearch={(q) => update((s) => ({ ...s, q }))}
-      />
-      <Histogram params={params} onBrush={setCustomRange} />
-      <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start">
-        {facetsOpen && (
-          <Card className="max-h-72 w-full shrink-0 overflow-y-auto lg:max-h-[calc(100vh-14rem)] lg:w-[260px]">
-            <Facets params={params} rows={rows} onInclude={facetInclude} onExclude={facetExclude} />
-          </Card>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+        actions={
+          <>
             <Button
               variant="outline"
               size="sm"
@@ -178,17 +219,26 @@ export function LogsPage() {
               {facetsOpen ? <PanelLeftClose size={14} aria-hidden="true" /> : <PanelLeftOpen size={14} aria-hidden="true" />}
               {t("facet.title")}
             </Button>
-            <span aria-live="polite" className="num text-xs text-muted">
-              {hasRows ? t("log.results", { n: formatInt(rows.length) }) : ""}
-            </span>
-            <div className="ml-auto flex items-center gap-2">
-              <ColumnPicker cols={state.cols} defaultCols={tab.columns} onChange={(cols) => update((s) => ({ ...s, cols }))} />
-              <Button variant="outline" size="sm" onClick={() => setRefreshTick((n) => n + 1)}>
-                <RefreshCw size={14} aria-hidden="true" />
-                {t("common.refresh")}
-              </Button>
-            </div>
-          </div>
+            <ColumnPicker cols={state.cols} defaultCols={tab.columns} onChange={(cols) => update((s) => ({ ...s, cols }))} />
+            <Button variant="outline" size="sm" onClick={() => setRefreshTick((n) => n + 1)}>
+              <RefreshCw size={14} aria-hidden="true" />
+              {t("common.refresh")}
+            </Button>
+            <Button variant="outline" size="sm" disabled={exporting || !hasRows} onClick={() => void runExport()}>
+              <Download size={14} aria-hidden="true" />
+              {t("log.export")}
+            </Button>
+          </>
+        }
+      />
+      <Histogram params={params} onBrush={setCustomRange} />
+      <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start">
+        {facetsOpen && (
+          <Card className="max-h-72 w-full shrink-0 overflow-y-auto lg:max-h-[calc(100vh-14rem)] lg:w-[260px]">
+            <Facets params={params} rows={rows} onInclude={facetInclude} onExclude={facetExclude} />
+          </Card>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
           {query.isLoading ? (
             <Card>
               <LoadingState rows={8} />
@@ -211,19 +261,33 @@ export function LogsPage() {
               </Card>
             )
           ) : (
-            <div className="h-[calc(100vh-22rem)] min-h-[360px]">
-              <VirtualTable
-                columns={columns}
-                labelOf={(c) => columnLabel(c, t)}
-                renderCell={(c, v) => styledCell(c, v, lang)}
-                rows={rows}
-                rowKey={rowKey}
-                onRowClick={(r) => setSelected(rowKey(r))}
-                onEndReached={onEnd}
-                loading={isFetching}
-                resetKey={key}
-              />
-            </div>
+            <DataTableCard>
+              <div className="h-[calc(100vh-26rem)] min-h-[360px]">
+                <VirtualTable
+                  columns={columns}
+                  labelOf={(c) => columnLabel(c, t)}
+                  renderCell={(c, v, row) => styledCell(c, v, lang, row)}
+                  rows={rows}
+                  rowKey={rowKey}
+                  onRowClick={(r) => setSelected(rowKey(r))}
+                  onEndReached={onEnd}
+                  loading={isFetching}
+                  resetKey={key}
+                />
+              </div>
+              <TableFooter
+                text={t(hasNextPage ? "log.shownMore" : "log.shown", { n: formatInt(rows.length) })}
+                pageSize={pageSize}
+                sizes={PAGE_SIZES}
+                onPageSize={setPageSize}
+              >
+                {hasNextPage && (
+                  <Button variant="outline" size="sm" disabled={isFetching} onClick={() => void fetchNextPage()}>
+                    {t("log.loadMore")}
+                  </Button>
+                )}
+              </TableFooter>
+            </DataTableCard>
           )}
           {hasRows && columns.some((c) => DBIP_COLUMNS.has(c)) && (
             <p className="m-0 text-xs text-muted">

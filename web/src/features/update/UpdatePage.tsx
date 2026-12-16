@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, FileText, GitCommitHorizontal, RefreshCw, SearchCheck, XCircle } from "lucide-react";
-import { PageTitle } from "../../components/PageTitle";
+import { PageHeader } from "../../components/ui/page-header";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiGetText, apiPost } from "../../api/client";
 import type { UpdateCommit, UpdateJobName, UpdateStatus } from "../../api/types";
@@ -122,9 +122,7 @@ export function UpdatePage() {
 
   return (
     <section className="page update grid gap-4">
-      <PageTitle icon={RefreshCw} summary={t("update.summary")}>
-        {t("nav.update")}
-      </PageTitle>
+      <PageHeader icon={RefreshCw} summary={t("update.summary")} title={t("nav.update")} />
       {noAgent && (
         <p role="alert" className="m-0 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-warning-text">
           {t("update.noAgent")}

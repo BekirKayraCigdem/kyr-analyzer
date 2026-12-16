@@ -34,6 +34,34 @@ describe("Tracker", () => {
   });
 });
 
+describe("Tracker odak", () => {
+  const blocks = Array.from({ length: 24 }, (_, i) => ({ tooltip: `${i}:00 durum`, color: "bg-success" }));
+  it("24 blok tek sekme durağıdır; ok tuşları etkin bloğu ve ipucunu değiştirir", () => {
+    const { container } = render(<Tracker data={blocks} label="Son 24 saat" />);
+    expect(container.querySelectorAll("[tabindex]")).toHaveLength(1);
+    const g = screen.getByRole("group", { name: "Son 24 saat" });
+    fireEvent.focus(g);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("23:00 durum");
+    fireEvent.keyDown(g, { key: "ArrowLeft" });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("22:00 durum");
+    fireEvent.keyDown(g, { key: "Home" });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("0:00 durum");
+  });
+});
+
+describe("WorldMap", () => {
+  it("yinelenen anahtar uyarısı yok; mini harita (interactive=false) düğme üretmez", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { container, rerender } = render(<WorldMap data={[{ cc: "DE", value: 2 }, { cc: "de", value: 3 }]} />);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    rerender(<WorldMap interactive={false} data={[{ cc: "DE", value: 1 }]} />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(container.querySelector("[tabindex]")).toBeNull();
+    expect(err.mock.calls.filter((c) => String(c[0]).includes("same key"))).toHaveLength(0);
+    err.mockRestore();
+  });
+});
+
 describe("CategoryBar", () => {
   it("değerlerle orantılı genişlikte parçalar çizer", () => {
     const { container } = render(<CategoryBar values={[75, 25]} colors={["bg-success", "bg-danger"]} />);

@@ -9,7 +9,7 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, Copy, MoreHorizontal, UserPlus } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, Copy, MoreHorizontal, UserPlus } from "lucide-react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "../../api/client";
 import type { Role, UserRow } from "../../api/types";
 import { useMe } from "../../app/useMe";
@@ -24,7 +24,8 @@ import { NativeSelect } from "../../components/ui/native-select";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { cn } from "../../lib/cn";
-import { formatDateTime } from "../../lib/format";
+import { formatDateTime, formatInt } from "../../lib/format";
+import { TableFooter, TH_CLASS } from "../../components/ui/data-table";
 
 type Secret = { password?: string };
 
@@ -188,20 +189,20 @@ export function UsersPage() {
   const sortHeader = (id: string, label: string, align?: "right") => {
     const col = table.getColumn(id)!;
     const dir = col.getIsSorted();
-    const Icon = dir === "asc" ? ArrowUp : dir === "desc" ? ArrowDown : ArrowUpDown;
+    const Icon = dir === "asc" ? ArrowUp : dir === "desc" ? ArrowDown : ChevronsUpDown;
     return (
       <th
         scope="col"
         aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}
-        className={cn("h-8 whitespace-nowrap border-b border-border bg-surface-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted", align === "right" ? "text-right" : "text-left")}
+        className={cn(TH_CLASS, align === "right" ? "text-right" : "text-left")}
       >
         <button
           type="button"
           onClick={col.getToggleSortingHandler()}
-          className="inline-flex items-center gap-1 rounded border-0 bg-transparent p-0 text-xs font-semibold uppercase tracking-wide text-inherit shadow-none hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="inline-flex items-center gap-1 rounded border-0 bg-transparent p-0 text-[0.6875rem] font-semibold uppercase tracking-wider text-inherit shadow-none hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {label}
-          <Icon size={12} aria-hidden="true" className={dir ? "text-fg" : "opacity-50"} />
+          <Icon size={12} aria-hidden="true" className={dir ? "text-fg" : "text-muted/70"} />
         </button>
       </th>
     );
@@ -233,7 +234,7 @@ export function UsersPage() {
                 {sortHeader("role", t("users.role"))}
                 {sortHeader("status", t("common.status"))}
                 {sortHeader("last_login", t("users.colLastLogin"))}
-                <th className="h-8 w-12 border-b border-border bg-surface-2">
+                <th className="h-10 w-12 border-b border-border bg-surface-2">
                   <span className="sr-only">{t("users.actions")}</span>
                 </th>
               </tr>
@@ -244,7 +245,7 @@ export function UsersPage() {
                 const self = u.username === me?.username;
                 return (
                   <tr key={row.id} className="border-b border-border last:border-b-0 hover:bg-accent-soft">
-                    <td className="px-3 py-2 font-medium">
+                    <td className="px-3 py-3 font-medium">
                       <span className="flex items-center gap-2">
                         <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-semibold uppercase text-muted">
                           {u.username.slice(0, 1)}
@@ -283,6 +284,7 @@ export function UsersPage() {
             </tbody>
           </table>
         </div>
+        {rows.length > 0 && <TableFooter text={t("users.count", { n: formatInt(rows.length) })} />}
       </Panel>
       {adding && (
         <AddDialog

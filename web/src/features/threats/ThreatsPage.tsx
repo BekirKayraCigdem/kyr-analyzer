@@ -1,11 +1,11 @@
 import { useNavigate } from "react-router";
 import { ShieldAlert } from "lucide-react";
 import { useT } from "../../i18n";
-import { PageTitle } from "../../components/PageTitle";
+import { PageHeader } from "../../components/ui/page-header";
 import { BarList } from "../../components/ui/viz/BarList";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
-import type { ThreatRow } from "../../api/types";
-import { formatCount } from "../../lib/format";
+import type { Summary, ThreatRow } from "../../api/types";
+import { formatCount, formatInt } from "../../lib/format";
 import { filterToSearch } from "../../lib/filter";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { Panel } from "./Panel";
@@ -50,9 +50,10 @@ function TableBox({ title, dim, testId, field, label, limit }: {
 
 export function ThreatsPage() {
   const { t } = useT();
+  const sum = useOverviewQuery<Summary>("/api/stats/summary");
   return (
     <section className="page grid content-start gap-4">
-      <PageTitle icon={ShieldAlert}>{t("threats.title")}</PageTitle>
+      <PageHeader icon={ShieldAlert} title={t("threats.title")} summary={sum.data ? t("threats.summary", { n: formatInt(sum.data.data.threats) }) : undefined} />
       <SeverityStrip />
       <div className="grid gap-4 lg:grid-cols-3">
         <ThreatMap />

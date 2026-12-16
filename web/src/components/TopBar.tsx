@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Menu } from "lucide-react";
+import { ChevronDown, Menu, Search, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { apiPost } from "../api/client";
@@ -64,9 +64,11 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
           setIpText("");
         }}
       >
+        <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
         <input
           id="ip-search-input"
           type="text"
+          className="h-8 w-40 pl-8"
           placeholder={t("topbar.ipSearch")}
           aria-label={t("topbar.ipSearch")}
           value={ipText}
@@ -93,8 +95,12 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
       )}
       {me && (
         <div className="user-menu">
-          <button type="button" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+          <button type="button" aria-expanded={menu} onClick={() => setMenu((m) => !m)} className="user-btn">
+            <span className="avatar" aria-hidden="true">
+              {me.username ? me.username.slice(0, 1).toUpperCase() : <UserRound size={14} />}
+            </span>
             {me.username}
+            <ChevronDown size={14} aria-hidden="true" className="text-muted" />
           </button>
           {menu && (
             <div className="popover user-popover" role="menu">

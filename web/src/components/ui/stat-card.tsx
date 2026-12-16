@@ -1,0 +1,114 @@
+import { Children, isValidElement, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
+import { cn } from "../../lib/cn";
+import { SparkArea } from "./viz/SparkArea";
+
+export type StatDelta = { text: string; tone: "up" | "down" | "flat" };
+
+const DELTA: Record<StatDelta["tone"], { pill: string; dot: string }> = {
+  up: { pill: "bg-success/15 text-success-text", dot: "bg-success" },
+  down: { pill: "bg-danger/15 text-danger-text", dot: "bg-danger" },
+  flat: { pill: "bg-surface-2 text-muted", dot: "bg-muted" },
+};
+
+type Props = {
+  id?: string;
+  icon?: LucideIcon;
+  label: string;
+  value: ReactNode;
+  delta?: StatDelta;
+  deltaLabel?: string;
+  spark?: number[];
+  sparkColor?: string;
+  // Verilirse kart bir sekmedir (role=tab); yoksa salt okunur KPI kartıdır.
+  selected?: boolean;
+  onSelect?: (id: string) => void;
+  ariaLabel?: string;
+  className?: string;
+} & { [K in `data-${string}`]?: string };
+
+// KPI / sekme kartı: simge, etiket, delta hapı, büyük tabular-nums sayı ve sparkline.
+export function StatCard({ id = "", icon: Icon, label, value, delta, deltaLabel, spark, sparkColor, selected, onSelect, ariaLabel, className, ...rest }: Props) {
+  const body = (
+    <>
+      <span className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2 text-sm text-muted">
+          {Icon && <Icon size={16} aria-hidden="true" className="shrink-0" />}
+          <span className="truncate">{label}</span>
+        </span>
+        {delta && (
+          <span
+            data-testid="stat-delta"
+            title={deltaLabel}
+            className={cn("num inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[0.6875rem] font-medium", DELTA[delta.tone].pill)}
+          >
+            <span aria-hidden="true" className={cn("size-1.5 rounded-full", DELTA[delta.tone].dot)} />
+            {delta.text}
+          </span>
+        )}
+      </span>
+      <span className="flex items-end justify-between gap-3">
+        <strong className="num text-[1.75rem] font-semibold leading-none tracking-tight">{value}</strong>
+        {spark && spark.length > 1 && (
+          <span aria-hidden="true" className="h-8 w-20 shrink-0">
+            <SparkArea data={spark} height={32} color={sparkColor} />
+          </span>
+        )}
+      </span>
+    </>
+  );
+  const base = "flex min-w-0 flex-col gap-3 rounded-card border bg-surface p-4 text-left text-fg transition-colors duration-150 ease-out";
+  if (selected === undefined) return <div {...rest} className={cn(base, "border-border", className)}>{body}</div>;
+  return (
+    <button
+      {...rest}
+      type="button"
+      role="tab"
+      id={id ? `stat-${id}` : undefined}
+      data-stat={id}
+      aria-selected={selected}
+      aria-label={ariaLabel}
+      tabIndex={selected ? 0 : -1}
+      onClick={() => onSelect?.(id)}
+      className={cn(
+        base,
+        "w-full cursor-pointer shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+        selected ? "border-accent ring-2 ring-accent/30" : "border-border hover:bg-surface-2",
+        className,
+      )}
+    >
+      {body}
+    </button>
+  );
+}
+
+// Eşit genişlikli kart sırası; tek sekme durağı + ok tuşlarıyla gezinme (sekme deseni).
+export function StatTabs({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  const root = useRef<HTMLDivElement>(null);
+  const cards = Children.toArray(children).filter(isValidElement) as ReactElement<Props>[];
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+    if (!keys.includes(e.key) || cards.length === 0) return;
+    const cur = cards.findIndex((c) => c.props.selected);
+    let next = cur < 0 ? 0 : cur;
+    if (e.key === "ArrowRight") next = (cur + 1) % cards.length;
+    else if (e.key === "ArrowLeft") next = (cur - 1 + cards.length) % cards.length;
+    else if (e.key === "Home") next = 0;
+    else next = cards.length - 1;
+    e.preventDefault();
+    const target = cards[next].props;
+    target.onSelect?.(target.id ?? "");
+    root.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+  };
+  return (
+    <div
+      ref={root}
+      role="tablist"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+      className={cn("grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]", className)}
+    >
+      {children}
+    </div>
+  );
+}

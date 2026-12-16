@@ -1,14 +1,17 @@
 import { useMemo } from "react";
+import { CircleAlert, CircleDot, Info, OctagonAlert, ShieldAlert, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Card } from "../../components/ui/card";
-import { Skeleton } from "../../components/ui/skeleton";
+import { StatCard } from "../../components/ui/stat-card";
 import { ErrorState } from "../../components/ui/states";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
 import type { Summary, ThreatRow } from "../../api/types";
+import { useSeverityTimeline } from "./useSeverityTimeline";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
-import { cn } from "../../lib/cn";
 import { formatCount } from "../../lib/format";
-import { normalizeSeverity, SEVERITIES, SEVERITY_BG, SEVERITY_KEY, type Severity } from "../../lib/severity";
+import { normalizeSeverity, SEVERITIES, SEVERITY_KEY, SEVERITY_VAR, type Severity } from "../../lib/severity";
+
+const SEV_ICON: Record<Severity, LucideIcon> = { critical: OctagonAlert, high: TriangleAlert, medium: CircleAlert, low: CircleDot, info: Info };
 
 // Önem şeridi: toplam tehdit + beş kademe. FortiGate `severity` değerleri normalizeSeverity ile kademeye indirgenir.
 export function SeverityStrip() {
@@ -20,6 +23,8 @@ export function SeverityStrip() {
     for (const r of sev.data?.data ?? []) c[normalizeSeverity(r.key)] += r.logs;
     return c;
   }, [sev.data]);
+  const { perSeverity, buckets } = useSeverityTimeline();
+  const totalSpark = useMemo(() => buckets.map((b) => b.total), [buckets]);
   const total = sum.data?.data.threats;
   return (
     <section aria-label={t("threats.sevStrip")} className="grid gap-3">
@@ -35,29 +40,26 @@ export function SeverityStrip() {
         </Card>
       )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Card data-testid="threat-kpi" className="col-span-2 flex flex-col gap-2 p-4 sm:col-span-3 lg:col-span-1">
-          <span className="text-sm text-muted">{t("threats.kpi")}</span>
-          {sum.isLoading ? (
-            <Skeleton className="h-7 w-16" />
-          ) : (
-            <strong className={cn("num text-[1.75rem] font-semibold leading-none tracking-tight", total ? "text-danger" : undefined)}>
-              {total === undefined ? "–" : formatCount(total)}
-            </strong>
-          )}
-        </Card>
+        <StatCard
+          data-testid="threat-kpi"
+          icon={ShieldAlert}
+          label={t("threats.kpi")}
+          value={<span className={total ? "text-danger" : undefined}>{sum.isLoading ? "…" : total === undefined ? "–" : formatCount(total)}</span>}
+          spark={totalSpark}
+          sparkColor="var(--sev-critical)"
+          className="col-span-2 sm:col-span-3 lg:col-span-1"
+        />
         <div data-testid="threat-severity" className="contents">
           {SEVERITIES.map((s) => (
-            <Card key={s} data-sev={s} className="flex flex-col gap-2 p-4">
-              <span className="flex items-center gap-2 text-sm text-muted">
-                <span aria-hidden className={cn("size-2 rounded-full", SEVERITY_BG[s])} />
-                {t(SEVERITY_KEY[s])}
-              </span>
-              {sev.isLoading ? (
-                <Skeleton className="h-7 w-12" />
-              ) : (
-                <strong className="num text-[1.75rem] font-semibold leading-none tracking-tight">{formatCount(counts[s])}</strong>
-              )}
-            </Card>
+            <StatCard
+              key={s}
+              data-sev={s}
+              icon={SEV_ICON[s]}
+              label={t(SEVERITY_KEY[s])}
+              value={sev.isLoading ? "…" : formatCount(counts[s])}
+              spark={perSeverity[s]}
+              sparkColor={SEVERITY_VAR[s]}
+            />
           ))}
         </div>
       </div>

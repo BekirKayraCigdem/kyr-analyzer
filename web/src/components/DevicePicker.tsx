@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "../api/client";
 import type { Device, Envelope } from "../api/types";
+import { ChevronDown, Server } from "lucide-react";
+import { Button } from "./ui/button";
 import { useGlobalFilter } from "../lib/useGlobalFilter";
 import { useT } from "../i18n";
 
@@ -34,9 +36,11 @@ export function DevicePicker() {
 
   return (
     <div ref={root} className="device-picker" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Server size={14} aria-hidden="true" />
         {t("device.button", { label })}
-      </button>
+        <ChevronDown size={14} aria-hidden="true" className="text-muted" />
+      </Button>
       {open && (
         <div className="popover" role="group" aria-label={t("device.group")}>
           <label>

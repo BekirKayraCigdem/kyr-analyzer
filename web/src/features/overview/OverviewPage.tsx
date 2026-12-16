@@ -3,7 +3,7 @@ import { LayoutDashboard, Pencil } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
-import { PageTitle } from "../../components/PageTitle";
+import { PageHeader } from "../../components/ui/page-header";
 import type { Device } from "../../api/types";
 import { UdpWarning } from "../devices/UdpWarning";
 import { useDevices } from "../devices/useDevices";
@@ -72,9 +72,7 @@ export function OverviewPage() {
   return (
     <section className="page overview grid gap-4">
       <div className="ov-header flex flex-wrap items-start justify-between gap-3">
-        <PageTitle icon={LayoutDashboard} summary={t("ov.summary")}>
-          {t("ov.title")}
-        </PageTitle>
+        <PageHeader icon={LayoutDashboard} title={t("ov.title")} summary={t("ov.summary")} />
         <div className="flex items-center gap-3">
           {!editing && isError && <span className="text-sm text-muted">{t("ov.layoutLoadFailed")}</span>}
           {!editing && (

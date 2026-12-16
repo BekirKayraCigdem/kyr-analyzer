@@ -105,14 +105,14 @@ describe("Tehditler", () => {
     expect(u.searchParams.getAll("devid")).toEqual(["FGT1"]);
   });
 
-  it("zaman çizelgesi utm türüyle group=action ister ve dilimleri çizer", async () => {
+  it("zaman çizelgesi utm türüyle group=severity ister ve önem ölçeğine göre yığar ve dilimleri çizer", async () => {
     const calls: string[] = [];
     setup((u) => {
       calls.push(u);
       if (u.startsWith("/api/stats/timeseries")) {
         return env([
-          { t: 0, key: "blocked", logs: 3, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
-          { t: 3600000, key: "detected", logs: 2, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+          { t: 0, key: "critical", logs: 3, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+          { t: 3600000, key: "notice", logs: 2, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
         ]);
       }
       return env([]);
@@ -121,7 +121,9 @@ describe("Tehditler", () => {
     expect(chart.getAttribute("data-buckets")).toBe("2");
     const ts = calls.find((c) => c.startsWith("/api/stats/timeseries"))!;
     expect(ts).toContain("type=utm");
-    expect(ts).toContain("group=action");
+    expect(ts).toContain("group=severity");
+    expect(chart.querySelectorAll("[data-sev=critical]")).toHaveLength(2);
+    expect(chart.querySelectorAll("[data-sev=low]")).toHaveLength(2);
   });
 
   it("son tehditler satırı akış panelini açar", async () => {

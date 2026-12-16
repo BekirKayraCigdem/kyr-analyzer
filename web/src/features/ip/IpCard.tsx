@@ -92,8 +92,8 @@ function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void }) {
             )}
 
             {loaded && flag && d.scope === "public" && (
-              <div data-testid="ip-map" className="overflow-hidden rounded-control border border-border bg-surface-2 p-1">
-                <WorldMap data={[{ cc: d.country_code, value: Math.max(1, s.count) }]} />
+              <div data-testid="ip-map" className="mx-auto w-3/4 overflow-hidden rounded-control border border-border bg-surface-2 p-1">
+                <WorldMap interactive={false} maxBubble={9} data={[{ cc: d.country_code, value: Math.max(1, s.count) }]} />
               </div>
             )}
 

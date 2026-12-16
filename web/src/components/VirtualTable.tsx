@@ -3,13 +3,13 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import type { LogRow } from "../api/types";
 import { formatDateTime, formatValue } from "../lib/format";
 
-export const ROW_HEIGHT = 32;
+export const ROW_HEIGHT = 44;
 const END_THRESHOLD = 20;
 
 type Props = {
   columns: string[];
   labelOf?: (c: string) => string;
-  renderCell?: (col: string, value: unknown) => ReactNode;
+  renderCell?: (col: string, value: unknown, row: LogRow) => ReactNode;
   rows: LogRow[];
   rowKey: (row: LogRow) => string;
   onRowClick: (row: LogRow) => void;
@@ -60,14 +60,14 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
   const bottom = items.length > 0 ? v.getTotalSize() - items[items.length - 1].end : 0;
 
   return (
-    <div ref={scroller} className="vtable-scroll h-full min-h-0 overflow-auto rounded-card border border-border bg-surface">
-      <table className="vtable w-full border-collapse text-[0.8125rem]">
+    <div ref={scroller} className="vtable-scroll h-full min-h-0 overflow-auto bg-surface">
+      <table className="vtable w-full border-collapse text-sm">
         <thead>
           <tr>
             {columns.map((c) => (
               <th
                 key={c}
-                className="sticky top-0 z-[1] h-8 whitespace-nowrap border-b border-border bg-surface-2 px-2 text-left text-xs font-semibold uppercase tracking-wide text-muted"
+                className="sticky top-0 z-[1] h-10 whitespace-nowrap border-b border-border bg-surface-2 px-3 text-left text-[0.6875rem] font-semibold uppercase tracking-wider text-muted"
               >
                 {labelOf ? labelOf(c) : c}
               </th>
@@ -88,7 +88,7 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
                 data-row
                 data-row-key={rowKey(row)}
                 tabIndex={0}
-                className="cursor-pointer transition-colors hover:bg-accent-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                className="cursor-pointer border-b border-border/60 transition-colors hover:bg-accent-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 style={{ height: ROW_HEIGHT }}
                 onClick={() => onRowClick(row)}
                 onKeyDown={(e) => {
@@ -99,7 +99,7 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
                 }}
               >
                 {columns.map((c) => (
-                  <td key={c} className="h-8 max-w-[360px] overflow-hidden text-ellipsis whitespace-nowrap px-2">{renderCell?.(c, row[c]) ?? cell(c, row[c])}</td>
+                  <td key={c} className="max-w-[360px] overflow-hidden text-ellipsis whitespace-nowrap px-3">{renderCell?.(c, row[c], row) ?? cell(c, row[c])}</td>
                 ))}
               </tr>
             );

@@ -45,9 +45,12 @@ describe("Cihazlar durum özeti", () => {
     setup();
     const sum = await screen.findByTestId("device-summary");
     await waitFor(() => expect(sum.querySelectorAll("[data-seg]")).toHaveLength(3));
-    expect(within(sum).getByText("Çevrimiçi").closest("li")).toHaveTextContent("1");
-    expect(within(sum).getByText("Sessiz").closest("li")).toHaveTextContent("1");
-    expect(within(sum).getByText("Engelli").closest("li")).toHaveTextContent("1");
+    expect(document.querySelector('[data-status="online"]')).toHaveTextContent("Çevrimiçi");
+    expect(document.querySelector('[data-status="online"]')).toHaveTextContent("1");
+    expect(document.querySelector('[data-status="silent"]')).toHaveTextContent("Sessiz");
+    expect(document.querySelector('[data-status="silent"]')).toHaveTextContent("1");
+    expect(document.querySelector('[data-status="blocked"]')).toHaveTextContent("Engelli");
+    expect(document.querySelector('[data-status="blocked"]')).toHaveTextContent("1");
   });
 
   it("boş sayılı durum çubukta parça üretmez", async () => {

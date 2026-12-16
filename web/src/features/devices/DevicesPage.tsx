@@ -1,12 +1,15 @@
 import { useMemo, useState } from "react";
-import { Plus, Router } from "lucide-react";
+import { CircleCheck, CircleOff, Plus, Router, ServerCrash } from "lucide-react";
 import { useNavigate } from "react-router";
 import type { Device } from "../../api/types";
 import { AdminOnly } from "../../app/AdminOnly";
 import { useMe } from "../../app/useMe";
-import { PageTitle } from "../../components/PageTitle";
 import { Button } from "../../components/ui/button";
 import { Card, CardHeader, CardTitle } from "../../components/ui/card";
+import { DataTableCard, TableFooter } from "../../components/ui/data-table";
+import { PageHeader } from "../../components/ui/page-header";
+import { StatCard } from "../../components/ui/stat-card";
+import { Toolbar } from "../../components/ui/toolbar";
 import { Skeleton } from "../../components/ui/skeleton";
 import { EmptyState, ErrorState } from "../../components/ui/states";
 import { CategoryBar } from "../../components/ui/viz/CategoryBar";
@@ -14,7 +17,7 @@ import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { cn } from "../../lib/cn";
 import { filterToSearch } from "../../lib/filter";
-import { formatCount, formatTime } from "../../lib/format";
+import { formatCount, formatInt, formatTime } from "../../lib/format";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { useNow } from "../../lib/useNow";
 import { statusOf, type DevStatus } from "../dashboard/deviceStatus";
@@ -38,13 +41,32 @@ const SUMMARY: { status: DevStatus; label: TKey; bg: string }[] = [
   { status: "blocked", label: "dash.dev.blocked", bg: "bg-danger" },
 ];
 
-function StatusSummary({ rows, now, loading }: { rows: Device[]; now: number; loading: boolean }) {
-  const { t } = useT();
-  const counts = useMemo(() => {
+const SUMMARY_ICON = { online: CircleCheck, silent: CircleOff, blocked: ServerCrash } as const;
+
+function useStatusCounts(rows: Device[], now: number) {
+  return useMemo(() => {
     const c: Record<DevStatus, number> = { online: 0, silent: 0, blocked: 0 };
     for (const d of rows) c[statusOf(d, now)]++;
     return c;
   }, [rows, now]);
+}
+
+// Toplam + durum başına KPI kartları (CategoryBar göstergesi yerine).
+function StatusCards({ rows, counts, loading }: { rows: Device[]; counts: Record<DevStatus, number>; loading: boolean }) {
+  const { t } = useT();
+  const n = (v: number) => (loading ? "–" : formatCount(v));
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <StatCard icon={Router} label={t("nav.devices")} value={n(rows.length)} />
+      {SUMMARY.map((s) => (
+        <StatCard key={s.status} data-status={s.status} icon={SUMMARY_ICON[s.status]} label={t(s.label)} value={n(counts[s.status])} />
+      ))}
+    </div>
+  );
+}
+
+function StatusSummary({ rows, counts, loading }: { rows: Device[]; counts: Record<DevStatus, number>; loading: boolean }) {
+  const { t } = useT();
   return (
     <Card data-testid="device-summary" className="min-w-0 overflow-hidden">
       <CardHeader>
@@ -59,15 +81,6 @@ function StatusSummary({ rows, now, loading }: { rows: Device[]; now: number; lo
             <CategoryBar values={SUMMARY.map((s) => counts[s.status])} colors={SUMMARY.map((s) => s.bg)} labels={SUMMARY.map((s) => `${t(s.label)}: ${counts[s.status]}`)} />
           </div>
         )}
-        <ul className="m-0 flex list-none flex-wrap gap-x-6 gap-y-2 p-0">
-          {SUMMARY.map((s) => (
-            <li key={s.status} className="flex items-center gap-2 text-sm">
-              <span aria-hidden="true" className={cn("h-2.5 w-2.5 rounded-full", s.bg)} />
-              <span className="text-muted">{t(s.label)}</span>
-              <span className="num font-semibold">{loading ? "–" : formatCount(counts[s.status])}</span>
-            </li>
-          ))}
-        </ul>
       </div>
     </Card>
   );
@@ -85,6 +98,7 @@ export function DevicesPage() {
   const [dialog, setDialog] = useState<{ kind: "add" } | { kind: "edit" | "delete"; device: Device } | null>(null);
   const acceptMode = useAcceptMode();
   const rows = devs.data?.data ?? NO_DEVICES;
+  const counts = useStatusCounts(rows, now);
 
   const endHour = hourStartOf(now);
   const buckets = useMemo(() => bucketActivity(activity.data?.data ?? [], endHour), [activity.data, endHour]);
@@ -149,24 +163,29 @@ export function DevicesPage() {
 
   return (
     <section className="page overview grid gap-4">
-      <PageTitle icon={Router}>{t("nav.devices")}</PageTitle>
+      <PageHeader icon={Router} title={t("nav.devices")} summary={devs.data ? t("devices.summary", { n: formatInt(rows.length), online: formatInt(counts.online) }) : undefined} />
       <UdpWarning devices={rows} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <StatusCards rows={rows} counts={counts} loading={devs.isLoading} />
+      <Toolbar
+        end={
+          <AdminOnly>
+            <Button onClick={() => setDialog({ kind: "add" })}>
+              <Plus size={16} aria-hidden="true" />
+              {t("devices.add")}
+            </Button>
+          </AdminOnly>
+        }
+      >
         <AcceptModeControl devices={rows} />
-        <AdminOnly>
-          <Button onClick={() => setDialog({ kind: "add" })}>
-            <Plus size={16} aria-hidden="true" />
-            {t("devices.add")}
-          </Button>
-        </AdminOnly>
-      </div>
-      <StatusSummary rows={rows} now={now} loading={devs.isLoading} />
-      <Card data-testid="devices" className="min-w-0 overflow-hidden">
+      </Toolbar>
+      <StatusSummary rows={rows} counts={counts} loading={devs.isLoading} />
+      <DataTableCard data-testid="devices">
         <CardHeader className="pb-3">
           <CardTitle>{t("nav.devices")}</CardTitle>
         </CardHeader>
         {body}
-      </Card>
+        {rows.length > 0 && <TableFooter text={t("devices.sum.total", { n: formatCount(rows.length) })} />}
+      </DataTableCard>
       <UnknownSenders />
       {dialog?.kind === "add" && <DeviceDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === "edit" && <DeviceDialog device={dialog.device} onClose={() => setDialog(null)} />}

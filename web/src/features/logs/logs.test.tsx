@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { LogsPage } from "./LogsPage";
 import { LOG_TABS, tabCount } from "./tabs";
+import * as csv from "../../lib/csv";
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
@@ -276,10 +277,13 @@ const tabOf = (id: string) => LOG_TABS.find((t) => t.id === id)!;
 describe("Log sekmeleri", () => {
   it("renders tabs with 24h counts", async () => {
     setup(withCounts());
-    expect(await screen.findByText("Trafik 3.453")).toBeInTheDocument();
-    expect(screen.getByText("Sistem 5")).toBeInTheDocument();
-    expect(screen.getByText("Kullanıcı 2")).toBeInTheDocument();
-    expect(screen.getByText("VPN 0")).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Trafik 3.453" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Sistem 5" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Kullanıcı 2" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "VPN 0" })).toBeInTheDocument();
+    // StatCard: seçili durum (varsayılan Tümü) ve büyük sayı
+    expect(screen.getByRole("tab", { name: /^Tümü/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Trafik 3.453" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("vpn tab sends event+subtype filter and shows empty hint", async () => {
@@ -300,7 +304,7 @@ describe("Log sekmeleri", () => {
 
   it("tab switch keeps user filters", async () => {
     const { logCalls } = setup(withCounts(), "/logs?range=24h&tab=traffic&f=srcip:10.0.0.1&q=x");
-    await screen.findByText("Trafik 3.453");
+    await screen.findByRole("tab", { name: "Trafik 3.453" });
     fireEvent.click(screen.getByRole("tab", { name: "Sistem 5" }));
     await waitFor(() => expect(screen.getByTestId("loc").textContent).toContain("tab=system"));
     expect(screen.getByTestId("loc").textContent).toContain("f=srcip%3A10.0.0.1");
@@ -410,5 +414,31 @@ describe("Discover düzeni", () => {
     fireEvent.click(await within(dlg).findByRole("button", { name: "Hariç tut (≠) srcip" }));
     expect(screen.getByText("Kaynak IP ≠ 10.1.1.1")).toBeInTheDocument();
     expect(screen.getByTestId("loc").textContent).toContain("f=srcip%21%3A10.1.1.1");
+  });
+});
+
+describe("Tutarlı düzen: alt bilgi, sayfa boyutu, dışa aktarma", () => {
+  it("alt bilgi yüklenen satır sayısını ve sayfa boyutu seçimini gösterir; boyut değişince limit değişir", async () => {
+    const { logCalls } = setup(withCounts(mk(["1-a", "2-b"])));
+    expect(await screen.findByText("2 log gösteriliyor")).toBeInTheDocument();
+    const sel = screen.getByRole("combobox", { name: "Sayfa boyutu" });
+    expect(sel).toHaveValue("200");
+    fireEvent.change(sel, { target: { value: "50" } });
+    await waitFor(() => expect(logCalls().some((u) => u.includes("limit=50"))).toBe(true));
+  });
+
+  it("Dışa Aktar: geçerli süzgeçle sayfalar ve başlık + satırlarla CSV indirir", async () => {
+    const dl = vi.spyOn(csv, "downloadText").mockImplementation(() => {});
+    const { logCalls } = setup(withCounts(mk(["1-a", "2-b"])), "/logs?range=24h&f=srcip:10.0.0.1");
+    await screen.findByText("2 log gösteriliyor");
+    fireEvent.click(screen.getByRole("button", { name: "Dışa Aktar" }));
+    await waitFor(() => expect(dl).toHaveBeenCalledTimes(1));
+    const [name, text] = dl.mock.calls[0] as [string, string];
+    expect(name).toMatch(/^kyr-logs-\d{8}-\d{4}\.csv$/);
+    const lines = text.replace(/^\uFEFF/, "").split("\r\n");
+    expect(lines[0]).toMatch(/^ts,/);
+    expect(lines).toHaveLength(3);
+    const exportCall = logCalls().find((u) => u.includes("limit=500"))!;
+    expect(exportCall).toContain("f=srcip%3A10.0.0.1");
   });
 });

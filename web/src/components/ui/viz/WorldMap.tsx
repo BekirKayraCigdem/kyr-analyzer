@@ -44,10 +44,15 @@ export function WorldMap({
   data,
   onSelect,
   className,
+  interactive = true,
+  maxBubble = 20,
 }: {
   data: MapDatum[];
   onSelect?: (cc: string) => void;
   className?: string;
+  // false: salt gösterim (düğme rolü, odak ve ipucu yok); küçük kartlardaki mini harita için.
+  interactive?: boolean;
+  maxBubble?: number;
 }) {
   const { t, lang } = useT();
   const [active, setActive] = useState<string | null>(null);
@@ -69,19 +74,21 @@ export function WorldMap({
   };
 
   const { bubbles, unknown } = useMemo(() => {
-    const max = Math.max(1, ...data.map((d) => d.value));
+    // Aynı ülke kodu birden çok kez gelirse toplanır (anahtar çakışması olmasın).
+    const merged = new Map<string, number>();
+    for (const d of data) merged.set(d.cc.toUpperCase(), (merged.get(d.cc.toUpperCase()) ?? 0) + d.value);
+    const max = Math.max(1, ...merged.values());
     const bubbles: { cc: string; value: number; x: number; y: number; r: number }[] = [];
     const unknown: MapDatum[] = [];
-    for (const d of data) {
-      const cc = d.cc.toUpperCase();
+    for (const [cc, value] of merged) {
       const ll = lonLat(cc);
       const xy = ll ? g.project(ll) : null;
-      if (xy) bubbles.push({ cc, value: d.value, x: xy[0], y: xy[1], r: 4 + 16 * Math.sqrt(d.value / max) });
-      else unknown.push({ cc: d.cc, value: d.value });
+      if (xy) bubbles.push({ cc, value, x: xy[0], y: xy[1], r: 3 + (maxBubble - 4) * Math.sqrt(value / max) });
+      else unknown.push({ cc, value });
     }
     bubbles.sort((a, b) => b.value - a.value); // büyükler altta, küçükler tıklanabilir kalsın
     return { bubbles, unknown: unknown.sort((a, b) => b.value - a.value) };
-  }, [data, g]);
+  }, [data, g, maxBubble]);
 
   const tip = bubbles.find((b) => b.cc === active);
   const label = (cc: string, v: number) => `${nameOf(cc)} (${cc}): ${t("map.events", { n: v.toLocaleString(lang) })}`;
@@ -89,36 +96,40 @@ export function WorldMap({
   return (
     <div className={cn("flex flex-col gap-2", className)}>
       <div className="relative w-full">
-        <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label={t("map.label")} className="block h-auto w-full">
+        <svg viewBox={`0 0 ${W} ${H}`} role={interactive ? "group" : "img"} aria-label={t("map.label")} className="block h-auto w-full">
           <g className="fill-surface-2 stroke-border" strokeWidth={0.5}>
-            {g.paths.map((p) => (
-              <path key={p.id} data-country={p.id} d={p.d} />
+            {g.paths.map((p, i) => (
+              <path key={`${p.id}-${i}`} data-country={p.id} d={p.d} />
             ))}
           </g>
-          {bubbles.map((b) => (
-            <g
-              key={b.cc}
-              role="button"
-              tabIndex={0}
-              aria-label={label(b.cc, b.value)}
-              className="cursor-pointer outline-none [&:focus-visible>circle]:stroke-accent [&:focus-visible>circle]:stroke-[3]"
-              onMouseEnter={() => setActive(b.cc)}
-              onMouseLeave={() => setActive((a) => (a === b.cc ? null : a))}
-              onFocus={() => setActive(b.cc)}
-              onBlur={() => setActive((a) => (a === b.cc ? null : a))}
-              onClick={() => onSelect?.(b.cc)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelect?.(b.cc);
-                }
-              }}
-            >
-              <circle data-cc={b.cc} cx={b.x} cy={b.y} r={b.r} className="fill-sev-critical/40 stroke-sev-critical" strokeWidth={1.5} />
-            </g>
-          ))}
+          {bubbles.map((b) =>
+            interactive ? (
+              <g
+                key={b.cc}
+                role="button"
+                tabIndex={0}
+                aria-label={label(b.cc, b.value)}
+                className="cursor-pointer outline-none [&:focus-visible>circle]:stroke-accent [&:focus-visible>circle]:stroke-[3]"
+                onMouseEnter={() => setActive(b.cc)}
+                onMouseLeave={() => setActive((a) => (a === b.cc ? null : a))}
+                onFocus={() => setActive(b.cc)}
+                onBlur={() => setActive((a) => (a === b.cc ? null : a))}
+                onClick={() => onSelect?.(b.cc)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelect?.(b.cc);
+                  }
+                }}
+              >
+                <circle data-cc={b.cc} cx={b.x} cy={b.y} r={b.r} className="fill-sev-critical/40 stroke-sev-critical" strokeWidth={1.5} />
+              </g>
+            ) : (
+              <circle key={b.cc} data-cc={b.cc} aria-hidden="true" cx={b.x} cy={b.y} r={b.r} className="pointer-events-none fill-sev-critical/40 stroke-sev-critical" strokeWidth={1.5} />
+            ),
+          )}
         </svg>
-        {tip && (
+        {interactive && tip && (
           <div
             role="tooltip"
             className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-control border border-border bg-surface-2 px-2 py-1 text-xs text-fg"

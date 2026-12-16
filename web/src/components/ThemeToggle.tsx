@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Moon, Sun } from "lucide-react";
+import { Button } from "./ui/button";
 import { useT } from "../i18n";
 import { getTheme, setTheme, type Theme } from "../lib/theme";
 
@@ -12,14 +14,16 @@ export function ThemeToggle() {
   }, []);
   const next: Theme = theme === "dark" ? "light" : "dark";
   return (
-    <button
-      type="button"
+    <Button
+      variant="outline"
+      size="sm"
       onClick={() => {
         setTheme(next);
         set(next);
       }}
     >
+      {next === "light" ? <Sun size={14} aria-hidden="true" /> : <Moon size={14} aria-hidden="true" />}
       {next === "light" ? t("theme.light") : t("theme.dark")}
-    </button>
+    </Button>
   );
 }
