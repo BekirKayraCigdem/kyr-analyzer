@@ -2,14 +2,97 @@
 package alerts
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+	"unicode/utf8"
+
+	"kyr-analyzer/backend/internal/query"
 )
+
+// Arama kuralı sınırları.
+const (
+	MaxSearchRules   = 20
+	MaxSearchName    = 80
+	MaxSearchQuery   = 2000
+	MaxSearchWindow  = 1440
+	MaxSearchThresh  = 1_000_000
+	searchRuleIDSize = 12
+)
+
+// SearchRule kayıtlı bir aramadan türeyen uyarı kuralıdır: son WindowMin dakikada
+// Query ile eşleşen log sayısı >= Threshold ise tetiklenir. Query zaman aralığı taşımaz.
+type SearchRule struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Query     string `json:"query"`
+	WindowMin int    `json:"window_min"`
+	Threshold int    `json:"threshold"`
+	Enabled   bool   `json:"enabled"`
+}
+
+// searchStripKeys kayıtlı arama sorgusundan çıkarılan anahtarlardır.
+var searchStripKeys = []string{"from", "to", "range", "limit", "cursor", "columns", "ps"}
+
+// NormalizeSearchQuery zaman/sayfalama anahtarlarını çıkarır, sorguyu query.Parse ile
+// doğrular ve kanonik (kodlanmış, anahtar sıralı) biçimi döndürür.
+func NormalizeSearchQuery(raw string) (string, error) {
+	if utf8.RuneCountInString(raw) > MaxSearchQuery {
+		return "", fmt.Errorf("query must be at most %d characters", MaxSearchQuery)
+	}
+	v, err := url.ParseQuery(strings.TrimPrefix(strings.TrimSpace(raw), "?"))
+	if err != nil {
+		return "", errors.New("query is not a valid query string")
+	}
+	for _, k := range searchStripKeys {
+		v.Del(k)
+	}
+	if _, err := query.Parse(v, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		return "", fmt.Errorf("invalid query: %s", err.Error())
+	}
+	out := v.Encode()
+	if utf8.RuneCountInString(out) > MaxSearchQuery {
+		return "", fmt.Errorf("query must be at most %d characters", MaxSearchQuery)
+	}
+	return out, nil
+}
+
+// NewSearchRuleID 12 küçük onaltılık karakterlik rastgele kimlik üretir.
+func NewSearchRuleID() (string, error) {
+	b := make([]byte, searchRuleIDSize/2)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// ValidateSearchRule tek bir arama kuralının sınırlarını denetler (sorguyu ayrıştırmaz).
+func ValidateSearchRule(r SearchRule) error {
+	if r.ID == "" {
+		return errors.New("search rule id is required")
+	}
+	if n := utf8.RuneCountInString(strings.TrimSpace(r.Name)); n < 1 || n > MaxSearchName {
+		return fmt.Errorf("search rule name must be 1-%d characters", MaxSearchName)
+	}
+	if utf8.RuneCountInString(r.Query) > MaxSearchQuery {
+		return fmt.Errorf("search rule query must be at most %d characters", MaxSearchQuery)
+	}
+	if r.WindowMin < 1 || r.WindowMin > MaxSearchWindow {
+		return fmt.Errorf("search rule window must be 1-%d minutes", MaxSearchWindow)
+	}
+	if r.Threshold < 1 || r.Threshold > MaxSearchThresh {
+		return fmt.Errorf("search rule threshold must be 1-%d", MaxSearchThresh)
+	}
+	return nil
+}
 
 // Kural kimlikleri.
 const (
@@ -50,6 +133,8 @@ type Config struct {
 	Rules    map[string]Rule `json:"rules"`
 	Telegram Telegram        `json:"telegram"`
 	Email    Email           `json:"email"`
+	// SearchRules yalnız özel uç noktalarla düzenlenir; PUT /api/alerts onlara dokunmaz.
+	SearchRules []SearchRule `json:"search_rules"`
 }
 
 // bound eşik sınırlarıdır; eşiksiz kurallar burada yoktur.
@@ -91,6 +176,19 @@ func (c Config) Validate() error {
 		if r.Threshold < b[0] || r.Threshold > b[1] {
 			return fmt.Errorf("%s threshold must be %d-%d", id, b[0], b[1])
 		}
+	}
+	if len(c.SearchRules) > MaxSearchRules {
+		return fmt.Errorf("at most %d search rules are allowed", MaxSearchRules)
+	}
+	seen := map[string]bool{}
+	for _, r := range c.SearchRules {
+		if err := ValidateSearchRule(r); err != nil {
+			return err
+		}
+		if seen[r.ID] {
+			return fmt.Errorf("duplicate search rule id %q", r.ID)
+		}
+		seen[r.ID] = true
 	}
 	if t := c.Telegram; t.Enabled {
 		if strings.TrimSpace(t.BotToken) == "" {
@@ -174,6 +272,7 @@ func (s FileStore) Load() (Config, error) {
 	}
 	cfg.Telegram = stored.Telegram
 	cfg.Email = stored.Email
+	cfg.SearchRules = stored.SearchRules
 	if cfg.Email.Port == 0 {
 		cfg.Email.Port = 587
 	}

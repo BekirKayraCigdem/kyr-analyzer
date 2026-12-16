@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
 
@@ -27,7 +30,11 @@ type Source interface {
 	System(ctx context.Context, now time.Time) (store.SystemInfo, error)
 	ThreatCount(ctx context.Context, since time.Time) (uint64, error)
 	UnknownSenders(ctx context.Context) ([]model.UnknownSender, error)
+	CountLogs(ctx context.Context, f query.Filter) (uint64, bool, error)
 }
+
+// searchPrefix arama kuralı anahtarlarının önekidir (search:<id>).
+const searchPrefix = "search:"
 
 type active struct{ title, detail string }
 
@@ -207,6 +214,92 @@ func (e *Evaluator) Tick(ctx context.Context) {
 		}
 		e.apply(ctx, id, act, now, ns)
 	}
+	e.tickSearch(ctx, cfg, now, ns)
+}
+
+// tickSearch arama kurallarını değerlendirir. Ayrıştırılamayan sorgu, hata veya zaman aşımı
+// (ok=false) olan kural atlanır ve durumu korunur; kaldırılan/kapatılan kuralın durumu
+// bildirimsiz silinir.
+func (e *Evaluator) tickSearch(ctx context.Context, cfg Config, now time.Time, ns []Notifier) {
+	live := map[string]bool{}
+	for _, r := range cfg.SearchRules {
+		if r.Enabled {
+			live[searchPrefix+r.ID] = true
+		}
+	}
+	for _, id := range e.searchIDs() {
+		if !live[id] {
+			e.dropRule(id)
+		}
+	}
+	for _, r := range cfg.SearchRules {
+		if !r.Enabled {
+			continue
+		}
+		id := searchPrefix + r.ID
+		v, err := url.ParseQuery(r.Query)
+		if err != nil {
+			e.log.Warn("search rule skipped: query unparsable", "rule", id, "err", err)
+			continue
+		}
+		v.Set("from", strconv.FormatInt(now.Add(-time.Duration(r.WindowMin)*time.Minute).UnixMilli(), 10))
+		v.Set("to", strconv.FormatInt(now.UnixMilli(), 10))
+		f, err := query.Parse(v, now)
+		if err != nil {
+			e.log.Warn("search rule skipped: query invalid", "rule", id, "err", err)
+			continue
+		}
+		qctx, cancel := context.WithTimeout(ctx, queryTimeout)
+		n, ok, err := e.src.CountLogs(qctx, f)
+		cancel()
+		if err != nil {
+			e.log.Warn("search rule could not be evaluated", "rule", id, "err", err)
+			continue
+		}
+		if !ok {
+			e.log.Warn("search rule count timed out, keeping state", "rule", id)
+			continue
+		}
+		act := map[string]active{}
+		if n >= uint64(r.Threshold) {
+			act[id] = active{
+				title:  fmt.Sprintf("Search %q: %d logs in %d min", r.Name, n, r.WindowMin),
+				detail: r.Query,
+			}
+		}
+		e.apply(ctx, id, act, now, ns)
+	}
+}
+
+// searchIDs durumda, akışta veya sönümlemede izlenen arama kuralı kimliklerini verir.
+func (e *Evaluator) searchIDs() []string {
+	set := map[string]bool{}
+	for k := range e.state {
+		set[ruleOf(k)] = true
+	}
+	for k := range e.lastResolved {
+		set[ruleOf(k)] = true
+	}
+	e.feedMu.Lock()
+	for k := range e.feedActive {
+		set[ruleOf(k)] = true
+	}
+	e.feedMu.Unlock()
+	delete(set, "")
+	ids := make([]string, 0, len(set))
+	for k := range set {
+		ids = append(ids, k)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// ruleOf search:<id> anahtarı için kural kimliğini, diğerleri için "" verir.
+func ruleOf(key string) string {
+	if strings.HasPrefix(key, searchPrefix) {
+		return key
+	}
+	return ""
 }
 
 // system bir Tick içinde System sorgusunu bir kez çalıştırır.
@@ -282,12 +375,16 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 
 // apply bir kuralın etkin koşullarını duruma uygular: firing, cooldown, resolved.
 func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active, now time.Time, ns []Notifier) {
+	rule := id // akışta görünen kural adı
+	if strings.HasPrefix(id, searchPrefix) {
+		rule = "search"
+	}
 	for key, a := range act {
 		st, firing := e.state[key]
 		// Akış güncel durumu gösterir: bildirim cooldown'ı akışı engellemez.
 		// Yeniden denenen (gönderilemeyen) anahtar zaten etkindir; tekrar yazılmaz.
 		if !firing && !e.feedHas(key) {
-			e.record(FeedEvent{Key: key, Rule: id, Title: a.title, State: "firing", At: now}, true)
+			e.record(FeedEvent{Key: key, Rule: rule, Title: a.title, State: "firing", At: now}, true)
 		}
 		if firing && now.Sub(st.lastSent) < Cooldown {
 			continue
@@ -303,7 +400,7 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		if sent || len(ns) == 0 { // bildirici yoksa yeniden deneme fırtınası olmasın
 			e.state[key] = alertState{title: title, lastSent: now}
 			if firing {
-				e.record(FeedEvent{Key: key, Rule: id, Title: a.title, State: "firing", At: now}, true)
+				e.record(FeedEvent{Key: key, Rule: rule, Title: a.title, State: "firing", At: now}, true)
 			}
 		}
 	}
@@ -314,13 +411,13 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		st, sentFiring := e.state[key]
 		if !sentFiring {
 			// Hiç gönderilemeden kapanan bölüm: yalnız akışta kapanır.
-			e.record(FeedEvent{Key: key, Rule: id, Title: e.feedTitle(key), State: "resolved", At: now}, true)
+			e.record(FeedEvent{Key: key, Rule: rule, Title: e.feedTitle(key), State: "resolved", At: now}, true)
 			continue
 		}
 		delete(e.state, key)
 		e.lastResolved[key] = now
 		e.send(ctx, ns, "🟢 RESOLVED · "+st.title)
-		e.record(FeedEvent{Key: key, Rule: id, Title: st.title, State: "resolved", At: now}, true)
+		e.record(FeedEvent{Key: key, Rule: rule, Title: st.title, State: "resolved", At: now}, true)
 	}
 }
 

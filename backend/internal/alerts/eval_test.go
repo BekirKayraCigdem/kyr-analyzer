@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
 
@@ -20,6 +21,18 @@ type fakeSrc struct {
 	threats uint64
 	unknown []model.UnknownSender
 	err     map[string]error
+
+	count      uint64
+	countOK    bool // CountLogs ok; sıfır değer false (zaman aşımı)
+	countErr   error
+	countCalls int
+	lastFilter query.Filter
+}
+
+func (f *fakeSrc) CountLogs(_ context.Context, q query.Filter) (uint64, bool, error) {
+	f.countCalls++
+	f.lastFilter = q
+	return f.count, f.countOK, f.countErr
 }
 
 func (f *fakeSrc) Devices(context.Context, time.Time) ([]store.DeviceRow, error) {

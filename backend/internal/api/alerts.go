@@ -33,6 +33,8 @@ type alertsView struct {
 	Rules    map[string]alerts.Rule `json:"rules"`
 	Telegram telegramView           `json:"telegram"`
 	Email    emailView              `json:"email"`
+	// SearchRules salt okunur listedir; düzenleme /api/alerts/search-rules ile yapılır.
+	SearchRules []alerts.SearchRule `json:"search_rules"`
 }
 
 func viewOf(c alerts.Config) alertsView {
@@ -40,9 +42,14 @@ func viewOf(c alerts.Config) alertsView {
 	if to == nil {
 		to = []string{}
 	}
+	sr := c.SearchRules
+	if sr == nil {
+		sr = []alerts.SearchRule{}
+	}
 	return alertsView{
-		Rules:    c.Rules,
-		Telegram: telegramView{c.Telegram.Enabled, c.Telegram.ChatID, c.Telegram.BotToken != ""},
+		SearchRules: sr,
+		Rules:       c.Rules,
+		Telegram:    telegramView{c.Telegram.Enabled, c.Telegram.ChatID, c.Telegram.BotToken != ""},
 		Email: emailView{c.Email.Enabled, c.Email.Host, c.Email.Port, c.Email.Username, c.Email.From, to, c.Email.TLS,
 			c.Email.Password != ""},
 	}
@@ -105,6 +112,7 @@ func (s *server) alertsPut(w http.ResponseWriter, r *http.Request) {
 		s.Log.Warn("uyarı ayarı okunamadı, varsayılanlardan devam", "err", err)
 	}
 	cfg := alerts.Defaults()
+	cfg.SearchRules = cur.SearchRules // gövdedeki search_rules yok sayılır
 	for id, rl := range body.Rules {
 		cfg.Rules[id] = rl
 	}
