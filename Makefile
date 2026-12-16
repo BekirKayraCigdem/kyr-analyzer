@@ -2,7 +2,7 @@ SHELL := /bin/bash
 PATH := $(PATH):/usr/local/go/bin
 Q ?=
 
-.PHONY: admin-password up down logs ps test test-integration ch replay bench-up bench-seed bench bench-clean bench-down web-prep web-npm web-test web-build backup backups restore
+.PHONY: admin-password up down logs ps test test-integration ch replay bench-up bench-seed bench bench-clean bench-down web-prep web-npm web-test web-build backup backups restore archive-prune
 
 up:
 	mkdir -p data/spool data/caddy data/geoip data/alerts
@@ -145,6 +145,20 @@ backup:
 	$(CH_CLI) -q "BACKUP DATABASE kyr EXCEPT TABLES geo_country_dict, geo_asn_dict, geo_country_stage, geo_asn_stage TO Disk('backups', '$$name')" || exit 1; \
 	echo "yedek alındı: $$name"; \
 	$(COMPOSE) exec -T clickhouse sh -c 'ls -1 $(BACKUP_DIR)/kyr-*.zip 2>/dev/null | sort -r | tail -n +$$(($$1+1)) | xargs -r rm --' sh "$$KEEP"
+
+# Silinmiş (archives.deleted=1) logs arşivlerinin dosyalarını kaldırır. Yalnız ^[0-9]{8}$ kimlikleri için
+# data/clickhouse/backups/archive/logs-<id>.zip silinir; symlink ve başka hiçbir yol izlenmez/silinmez.
+# Idempotent: dosya yoksa sessizce geçer. Host ajanı `archive-prune` işiyle root olarak çalıştırır.
+archive-prune:
+	@ids=$$($(CH_CLI) -q "SELECT partition FROM archives FINAL WHERE deleted = 1 ORDER BY partition") || exit 1; \
+	dir=data/clickhouse/backups/archive; rc=0; \
+	[ -d "$$dir" ] && [ ! -L "$$dir" ] || { echo "arşiv dizini yok, silinecek bir şey yok"; exit 0; }; \
+	for id in $$ids; do \
+		printf '%s' "$$id" | grep -Eq '^[0-9]{8}$$' || { echo "geçersiz kimlik atlandı: $$id" >&2; continue; }; \
+		f="$$dir/logs-$$id.zip"; \
+		if [ -L "$$f" ]; then echo "symlink atlandı: $$f" >&2; rc=1; continue; fi; \
+		if [ -f "$$f" ]; then unlink "$$f" && echo "arşiv silindi: logs-$$id.zip" || rc=1; fi; \
+	done; exit $$rc
 
 # Mevcut yedekleri listeler (en yeni en altta).
 backups:

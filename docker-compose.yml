@@ -43,8 +43,13 @@ services:
       - "${SYSLOG_UDP_PORT:-514}:5514/udp"
       - "${SYSLOG_TCP_PORT:-514}:5514/tcp"
       - "${SYSLOG_TCP_RELIABLE_PORT:-601}:5601/tcp"
+    environment:
+      # archive_days ile silinen arşivler için host ajanına archive-prune işi verir (api ile aynı bağlama).
+      KYR_AGENT_DIR: /data/agent
     volumes:
       - ./data/spool:/data/spool
+      - ./data/agent:/data/agent:ro
+      - ./data/agent/requests:/data/agent/requests
     depends_on:
       clickhouse:
         condition: service_healthy

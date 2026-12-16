@@ -31,13 +31,13 @@ const (
 	// öldürüldüyse (systemctl stop, OOM) kayıt ajan kilidi yeniden alana dek kalır ve panel
 	// isteği hiç yazamaz. En uzun iş (güncelleme derlemesi) bunun çok altındadır.
 	RunningStaleAfter = 2 * time.Hour
-	logTail    = 64 << 10
+	logTail           = 64 << 10
 )
 
 var (
 	idRe     = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z0-9]{6}$`)
 	backupRe = regexp.MustCompile(`^kyr-[0-9]{8}-[0-9]{6}\.zip$`)
-	jobs     = []string{"check", "update", "backup"}
+	jobs     = []string{"check", "update", "backup", "archive-prune"}
 )
 
 // Client ajan dizinine (KYR_AGENT_DIR) erişir.

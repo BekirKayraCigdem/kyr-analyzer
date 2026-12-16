@@ -53,6 +53,9 @@ type Janitor struct {
 	Archiver    Archiver
 	ArchiveOn   func(ctx context.Context) (bool, error)
 	ArchiveDays func(ctx context.Context) (int64, error)
+	// PruneNotify arşivler silinmiş işaretlendikten sonra, geçiş başına en çok bir kez çağrılır
+	// (host ajanına archive-prune işi verir). nil ise çağrılmaz; hata yalnız loglanır.
+	PruneNotify func(ctx context.Context) error
 	// Pinned geri yüklenip sabitlenmiş partition'ları (id -> keep_until) verir.
 	Pinned func(ctx context.Context) (map[string]time.Time, error)
 }
@@ -274,7 +277,8 @@ func (j *Janitor) prepare(ctx context.Context, id string, strict bool) (skip boo
 }
 
 // prunePass retention.archive_days'ten eski arşivleri siler (sabitlenmişler atlanır).
-// Silme desteklenmiyorsa (ErrUnsupported) uyarı loglanır ve geçiş biter.
+// Arşivler silinmiş işaretlenir (dosyaları host ajanı kaldırır); bir şey işaretlendiyse
+// PruneNotify geçiş sonunda bir kez çağrılır.
 func (j *Janitor) prunePass(ctx context.Context) error {
 	if j.Archiver == nil || j.ArchiveDays == nil {
 		return nil
@@ -291,6 +295,15 @@ func (j *Janitor) prunePass(ctx context.Context) error {
 		return err
 	}
 	cutoff := j.now().UTC().AddDate(0, 0, -int(n)).Format("20060102")
+	marked := 0
+	defer func() {
+		if marked == 0 || j.PruneNotify == nil {
+			return
+		}
+		if nerr := j.PruneNotify(ctx); nerr != nil {
+			j.log.Warn("archive-prune job could not be requested; files are removed on the next prune run", "err", nerr)
+		}
+	}()
 	for i := len(list) - 1; i >= 0; i-- { // en eskiden başla
 		a := list[i]
 		if a.ID >= cutoff || a.Restored {
@@ -298,11 +311,9 @@ func (j *Janitor) prunePass(ctx context.Context) error {
 		}
 		switch err := j.Archiver.Delete(ctx, a.ID); {
 		case err == nil:
-			j.log.Warn("archive expired and deleted", "partition", a.ID, "archive_days", n)
+			marked++
+			j.log.Warn("archive expired and marked deleted", "partition", a.ID, "archive_days", n)
 		case errors.Is(err, ErrPinned), errors.Is(err, ErrNotFound):
-		case errors.Is(err, ErrUnsupported):
-			j.log.Warn("archive_days is set but archive files cannot be deleted from here", "err", err)
-			return nil
 		default:
 			return fmt.Errorf("archive %s could not be deleted: %w", a.ID, err)
 		}

@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -114,10 +116,12 @@ func TestArchivesAPI_ReleaseDeleteAndIDValidation(t *testing.T) {
 	if w := e.do("POST", "/api/archives/20261208/release", "", "", ck); w.Code != 204 || e.arch.released != "20261208" {
 		t.Fatalf("release = %d", w.Code)
 	}
-	if w := e.do("DELETE", "/api/archives/20261208", "", "", ck); w.Code != 204 || e.arch.deleted != "20261208" {
-		t.Fatalf("delete = %d", w.Code)
+	// Ajan yok (status.json yok): satır işaretlenir, 202 pending:true.
+	w := e.do("DELETE", "/api/archives/20261208", "", "", ck)
+	if w.Code != 202 || e.arch.deleted != "20261208" || !strings.Contains(w.Body.String(), `{"data":{"pending":true}}`) {
+		t.Fatalf("delete (ajan yok) = %d %s", w.Code, w.Body)
 	}
-	for err, code := range map[error]int{retention.ErrPinned: 409, retention.ErrNotFound: 404, retention.ErrUnsupported: 501} {
+	for err, code := range map[error]int{retention.ErrPinned: 409, retention.ErrNotFound: 404} {
 		e.arch.err = err
 		if w := e.do("DELETE", "/api/archives/20261208", "", "", ck); w.Code != code {
 			t.Errorf("%v = %d", err, w.Code)
@@ -135,6 +139,41 @@ func TestArchivesAPI_ReleaseDeleteAndIDValidation(t *testing.T) {
 	}
 	if w := e.do("DELETE", "/api/archives/..%2Fetc", "", "", ck); w.Code != 400 {
 		t.Errorf("../etc = %d", w.Code)
+	}
+}
+
+func TestArchivesAPI_DeleteSubmitsPruneJob(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	e.writeAgentStatus(t, "null")
+	w := e.do("DELETE", "/api/archives/20261208", "", "", ck)
+	if w.Code != 202 || e.arch.deleted != "20261208" || !strings.Contains(w.Body.String(), `"pending":false`) {
+		t.Fatalf("delete = %d %s", w.Code, w.Body)
+	}
+	m, _ := filepath.Glob(filepath.Join(e.agentDir, "requests", "*.json"))
+	if len(m) != 1 {
+		t.Fatalf("istek dosyası: %v", m)
+	}
+	b, _ := os.ReadFile(m[0])
+	if !strings.Contains(string(b), `"job":"archive-prune"`) || !strings.Contains(string(b), `"requested_by":"admin"`) {
+		t.Fatalf("istek: %s", b)
+	}
+	// Ajan meşgulse (bekleyen istek var) satır yine işaretlenir, 202 pending:true.
+	e.arch.deleted = ""
+	w = e.do("DELETE", "/api/archives/20261207", "", "", ck)
+	if w.Code != 202 || e.arch.deleted != "20261207" || !strings.Contains(w.Body.String(), `{"data":{"pending":true}}`) {
+		t.Fatalf("meşgul delete = %d %s", w.Code, w.Body)
+	}
+	// 404 ise iş istenmez.
+	for _, f := range m {
+		_ = os.Remove(f)
+	}
+	e.arch.err = retention.ErrNotFound
+	if w := e.do("DELETE", "/api/archives/20261206", "", "", ck); w.Code != 404 {
+		t.Fatalf("404 = %d", w.Code)
+	}
+	if m, _ = filepath.Glob(filepath.Join(e.agentDir, "requests", "*.json")); len(m) != 0 {
+		t.Fatalf("404 sonrası iş istendi: %v", m)
 	}
 }
 

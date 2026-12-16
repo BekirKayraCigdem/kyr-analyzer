@@ -148,16 +148,35 @@ func TestJanitor_PrunesOldArchives(t *testing.T) {
 	j := newJ(&fakeDB{parts: map[string]uint64{}}, 0, 0)
 	j.Archiver = ar
 	j.ArchiveDays = func(context.Context) (int64, error) { return 30, nil } // eşik 20261109
+	notified := 0
+	j.PruneNotify = func(context.Context) error { notified++; return nil }
 	if _, err := j.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(ar.deleted, []string{"20261101"}) {
 		t.Fatalf("deleted=%v", ar.deleted)
 	}
-	// Silme desteklenmiyorsa tur hata vermez.
-	ar.delErr = ErrUnsupported
-	if _, err := j.RunOnce(context.Background()); err != nil {
-		t.Fatalf("ErrUnsupported tur hatası olmamalı: %v", err)
+	if notified != 1 {
+		t.Fatalf("PruneNotify %d kez çağrıldı, 1 bekleniyordu", notified)
+	}
+}
+
+func TestJanitor_PruneNotifyOnlyWhenMarked(t *testing.T) {
+	ar := &fakeArchiver{list: []ArchiveInfo{{ID: "20261208"}, {ID: "20261101"}}}
+	j := newJ(&fakeDB{parts: map[string]uint64{}}, 0, 0)
+	j.Archiver = ar
+	j.ArchiveDays = func(context.Context) (int64, error) { return 30, nil }
+	notified := 0
+	j.PruneNotify = func(context.Context) error { notified++; return errors.New("agent down") }
+	// Hepsi sabitli/yok: işaretlenen yok, bildirim yok.
+	ar.delErr = ErrPinned
+	if _, err := j.RunOnce(context.Background()); err != nil || notified != 0 {
+		t.Fatalf("err=%v notified=%d", err, notified)
+	}
+	// Bildirim hatası turu bozmaz.
+	ar.delErr = nil
+	if _, err := j.RunOnce(context.Background()); err != nil || notified != 1 {
+		t.Fatalf("err=%v notified=%d", err, notified)
 	}
 }
 

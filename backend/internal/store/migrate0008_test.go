@@ -31,7 +31,7 @@ func TestMigration0008_FilteredCounter(t *testing.T) {
 		t.Fatal(err)
 	}
 	applied, err := Migrate(ctx, conn, migrations.FS)
-	if err != nil || len(applied) != 9 || applied[0] != "0008_filtered_counter.sql" {
+	if err != nil || len(applied) != 10 || applied[0] != "0008_filtered_counter.sql" {
 		t.Fatalf("applied = %v, %v", applied, err)
 	}
 	var n, f uint64

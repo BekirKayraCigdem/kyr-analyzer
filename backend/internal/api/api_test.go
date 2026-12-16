@@ -43,6 +43,7 @@ type fakeStore struct {
 	gotQ      store.LogQuery
 	logFound  bool
 	diskTotal uint64
+	storage   store.StorageRaw
 
 	ipCalls, countCalls int
 	ipInfo              store.IPInfo
@@ -103,6 +104,10 @@ func (f *fakeStore) UnknownSenders(ctx context.Context) ([]model.UnknownSender, 
 func (f *fakeStore) System(ctx context.Context, now time.Time) (store.SystemInfo, error) {
 	return store.SystemInfo{DiskTotal: 10, Tables: []store.TableSize{{Name: "logs", Rows: 4}},
 		Last1h: store.Counters{Filtered: 3, Rejected: 2}, Last24h: store.Counters{Filtered: 7, Rejected: 9}}, f.wait(ctx)
+}
+
+func (f *fakeStore) Storage(ctx context.Context, now time.Time) (store.StorageRaw, error) {
+	return f.storage, f.wait(ctx)
 }
 
 func (f *fakeStore) DiskTotal(ctx context.Context) (uint64, error) { return f.diskTotal, f.wait(ctx) }

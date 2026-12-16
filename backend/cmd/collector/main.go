@@ -16,6 +16,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
+	"kyr-analyzer/backend/internal/agent"
 	"kyr-analyzer/backend/internal/config"
 	"kyr-analyzer/backend/internal/ingest"
 	"kyr-analyzer/backend/internal/model"
@@ -135,6 +136,15 @@ func run(log *slog.Logger) error {
 	janitor.Archiver, janitor.Pinned = archiver, archiver.Pinned
 	janitor.ArchiveOn = retention.SettingsArchive(setStore)
 	janitor.ArchiveDays = retention.SettingsArchiveDays(setStore)
+	// archive_days ile silinmiş işaretlenen arşivlerin dosyalarını host ajanı kaldırır.
+	// KYR_AGENT_DIR yoksa (ajan bağlanmamış) bildirim atlanır; dosyalar bir sonraki prune işinde silinir.
+	if dir := os.Getenv("KYR_AGENT_DIR"); dir != "" {
+		ac := &agent.Client{Dir: dir, Now: time.Now}
+		janitor.PruneNotify = func(context.Context) error {
+			_, err := ac.Request("archive-prune", "janitor")
+			return err
+		}
+	}
 	go func() { defer func() { bgDone <- struct{}{} }(); applier.Run(bgCtx) }()
 	regDone := make(chan struct{})
 	go func() { defer close(regDone); registryLoop(bgCtx, log, writer, pipe) }()

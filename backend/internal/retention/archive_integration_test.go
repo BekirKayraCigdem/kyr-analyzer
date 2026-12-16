@@ -111,9 +111,33 @@ func TestJanitor_ArchiveRestorePinRelease(t *testing.T) {
 	if len(list) != 3 || list[1].ID != day(5) || list[1].Restored {
 		t.Fatalf("arşiv durmalı: %+v", list)
 	}
-	// Silme dosya düzeyinde desteklenmez.
-	if err := arch.Delete(ctx, day(5)); !errors.Is(err, ErrUnsupported) {
+	// Delete arşivi silinmiş işaretler: listeden kalkar, ikinci silme 404, restore 404;
+	// archive-prune sorgusu (deleted=1) bu kimliği görür.
+	if err := arch.Delete(ctx, day(5)); err != nil {
 		t.Fatalf("delete: %v", err)
+	}
+	if list, _ = arch.List(ctx); len(list) != 2 {
+		t.Fatalf("silinen arşiv listede kalmış: %+v", list)
+	}
+	if err := arch.Delete(ctx, day(5)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ikinci delete: %v", err)
+	}
+	if err := arch.Restore(ctx, day(5)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("silinen arşiv restore: %v", err)
+	}
+	var del []string
+	rows, qerr := conn.Query(ctx, "SELECT partition FROM archives FINAL WHERE deleted = 1")
+	if qerr != nil {
+		t.Fatal(qerr)
+	}
+	for rows.Next() {
+		var p string
+		_ = rows.Scan(&p)
+		del = append(del, p)
+	}
+	rows.Close()
+	if !slices.Equal(del, []string{day(5)}) {
+		t.Fatalf("deleted=1 kimlikler: %v", del)
 	}
 	// Bugünün partition'ı asla arşivlenmez.
 	if err := arch.Archive(ctx, day(0)); err == nil {

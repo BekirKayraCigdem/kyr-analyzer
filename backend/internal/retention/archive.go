@@ -26,7 +26,8 @@ type Archiver interface {
 	Pinned(ctx context.Context) (map[string]time.Time, error)
 	// List arşivleri en yeniden eskiye döner.
 	List(ctx context.Context) ([]ArchiveInfo, error)
-	// Delete arşiv dosyasını siler.
+	// Delete arşivi silinmiş olarak işaretler (listeden hemen kalkar); dosyayı host ajanının
+	// archive-prune işi kaldırır. Sabitlenmiş arşiv için ErrPinned.
 	Delete(ctx context.Context, id string) error
 }
 
@@ -41,11 +42,10 @@ type ArchiveInfo struct {
 }
 
 var (
-	ErrBadID       = errors.New("invalid archive id")
-	ErrNotFound    = errors.New("archive not found")
-	ErrActive      = errors.New("partition is active in logs")
-	ErrPinned      = errors.New("archive is restored and pinned")
-	ErrUnsupported = errors.New("archive deletion is not supported: ClickHouse cannot delete backup files")
+	ErrBadID    = errors.New("invalid archive id")
+	ErrNotFound = errors.New("archive not found")
+	ErrActive   = errors.New("partition is active in logs")
+	ErrPinned   = errors.New("archive is restored and pinned")
 )
 
 var idRe = regexp.MustCompile(`^\d{8}$`)
@@ -94,12 +94,12 @@ func (a *CHArchiver) db(ctx context.Context) (string, error) {
 
 func (a *CHArchiver) has(ctx context.Context, id string) (bool, error) {
 	var n uint64
-	err := a.conn.QueryRow(ctx, "SELECT count() FROM archives FINAL WHERE partition = ?", id).Scan(&n)
+	err := a.conn.QueryRow(ctx, "SELECT count() FROM archives FINAL WHERE deleted = 0 AND partition = ?", id).Scan(&n)
 	return n > 0, err
 }
 
 func (a *CHArchiver) record(ctx context.Context, id string, bytes uint64) error {
-	return a.conn.Exec(ctx, "INSERT INTO archives (partition, created_at, bytes) VALUES (?, ?, ?)", id, a.now().UTC(), bytes)
+	return a.conn.Exec(ctx, "INSERT INTO archives (partition, created_at, bytes, deleted) VALUES (?, ?, ?, 0)", id, a.now().UTC(), bytes)
 }
 
 func (a *CHArchiver) Archive(ctx context.Context, id string) error {
@@ -237,7 +237,7 @@ func (a *CHArchiver) List(ctx context.Context) ([]ArchiveInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.conn.Query(ctx, "SELECT partition, created_at, bytes FROM archives FINAL")
+	rows, err := a.conn.Query(ctx, "SELECT partition, created_at, bytes FROM archives FINAL WHERE deleted = 0")
 	if err != nil {
 		return nil, err
 	}
@@ -268,8 +268,8 @@ func (a *CHArchiver) List(ctx context.Context) ([]ArchiveInfo, error) {
 	return out, nil
 }
 
-// Delete: ClickHouse yedek dosyasını SQL ile silemez ve collector/api
-// konteynerlerinin yedek dizinine erişimi yoktur, bu yüzden desteklenmez.
+// Delete arşivi silinmiş olarak işaretler. ClickHouse yedek dosyasını SQL ile silemez ve
+// api/collector konteynerlerinin yedek dizinine erişimi yoktur; dosyayı host ajanı kaldırır.
 func (a *CHArchiver) Delete(ctx context.Context, id string) error {
 	if !ValidID(id) {
 		return ErrBadID
@@ -286,5 +286,6 @@ func (a *CHArchiver) Delete(ctx context.Context, id string) error {
 	if until, ok := pins[id]; ok && a.now().Before(until) {
 		return ErrPinned
 	}
-	return ErrUnsupported
+	// Daha yeni created_at önceki satırın yerine geçer (ReplacingMergeTree sürümü).
+	return a.conn.Exec(ctx, "INSERT INTO archives (partition, created_at, bytes, deleted) VALUES (?, ?, 0, 1)", id, a.now().UTC())
 }

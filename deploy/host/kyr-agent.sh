@@ -280,6 +280,12 @@ backup_job() {
   say "yedek hazır: $name"
 }
 
+# archive_prune_job: silinmiş (archives.deleted=1) arşivlerin dosyalarını kaldırır (make archive-prune).
+archive_prune_job() {
+  say "make archive-prune"
+  make -C "$KYR_DIR" archive-prune || { JOB_ERR="arşiv dosyaları silinemedi"; return 1; }
+}
+
 # record_job <id> <iş> <ok> <başlama> <bitiş> <sahip>
 record_job() {
   status_set job "$1" "$2" "$3" "$4" "$5" "$6" "$JOB_PREV" "$JOB_NEW" "$JOB_ERR"
@@ -299,6 +305,7 @@ run_job() {
       check)  check_job  || ok=0 ;;
       update) update_job || ok=0 ;;
       backup) backup_job || ok=0 ;;
+      archive-prune) archive_prune_job || ok=0 ;;
     esac
     if [ "$ok" -eq 1 ]; then say "iş başarılı"; else say "iş başarısız: $JOB_ERR"; fi
   } >>"$log" 2>&1
@@ -385,7 +392,7 @@ process_requests() {
         continue
       fi
       case "$job" in
-        check|update|backup) run_job "$id" "$job" "$rb" ;;
+        check|update|backup|archive-prune) run_job "$id" "$job" "$rb" ;;
         *) reject_job "$id" "$t" "$rb" "bilinmeyen iş" ;;
       esac
     done

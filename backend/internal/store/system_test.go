@@ -19,7 +19,7 @@ func TestPendingMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 16 || got[0] != "0001_logs.sql" || got[8] != "0009_ip_rollups.sql" || got[13] != "0014_user_prefs.sql" || got[14] != "0015_logs_codecs.sql" || got[15] != "0016_restored_partitions.sql" {
+	if len(got) != 17 || got[0] != "0001_logs.sql" || got[8] != "0009_ip_rollups.sql" || got[13] != "0014_user_prefs.sql" || got[14] != "0015_logs_codecs.sql" || got[15] != "0016_restored_partitions.sql" || got[16] != "0017_archives_deleted.sql" {
 		t.Fatalf("boş DB: %v", got)
 	}
 	// salt okunur: tabloyu yaratmamalı

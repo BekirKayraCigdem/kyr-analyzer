@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/retention"
 )
 
@@ -58,8 +59,6 @@ func (s *server) archiveFail(w http.ResponseWriter, r *http.Request, err error) 
 		writeError(w, http.StatusConflict, "partition is already active in logs; nothing to restore")
 	case errors.Is(err, retention.ErrPinned):
 		writeError(w, http.StatusConflict, "archive is restored and pinned; release it first")
-	case errors.Is(err, retention.ErrUnsupported):
-		writeError(w, http.StatusNotImplemented, "archive deletion is not supported")
 	default:
 		s.fail(w, r, err)
 	}
@@ -122,7 +121,19 @@ func (s *server) archiveDelete(w http.ResponseWriter, r *http.Request) {
 		s.archiveFail(w, r, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	// The row is marked deleted (hidden from the list). The files are removed by the host agent's
+	// archive-prune job; if it cannot be requested now, the files stay until the job next runs.
+	data := map[string]any{"pending": true}
+	if s.Agent != nil {
+		u, _ := auth.FromContext(r.Context())
+		switch job, err := s.Agent.Request("archive-prune", u.Username); {
+		case err == nil:
+			data = map[string]any{"pending": false, "job": job}
+		default:
+			s.Log.Warn("archive-prune job could not be requested; files are removed on the next prune run", "archive", id, "err", err)
+		}
+	}
+	writeJSON(w, http.StatusAccepted, envelope{Data: data})
 }
 
 func contextTimeout(r *http.Request, d time.Duration) (context.Context, context.CancelFunc) {

@@ -15,6 +15,7 @@ bad()   { echo "FAIL - $1"; fail=1; }
 check() { local name=$1; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
 
 REAL_GIT=$(command -v git)
+REAL_MAKE=$(command -v make)
 ME=$(id -un)
 TMPS=()
 # shellcheck disable=SC2329  # trap ile cagrilir
@@ -52,6 +53,7 @@ F
 #!/usr/bin/env bash
 echo "make $*" >> "$KYR_FAKE_LOG"
 [ -z "${FAKE_MAKE_FAIL:-}" ] || exit 1
+[ "$3" != "archive-prune" ] || exit 0
 d="$2/data/clickhouse/backups"; mkdir -p "$d"
 echo zip > "$d/kyr-$(date +%Y%m%d-%H%M%S).zip"
 F
@@ -318,6 +320,58 @@ setup
 jreq $ID1 backup
 agent process FAKE_MAKE_FAIL=1 >"$T/out" 2>&1
 check "backup-fails: failed" pj_eq 's["last_jobs"][0]["ok"]' False
+
+# --- archive-prune: kabul edilir, make archive-prune calisir
+setup
+jreq $ID1 archive-prune
+agent process >"$T/out" 2>&1; rc=$?
+check "archive-prune: cikis 0" test "$rc" -eq 0
+check "archive-prune: make archive-prune cagrildi" grep -q -- "^make -C $T/repo archive-prune$" "$CALLS"
+check "archive-prune: is ok" pj_eq 's["last_jobs"][0]["job"]+":"+str(s["last_jobs"][0]["ok"])' "archive-prune:True"
+check "archive-prune: istek silindi" test ! -e "$A/requests/$ID1.json"
+check "archive-prune: docker/yedek yok" test -z "$(calls_of)" -a -z "$(find "$A/exports" -name 'kyr-*' 2>/dev/null)"
+
+# --- archive-prune basarisiz: is basarisiz kaydedilir
+setup
+jreq $ID1 archive-prune
+agent process FAKE_MAKE_FAIL=1 >"$T/out" 2>&1
+check "archive-prune-fails: failed" pj_eq 's["last_jobs"][0]["ok"]' False
+check "archive-prune-fails: hata" pj_eq 's["last_jobs"][0]["error"]' "arşiv dosyaları silinemedi"
+
+# --- gecersiz isler (arguman/kimlik enjeksiyonu dahil) reddedilir, make calismaz
+setup
+req $ID1 '{"job":"archive-prune 20261201","requested_by":"admin"}'
+req $ID2 '{"job":"archive-prune;id","requested_by":"admin"}'
+agent process >"$T/out" 2>&1
+check "archive-prune-invalid: ikisi de reddedildi" pj_eq 'str([j["ok"] for j in s["last_jobs"]])' "[False, False]"
+check "archive-prune-invalid: bilinmeyen is" pj_eq 'str({j["error"] for j in s["last_jobs"]})' "{'bilinmeyen iş'}"
+check "archive-prune-invalid: make cagrilmadi" test ! -s "$CALLS"
+
+# --- Makefile archive-prune hedefi: yalniz ^[0-9]{8}$ kimlikleri, yalniz archive/logs-<id>.zip, symlink izlenmez
+setup
+mp="$T/mk"; bd="$mp/data/clickhouse/backups"; mkdir -p "$bd/archive"
+cp "$ROOT/Makefile" "$mp/Makefile"
+cat > "$T/fakecompose" <<'F'
+#!/usr/bin/env bash
+# docker compose exec -T clickhouse clickhouse-client -u kyr -q <sql>: silinmis kimlikleri basar
+printf '%s\n' 20261201 20261202 ../etc 2026120 20261203 20261204 20261299x
+F
+chmod +x "$T/fakecompose"
+for f in 20261201 20261202 20261205; do echo z > "$bd/archive/logs-$f.zip"; done  # 20261205 silinmis degil
+echo secret > "$T/outside.zip"; ln -s "$T/outside.zip" "$bd/archive/logs-20261203.zip"
+echo keep > "$bd/kyr-20261201-000000.zip"; echo keep > "$bd/archive/other.zip"
+"$REAL_MAKE" -C "$mp" archive-prune COMPOSE="$T/fakecompose" >"$T/out" 2>&1; rc=$?
+check "make archive-prune: symlink nedeniyle basarisiz cikis" test "$rc" -ne 0
+check "make archive-prune: silinmis kimlikler kalkti" test ! -e "$bd/archive/logs-20261201.zip" -a ! -e "$bd/archive/logs-20261202.zip"
+check "make archive-prune: silinmemis arsiv durdu" test -f "$bd/archive/logs-20261205.zip"
+check "make archive-prune: symlink izlenmedi, hedef durdu" test -L "$bd/archive/logs-20261203.zip" -a "$(cat "$T/outside.zip")" = secret
+check "make archive-prune: yedek ve baska dosyalar durdu" test -f "$bd/kyr-20261201-000000.zip" -a -f "$bd/archive/other.zip"
+check "make archive-prune: gecersiz kimlik uyarisi" grep -q "geçersiz kimlik atlandı: ../etc" "$T/out"
+"$REAL_MAKE" -C "$mp" archive-prune COMPOSE="$T/fakecompose" >"$T/out" 2>&1
+check "make archive-prune: tekrar calisma idempotent (yalniz symlink hatasi)" test ! -e "$bd/archive/logs-20261201.zip" -a -f "$bd/archive/logs-20261205.zip"
+rm -rf "$mp/data/clickhouse/backups/archive" 2>/dev/null; true
+"$REAL_MAKE" -C "$mp" archive-prune COMPOSE="$T/fakecompose" >"$T/out" 2>&1
+check "make archive-prune: dizin yoksa basarili" test $? -eq 0
 
 # --- check-timer
 setup

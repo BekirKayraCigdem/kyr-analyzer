@@ -150,7 +150,7 @@ python3 -m json.tool data/agent/status.json | head -20
 journalctl -u kyr-agent.service -u kyr-agent-check.service -n 30
 ```
 
-Ajan yalnızca sabit işleri (`check`, `update`, `backup`) çalıştırır; git komutlarını `KYR_GIT_USER` ile, `docker compose` ve `make backup`'ı root ile çalıştırır. İş günlükleri `data/agent/jobs/<id>.log` altındadır.
+Ajan yalnızca sabit işleri (`check`, `update`, `backup`, `archive-prune`) çalıştırır; git komutlarını `KYR_GIT_USER` ile, `docker compose`, `make backup` ve `make archive-prune`'u root ile çalıştırır. `archive-prune` yalnız panelden/janitor'dan silinmiş işaretlenen logs arşivlerinin (`data/clickhouse/backups/archive/logs-<YYYYMMDD>.zip`) dosyalarını kaldırır; başka hiçbir dosyaya dokunmaz. İş günlükleri `data/agent/jobs/<id>.log` altındadır.
 
 Güvenlik notları:
 
