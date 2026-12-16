@@ -1,70 +1,70 @@
-import { Box } from "../../components/Box";
+import { useNavigate } from "react-router";
 import { ShieldAlert } from "lucide-react";
 import { useT } from "../../i18n";
-import { translateServerMessage } from "../../i18n/serverMessages";
 import { PageTitle } from "../../components/PageTitle";
+import { BarList } from "../../components/ui/viz/BarList";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
-import type { Summary, ThreatRow } from "../../api/types";
+import type { ThreatRow } from "../../api/types";
 import { formatCount } from "../../lib/format";
 import { filterToSearch } from "../../lib/filter";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
-import { severityColor, ThreatTable } from "./ThreatTable";
+import { Panel } from "./Panel";
+import { RecentThreats } from "./RecentThreats";
+import { SeverityStrip } from "./SeverityStrip";
+import { ThreatMap } from "./ThreatMap";
+import { ThreatTimeline } from "./ThreatTimeline";
+import { logsLink, ThreatTable } from "./ThreatTable";
 
-function Breakdown({ title, dim, testId, colored }: { title: string; dim: string; testId: string; colored?: boolean }) {
-  const { t } = useT();
-  const q = useOverviewQuery<ThreatRow[]>("/api/threats/top", { dim, limit: "20" });
+// Alt tür / imza: tıklanınca Log Gezgini (type:utm + alan filtresi ya da serbest arama).
+function BarBox({ title, dim, testId, field, limit, className }: {
+  title: string; dim: string; testId: string; field: string | null; limit: number; className?: string;
+}) {
+  const navigate = useNavigate();
+  const { filter } = useGlobalFilter();
+  const q = useOverviewQuery<ThreatRow[]>("/api/threats/top", { dim, limit: String(limit) });
   const rows = q.data?.data ?? [];
+  const global = filterToSearch(filter);
   return (
-    <Box title={title} testId={testId} isLoading={q.isLoading} error={q.error} empty={rows.length === 0} emptyText={t("threats.empty")}>
-      <ul className="toplist">
-        {rows.map((r) => (
-          <li key={r.key} style={colored ? { color: severityColor(r.key) } : undefined}>
-            <span>{r.key || "—"}</span>
-            <span className="muted">{formatCount(r.logs)}</span>
-          </li>
-        ))}
-      </ul>
-    </Box>
+    <Panel title={title} testId={testId} q={q} empty={rows.length === 0} className={className}>
+      <BarList
+        aria-label={title}
+        valueFormatter={formatCount}
+        data={rows.filter((r) => r.key !== "").map((r) => ({ name: r.key, value: r.logs, onClick: () => navigate(logsLink(global, field, r.key)) }))}
+      />
+    </Panel>
   );
 }
 
 function TableBox({ title, dim, testId, field, label, limit }: {
   title: string; dim: string; testId: string; field: string | null; label: string; limit: number;
 }) {
-  const { t } = useT();
   const { filter } = useGlobalFilter();
   const q = useOverviewQuery<ThreatRow[]>("/api/threats/top", { dim, limit: String(limit) });
   const rows = q.data?.data ?? [];
   return (
-    <Box title={title} testId={testId} isLoading={q.isLoading} error={q.error} empty={rows.length === 0} emptyText={t("threats.empty")}>
+    <Panel title={title} testId={testId} q={q} empty={rows.length === 0}>
       <ThreatTable rows={rows} field={field} global={filterToSearch(filter)} label={label} />
-    </Box>
+    </Panel>
   );
 }
 
 export function ThreatsPage() {
-  const { t, lang } = useT();
-  const sum = useOverviewQuery<Summary>("/api/stats/summary");
-  const n = sum.data?.data.threats;
+  const { t } = useT();
   return (
-    <section className="page overview">
+    <section className="page grid content-start gap-4">
       <PageTitle icon={ShieldAlert}>{t("threats.title")}</PageTitle>
-      <div className="kpis" data-testid="threat-kpi">
-        {sum.error && <p className="box-error">{translateServerMessage(sum.error.message, lang)}</p>}
-        <div className="kpi">
-          <span className="muted">{t("threats.kpi")}</span>
-          <strong className={n ? "danger" : undefined}>{n === undefined ? "–" : formatCount(n)}</strong>
-        </div>
+      <SeverityStrip />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <ThreatMap />
+        <BarBox title={t("threats.bySubtype")} dim="subtype" testId="threat-subtype" field="subtype" limit={10} />
       </div>
-      <div className="grid">
-        <Breakdown title={t("threats.bySubtype")} dim="subtype" testId="threat-subtype" />
-        <Breakdown title={t("threats.bySeverity")} dim="severity" testId="threat-severity" colored />
-      </div>
-      <TableBox title={t("threats.topSignatures")} dim="signature" testId="threat-signatures" field={null} label={t("threats.signature")} limit={20} />
-      <div className="grid">
+      <ThreatTimeline />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <BarBox title={t("threats.topSignatures")} dim="signature" testId="threat-signatures" field={null} limit={20} />
         <TableBox title={t("threats.srcIps")} dim="srcip" testId="threat-srcip" field="srcip" label={t("ov.choice.srcip")} limit={10} />
         <TableBox title={t("threats.dstIps")} dim="dstip" testId="threat-dstip" field="dstip" label={t("ov.choice.dstip")} limit={10} />
       </div>
+      <RecentThreats />
     </section>
   );
 }

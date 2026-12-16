@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { ThreatRow } from "../../api/types";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
 import { useT } from "../../i18n";
 import { IpLink } from "../ip/IpLink";
 import { isValidIp } from "../ip/useIpCard";
@@ -32,29 +33,34 @@ export function ThreatTable({
 }) {
   const { t } = useT();
   return (
-    <table className="simple-table">
-      <thead>
-        <tr><th>{label}</th><th className="num">{t("threats.events")}</th></tr>
-      </thead>
-      <tbody>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{label}</TableHead>
+          <TableHead className="text-right">{t("threats.events")}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {rows.map((r) => (
-          <tr key={r.key}>
-            <td>
+          <TableRow key={r.key}>
+            <TableCell className="mono text-xs">
               {r.key ? (
                 isValidIp(r.key) ? (
                   <>
                     <IpLink ip={r.key} />{" "}
-                    <Link to={logsLink(global, field, r.key)} aria-label={t("threats.logsOf", { ip: r.key })} title={t("threats.openLogs")}>{t("threats.logsLink")}</Link>
+                    <Link to={logsLink(global, field, r.key)} aria-label={t("threats.logsOf", { ip: r.key })} title={t("threats.openLogs")} className="text-muted">
+                      {t("threats.logsLink")}
+                    </Link>
                   </>
                 ) : (
                   <Link to={logsLink(global, field, r.key)}>{r.key}</Link>
                 )
               ) : "—"}
-            </td>
-            <td className="num">{formatCount(r.logs)}</td>
-          </tr>
+            </TableCell>
+            <TableCell className="num text-right">{formatCount(r.logs)}</TableCell>
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   );
 }

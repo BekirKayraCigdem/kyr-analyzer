@@ -249,3 +249,24 @@ describe("IP bağlantıları entegrasyon", () => {
     expect(isValidIp("1.2.3.4")).toBe(true);
   });
 });
+
+describe("IP kartı akış paneli", () => {
+  it("Sheet olarak açılır: başlık IP, en çok karşı IP'ler BarList, Esc kapatır ve odak döner", async () => {
+    setup(info({ top_peers: [{ ip: "10.0.0.5", count: 50 }, { ip: "10.0.0.6", count: 20 }] }));
+    const opener = screen.getByRole("button", { name: "185.1.2.3" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dlg = await screen.findByRole("dialog", { name: "185.1.2.3" });
+    expect(dlg).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "En çok karşı IP'ler" })).toBeInTheDocument();
+    expect(screen.getByTestId("ip-map")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "185.1.2.3" })).toBeNull());
+  });
+
+  it("özel IP'de mini harita yok", async () => {
+    setup(info({ scope: "private", country_code: "XL" }), "/?ip=185.1.2.3");
+    await screen.findByRole("dialog", { name: "185.1.2.3" });
+    expect(screen.queryByTestId("ip-map")).toBeNull();
+  });
+});

@@ -1,9 +1,14 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThreatsPage } from "./ThreatsPage";
 import { logsLink, severityColor } from "./ThreatTable";
+
+function Loc() {
+  const l = useLocation();
+  return <div data-testid="loc">{l.pathname + l.search}</div>;
+}
 
 const meta = { from: 0, to: 1, source: "hour", step: 3600000 };
 const env = (data: unknown) => new Response(JSON.stringify({ meta, data }), { status: 200 });
@@ -15,6 +20,7 @@ function setup(handler: (u: string) => Response) {
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={["/threats?range=24h&devid=FGT1"]}>
         <ThreatsPage />
+        <Loc />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -25,7 +31,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Tehditler", () => {
   it("veri boşsa Bu aralıkta tehdit yok yazar", async () => {
     setup((u) => (u.startsWith("/api/stats/summary") ? env({ threats: 0 }) : env([])));
-    await waitFor(() => expect(screen.getAllByText("Bu aralıkta tehdit yok")).toHaveLength(5));
+    await waitFor(() => expect(screen.getAllByText("Bu aralıkta tehdit yok")).toHaveLength(7));
   });
 
   it("şiddet renk eşlemesi", () => {
@@ -43,8 +49,8 @@ describe("Tehditler", () => {
       return env([]);
     });
     const box = await screen.findByTestId("threat-signatures");
-    const link = await within(box).findByRole("link", { name: "SQL.Injection" });
-    const url = new URL(link.getAttribute("href")!, "http://x");
+    fireEvent.click(await within(box).findByRole("button", { name: /SQL\.Injection/ }));
+    const url = new URL(screen.getByTestId("loc").textContent!, "http://x");
     expect(url.pathname).toBe("/logs");
     expect(url.searchParams.get("range")).toBe("24h");
     expect(url.searchParams.getAll("devid")).toEqual(["FGT1"]);
@@ -63,5 +69,73 @@ describe("Tehditler", () => {
     const href = logsLink(new URLSearchParams("range=1h"), null, sig);
     expect(href).not.toContain("#");
     expect(new URL(href, "http://x").searchParams.get("q")).toBe(sig);
+  });
+
+  it("her kapsayıcı hata durumunda yeniden dene gösterir", async () => {
+    setup(() => new Response(JSON.stringify({ error: "boom" }), { status: 500 }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Tekrar dene" }).length).toBeGreaterThanOrEqual(5));
+  });
+
+  it("önem şeridi şiddet sayılarını gösterir", async () => {
+    setup((u) => {
+      if (u.startsWith("/api/stats/summary")) return env({ threats: 12 });
+      if (u.includes("dim=severity")) return env([{ key: "critical", logs: 5 }, { key: "high", logs: 4 }, { key: "medium", logs: 3 }]);
+      return env([]);
+    });
+    const strip = await screen.findByTestId("threat-severity");
+    await waitFor(() => expect(within(strip).getByText("Kritik").closest("[data-sev]")).toHaveTextContent("5"));
+    expect(within(strip).getByText("Yüksek").closest("[data-sev]")).toHaveTextContent("4");
+  });
+
+  it("harita ülkeye tıklayınca Güvenlik sekmesinde srccountry süzgeciyle Loglar'a gider", async () => {
+    setup((u) => {
+      if (u.startsWith("/api/stats/top") && u.includes("dim=srccountry")) {
+        expect(u).toContain("type=utm");
+        return env([{ key: "DE", logs: 9 }]);
+      }
+      return env([]);
+    });
+    const dot = await screen.findByRole("button", { name: /Almanya \(DE\)/ });
+    fireEvent.click(dot);
+    const u = new URL(screen.getByTestId("loc").textContent!, "http://x");
+    expect(u.pathname).toBe("/logs");
+    expect(u.searchParams.get("tab")).toBe("security");
+    expect(u.searchParams.getAll("f")).toEqual(["srccountry:DE"]);
+    expect(u.searchParams.get("range")).toBe("24h");
+    expect(u.searchParams.getAll("devid")).toEqual(["FGT1"]);
+  });
+
+  it("zaman çizelgesi utm türüyle group=action ister ve dilimleri çizer", async () => {
+    const calls: string[] = [];
+    setup((u) => {
+      calls.push(u);
+      if (u.startsWith("/api/stats/timeseries")) {
+        return env([
+          { t: 0, key: "blocked", logs: 3, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+          { t: 3600000, key: "detected", logs: 2, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+        ]);
+      }
+      return env([]);
+    });
+    const chart = await screen.findByTestId("threat-timeline-chart");
+    expect(chart.getAttribute("data-buckets")).toBe("2");
+    const ts = calls.find((c) => c.startsWith("/api/stats/timeseries"))!;
+    expect(ts).toContain("type=utm");
+    expect(ts).toContain("group=action");
+  });
+
+  it("son tehditler satırı akış panelini açar", async () => {
+    setup((u) => {
+      if (u.startsWith("/api/logs/")) return env({ id: "1-a", ts: 1, srcip: "10.1.1.1", attack: "SQL.Injection" });
+      if (u.startsWith("/api/logs?")) {
+        expect(u).toContain("type=utm");
+        return env({ rows: [{ id: "1-a", ts: 1_765_289_109_000, attack: "SQL.Injection", severity: "high", srcip: "10.1.1.1" }], next: "" });
+      }
+      return env([]);
+    });
+    const box = await screen.findByTestId("threat-recent");
+    const row = await within(box).findByText("SQL.Injection");
+    fireEvent.click(row.closest("tr")!);
+    expect(await screen.findByRole("dialog", { name: "Log ayrıntısı" })).toBeInTheDocument();
   });
 });
