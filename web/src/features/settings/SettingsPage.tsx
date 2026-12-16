@@ -11,19 +11,20 @@ import { Box } from "../../components/Box";
 import { PageTitle } from "../../components/PageTitle";
 import { CollectorHealth } from "./CollectorHealth";
 import { DiskStatus } from "./DiskStatus";
+import { AlertsTab } from "./AlertsTab";
 import { BackupsTab } from "./BackupsTab";
 import { UsersPage } from "../users/UsersPage";
 import { GeoipSection } from "./GeoipSection";
 import { SettingsForm } from "./SettingsForm";
 
-type Tab = "general" | "users" | "backups";
+type Tab = "general" | "users" | "backups" | "alerts";
 
 export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const { t, lang } = useT();
   const { isAdmin, isViewer } = useMe();
   const [search, setSearch] = useSearchParams();
   const q = search.get("tab");
-  const tab: Tab = q === "general" || q === "users" || q === "backups" ? q : initialTab; // sekme URL'de tutulur (?tab=)
+  const tab: Tab = q === "general" || q === "users" || q === "backups" || q === "alerts" ? q : initialTab; // sekme URL'de tutulur (?tab=)
   const setTab = (t: Tab) =>
     setSearch((prev) => {
       const p = new URLSearchParams(prev);
@@ -69,10 +70,14 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
           <button type="button" role="tab" aria-selected={active === "backups"} onClick={() => setTab("backups")}>
             {t("nav.sub.backups")}
           </button>
+          <button type="button" role="tab" aria-selected={active === "alerts"} onClick={() => setTab("alerts")}>
+            {t("nav.sub.alerts")}
+          </button>
         </AdminOnly>
       </div>
       {active === "users" && <UsersPage />}
       {active === "backups" && <BackupsTab />}
+      {active === "alerts" && <AlertsTab />}
       {active === "general" && (
         <>
       <Box title={t("settings.diskTitle")} testId="disk-status" isLoading={sys.isLoading} error={sys.error} empty={!s}>

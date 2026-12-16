@@ -1,0 +1,107 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "../../i18n";
+import { setFormatLang } from "../../lib/format";
+import { SettingsPage } from "./SettingsPage";
+import { AlertsTab } from "./AlertsTab";
+
+const view = {
+  rules: {
+    device_silent: { enabled: true, threshold: 10 },
+    collector_down: { enabled: true, threshold: 0 },
+    disk_low: { enabled: true, threshold: 7 },
+    threat_spike: { enabled: false, threshold: 100 },
+    unknown_sender: { enabled: false, threshold: 0 },
+  },
+  telegram: { enabled: false, chat_id: "", bot_token_set: true },
+  email: { enabled: false, host: "", port: 587, username: "", from: "", to: [], tls: "starttls", password_set: false },
+};
+const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+
+function stub(role: string, calls: { url: string; init?: RequestInit }[] = []) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url === "/api/auth/me") return ok({ username: "a", role });
+      if (url === "/api/alerts" && init?.method !== "PUT") return ok(view);
+      if (init?.method === "PUT") return new Response(null, { status: 204 });
+      if (url === "/api/alerts/test") return new Response(null, { status: 204 });
+      return ok([]);
+    }),
+  );
+}
+const wrap = (ui: React.ReactNode, path = "/") =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <I18nProvider>
+        <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+beforeEach(() => localStorage.setItem("kyr.lang", "tr"));
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  setFormatLang("tr");
+  vi.unstubAllGlobals();
+});
+
+describe("AlertsTab", () => {
+  it("izleyici için sekme gizlidir", async () => {
+    stub("izleyici");
+    wrap(<SettingsPage />, "/?tab=alerts");
+    await screen.findByRole("tab", { name: "Genel" });
+    expect(screen.queryByRole("tab", { name: "Uyarılar" })).not.toBeInTheDocument();
+  });
+
+  it("yönetici için sekme görünür ve varsayılanları çizer", async () => {
+    stub("yonetici");
+    wrap(<SettingsPage />, "/?tab=alerts");
+    expect(await screen.findByRole("tab", { name: "Uyarılar" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByLabelText("Cihaz sessiz — eşik")).toHaveValue(10);
+    expect(screen.getByLabelText("Disk dolu — eşik")).toHaveValue(7);
+    expect(screen.queryByLabelText("Collector durdu — eşik")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Bot token")).toHaveAttribute("placeholder", "•••• (kayıtlı)");
+  });
+
+  it("eşik değişip kaydedilince doğru PUT gövdesi gider, bot_token yok", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    stub("yonetici", calls);
+    wrap(<AlertsTab />);
+    fireEvent.change(await screen.findByLabelText("Disk dolu — eşik"), { target: { value: "14" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    expect(await screen.findByText("Kaydedildi")).toBeInTheDocument();
+    const put = calls.find((c) => c.init?.method === "PUT")!;
+    const body = JSON.parse(put.init!.body as string);
+    expect(body.rules.disk_low).toEqual({ enabled: true, threshold: 14 });
+    expect(body.telegram).not.toHaveProperty("bot_token");
+    expect(body.email).not.toHaveProperty("password");
+    expect(body.telegram.bot_token_clear).toBeFalsy();
+  });
+
+  it("form kirliyken test düğmesi kapalıdır; temizken test POST'lanır", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    stub("yonetici", calls);
+    wrap(<AlertsTab />);
+    const btns = await screen.findAllByRole("button", { name: "Test mesajı gönder" });
+    expect(btns[0]).toBeEnabled();
+    fireEvent.click(btns[0]);
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/alerts/test")).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.url === "/api/alerts/test")!.init!.body as string)).toEqual({ channel: "telegram" });
+    fireEvent.change(screen.getByLabelText("Disk dolu — eşik"), { target: { value: "14" } });
+    expect(screen.getAllByRole("button", { name: "Test mesajı gönder" })[0]).toBeDisabled();
+    expect(screen.getAllByText("Önce kaydedin").length).toBeGreaterThan(0);
+  });
+
+  it("EN görünümde Alerts ve Send test message", async () => {
+    localStorage.setItem("kyr.lang", "en");
+    stub("yonetici");
+    wrap(<SettingsPage />, "/?tab=alerts");
+    expect(await screen.findByRole("tab", { name: "Alerts" })).toBeInTheDocument();
+    expect((await screen.findAllByRole("button", { name: "Send test message" })).length).toBe(2);
+  });
+});

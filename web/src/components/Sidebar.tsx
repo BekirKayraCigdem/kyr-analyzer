@@ -28,6 +28,7 @@ const SETTINGS_SUBS: Sub[] = [
   { id: "general", label: "nav.sub.general" },
   { id: "users", label: "nav.sub.users", adminOnly: true },
   { id: "backups", label: "nav.sub.backups", adminOnly: true },
+  { id: "alerts", label: "nav.sub.alerts", adminOnly: true },
 ];
 
 const GROUPS: Group[] = [
