@@ -122,7 +122,7 @@ export const tr = {
   "common.resetDefault": "Varsayılana dön",
   "common.retry": "Tekrar dene",
   "common.refresh": "Yenile",
-  "ov.title": "Genel Bakış",
+  "ov.title": "Özel panel",
   "ov.edit": "Düzenle",
   "ov.layoutLoadFailed": "Kayıtlı düzen yüklenemedi; düzenleme şimdilik kapalı.",
   "ov.saveFailed": "Düzen kaydedilemedi: {msg}",

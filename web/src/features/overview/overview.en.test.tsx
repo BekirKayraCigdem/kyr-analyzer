@@ -33,7 +33,7 @@ function setup(handler: (u: string) => Response) {
 describe("Overview (EN)", () => {
   it("edit bar, catalog and default titles are English", async () => {
     setup((u) => (u.startsWith("/api/stats/summary") ? env({ logs: 2500, eps: 1.5 }) : env([])));
-    expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Custom board" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Source IP (traffic)" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Action breakdown" })).toBeInTheDocument();
     expect(await screen.findByText("2.5 K")).toBeInTheDocument();

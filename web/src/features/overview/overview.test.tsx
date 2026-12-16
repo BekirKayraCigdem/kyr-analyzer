@@ -351,3 +351,21 @@ describe("kullanıcı düzeni", () => {
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
   });
 });
+
+// Tailwind'in w-4/w-6/w-12 genişlik sınıflarıyla çakışma olmamalı: widget sarmalayıcısı dar kalmasın.
+describe("Özel panel ızgara sınıfları", () => {
+  it("widget sarmalayıcısı Tailwind w-N genişlik sınıfı taşımaz", async () => {
+    stub((u) => {
+      if (u.startsWith("/api/stats/summary")) return env(summary);
+      if (u.startsWith("/api/stats/timeseries")) return env([]);
+      return env([row("a", 5)]);
+    });
+    setup();
+    const container = document.body;
+    await waitFor(() => expect(container.querySelector(".ov-item")).not.toBeNull());
+    for (const el of Array.from(container.querySelectorAll(".ov-item"))) {
+      expect(el.className).not.toMatch(/(^|\s)w-(4|6|12)(\s|$)/);
+      expect(el.className).toMatch(/col-span-(4|6|12)/);
+    }
+  });
+});

@@ -139,6 +139,6 @@ describe("router", () => {
       </QueryClientProvider>,
     );
     // Sayfa React.lazy ile yüklenir: ilk içe aktarma (dönüştürme) varsayılan 1 sn'yi aşabilir.
-    expect(await screen.findByRole("heading", { name: "Genel Bakış" }, { timeout: 10_000 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Özel panel", level: 1 }, { timeout: 10_000 })).toBeInTheDocument();
   }, 15_000);
 });

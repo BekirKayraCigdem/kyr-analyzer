@@ -124,7 +124,7 @@ export const en: Record<TKey, string> = {
   "common.resetDefault": "Reset to default",
   "common.retry": "Retry",
   "common.refresh": "Refresh",
-  "ov.title": "Overview",
+  "ov.title": "Custom board",
   "ov.edit": "Edit",
   "ov.layoutLoadFailed": "Saved layout could not be loaded; editing is disabled for now.",
   "ov.saveFailed": "Could not save the layout: {msg}",

@@ -121,7 +121,7 @@ export function OverviewPage() {
                 {renderWidget(w)}
               </WidgetFrame>
             ) : (
-              <div key={w.id} className={`ov-item w-${w.w} ${SPAN[w.w]}`}>
+              <div key={w.id} className={`ov-item ov-w-${w.w} min-w-0 ${SPAN[w.w]}`}>
                 {renderWidget(w)}
               </div>
             ),

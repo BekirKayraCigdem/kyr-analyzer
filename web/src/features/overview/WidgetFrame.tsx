@@ -63,7 +63,7 @@ export function WidgetFrame({
   };
   return (
     <div
-      className={cn("ov-item editing min-w-0 rounded-card outline-1 outline-dashed outline-offset-4 outline-muted", `w-${w}`, SPAN[w])}
+      className={cn("ov-item editing min-w-0 rounded-card outline-1 outline-dashed outline-offset-4 outline-muted", `ov-w-${w}`, SPAN[w])}
       onDragOver={over}
       onDrop={drop}
     >
