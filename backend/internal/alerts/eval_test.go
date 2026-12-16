@@ -1,0 +1,259 @@
+package alerts
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/store"
+)
+
+type fakeSrc struct {
+	devs    []store.DeviceRow
+	sys     store.SystemInfo
+	threats uint64
+	unknown []model.UnknownSender
+	err     map[string]error
+}
+
+func (f *fakeSrc) Devices(context.Context, time.Time) ([]store.DeviceRow, error) {
+	return f.devs, f.err["devices"]
+}
+func (f *fakeSrc) System(context.Context, time.Time) (store.SystemInfo, error) {
+	return f.sys, f.err["system"]
+}
+func (f *fakeSrc) ThreatCount(context.Context, time.Time) (uint64, error) {
+	return f.threats, f.err["threat"]
+}
+func (f *fakeSrc) UnknownSenders(context.Context) ([]model.UnknownSender, error) {
+	return f.unknown, f.err["unknown"]
+}
+
+type fakeNotifier struct {
+	msgs []string
+	fail bool
+}
+
+func (n *fakeNotifier) Send(_ context.Context, text string) error {
+	if n.fail {
+		return errors.New("down")
+	}
+	n.msgs = append(n.msgs, text)
+	return nil
+}
+
+type harness struct {
+	src *fakeSrc
+	cfg Config
+	n   *fakeNotifier
+	now time.Time
+	ev  *Evaluator
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	h := &harness{src: &fakeSrc{sys: store.SystemInfo{CollectorAlive: true, DaysLeft: -1}}, cfg: Defaults(), n: &fakeNotifier{},
+		now: time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)}
+	h.ev = NewEvaluator(h.src, func() Config { return h.cfg }, func(Config) []Notifier { return []Notifier{h.n} },
+		func() time.Time { return h.now }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return h
+}
+
+func (h *harness) tick() { h.ev.Tick(context.Background()) }
+
+func (h *harness) enable(id string, th int) { h.cfg.Rules[id] = Rule{Enabled: true, Threshold: th} }
+
+func (h *harness) only(id string) {
+	for k, r := range h.cfg.Rules {
+		r.Enabled = k == id
+		h.cfg.Rules[k] = r
+	}
+}
+
+func TestEval_FiringCooldownResendResolved(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleCollectorDown)
+	h.src.sys.CollectorAlive = false
+	h.tick()
+	if len(h.n.msgs) != 1 || h.n.msgs[0] != "🔴 FIRING · Collector is down\nNo collector heartbeat recorded." {
+		t.Fatalf("msgs = %q", h.n.msgs)
+	}
+	h.now = h.now.Add(59 * time.Minute)
+	h.tick()
+	if len(h.n.msgs) != 1 {
+		t.Fatalf("cooldown içinde yeniden gönderildi: %q", h.n.msgs)
+	}
+	h.now = h.now.Add(1 * time.Minute)
+	h.tick()
+	if len(h.n.msgs) != 2 || !strings.HasPrefix(h.n.msgs[1], "🔴 FIRING") {
+		t.Fatalf("60 dk sonra yeniden gönderilmeli: %q", h.n.msgs)
+	}
+	h.src.sys.CollectorAlive = true
+	h.tick()
+	if len(h.n.msgs) != 3 || h.n.msgs[2] != "🟢 RESOLVED · Collector is down" {
+		t.Fatalf("resolved: %q", h.n.msgs)
+	}
+	h.tick()
+	h.now = h.now.Add(2 * time.Hour)
+	h.tick()
+	if len(h.n.msgs) != 3 {
+		t.Fatalf("resolved bir kez: %q", h.n.msgs)
+	}
+}
+
+func TestEval_DeviceSilentPerDevice(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleDeviceSilent)
+	h.src.devs = []store.DeviceRow{
+		{Devid: "A", Devname: "FG100", LastSeen: h.now.Add(-12 * time.Minute), Status: "active"},
+		{Devid: "B", Devname: "FG200", LastSeen: h.now.Add(-9 * time.Minute), Status: "active"},
+		{Devid: "C", Devname: "FG300", LastSeen: h.now.Add(-5 * time.Hour), Status: "blocked"},
+		{Devid: "D", Devname: "FG400"}, // hiç görülmemiş
+	}
+	h.tick()
+	if len(h.n.msgs) != 1 || !strings.HasPrefix(h.n.msgs[0], "🔴 FIRING · Device FG100 silent for 12 min\n") {
+		t.Fatalf("msgs = %q", h.n.msgs)
+	}
+	// B de susar: yalnız B için yeni mesaj; A cooldown'da.
+	h.now = h.now.Add(2 * time.Minute)
+	h.src.devs[1].LastSeen = h.now.Add(-11 * time.Minute)
+	h.tick()
+	if len(h.n.msgs) != 2 || !strings.Contains(h.n.msgs[1], "Device FG200 silent for 11 min") {
+		t.Fatalf("msgs = %q", h.n.msgs)
+	}
+	// A geri gelir: yalnız A resolved (ilk başlıkla).
+	h.src.devs[0].LastSeen = h.now
+	h.tick()
+	if len(h.n.msgs) != 3 || h.n.msgs[2] != "🟢 RESOLVED · Device FG100 silent for 12 min" {
+		t.Fatalf("msgs = %q", h.n.msgs)
+	}
+}
+
+func TestEval_DiskThreatAndDisabled(t *testing.T) {
+	h := newHarness(t)
+	h.src.sys.DaysLeft = 5.23
+	h.src.devs = nil
+	h.tick()
+	if len(h.n.msgs) != 1 || !strings.HasPrefix(h.n.msgs[0], "🔴 FIRING · Disk full in ~5.2 days\n") {
+		t.Fatalf("disk: %q", h.n.msgs)
+	}
+	h.src.threats = 340 // threat_spike varsayılan kapalı
+	h.tick()
+	if len(h.n.msgs) != 1 {
+		t.Fatalf("kapalı kural gönderdi: %q", h.n.msgs)
+	}
+	h.enable(RuleThreatSpike, 100)
+	h.tick()
+	if len(h.n.msgs) != 2 || !strings.HasPrefix(h.n.msgs[1], "🔴 FIRING · Threat spike: 340 in 5 min\n") {
+		t.Fatalf("threat: %q", h.n.msgs)
+	}
+	h.src.threats = 100 // eşit: ateşlenmez -> resolved
+	h.tick()
+	if len(h.n.msgs) != 3 || h.n.msgs[2] != "🟢 RESOLVED · Threat spike: 340 in 5 min" {
+		t.Fatalf("threat resolved: %q", h.n.msgs)
+	}
+	h.src.sys.DaysLeft = -1 // tahmin yok: resolved
+	h.tick()
+	if len(h.n.msgs) != 4 || !strings.HasPrefix(h.n.msgs[3], "🟢 RESOLVED · Disk full") {
+		t.Fatalf("disk resolved: %q", h.n.msgs)
+	}
+}
+
+func TestEval_UnknownSenderOnlyNew(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleUnknownSender)
+	us := func(ip string) model.UnknownSender {
+		return model.UnknownSender{SourceIP: netip.MustParseAddr(ip), Count: 7, FirstSeen: h.now, LastSeen: h.now}
+	}
+	h.src.unknown = []model.UnknownSender{us("10.0.0.1")}
+	h.tick() // taban çizgisi: mevcutlar bildirilmez
+	if len(h.n.msgs) != 0 {
+		t.Fatalf("taban çizgisi: %q", h.n.msgs)
+	}
+	h.src.unknown = []model.UnknownSender{us("10.0.0.1"), us("10.0.0.9")}
+	h.tick()
+	if len(h.n.msgs) != 1 || !strings.HasPrefix(h.n.msgs[0], "🔴 FIRING · New unknown sender 10.0.0.9\n") {
+		t.Fatalf("msgs = %q", h.n.msgs)
+	}
+	h.tick()
+	h.now = h.now.Add(3 * time.Hour)
+	h.tick()
+	if len(h.n.msgs) != 1 {
+		t.Fatalf("aynı IP tekrar: %q", h.n.msgs)
+	}
+	h.src.unknown = nil // kaybolması resolved göndermez
+	h.tick()
+	if len(h.n.msgs) != 1 {
+		t.Fatalf("resolved gönderildi: %q", h.n.msgs)
+	}
+}
+
+func TestEval_NotifierFailureIsolated(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleCollectorDown)
+	h.src.sys.CollectorAlive = false
+	bad, good := &fakeNotifier{fail: true}, &fakeNotifier{}
+	h.ev = NewEvaluator(h.src, func() Config { return h.cfg }, func(Config) []Notifier { return []Notifier{bad, good} },
+		func() time.Time { return h.now }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.tick()
+	if len(good.msgs) != 1 {
+		t.Fatalf("sağlam kanal almadı: %q", good.msgs)
+	}
+	h.tick() // bir kanal başarılı: durum işlendi, cooldown'da
+	if len(good.msgs) != 1 {
+		t.Fatalf("yeniden gönderildi: %q", good.msgs)
+	}
+}
+
+func TestEval_AllNotifiersFailRetries(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleCollectorDown)
+	h.src.sys.CollectorAlive = false
+	h.n.fail = true
+	h.tick()
+	h.n.fail = false
+	h.tick()
+	if len(h.n.msgs) != 1 {
+		t.Fatalf("hepsi başarısızken sonraki tick yeniden denemeli: %q", h.n.msgs)
+	}
+}
+
+func TestEval_QueryErrorSkipsOnlyThatRule(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleCollectorDown)
+	h.enable(RuleDeviceSilent, 10)
+	h.src.sys.CollectorAlive = false
+	h.src.err = map[string]error{"devices": errors.New("ch down")}
+	h.tick()
+	if len(h.n.msgs) != 1 || !strings.Contains(h.n.msgs[0], "Collector is down") {
+		t.Fatalf("msgs = %q", h.n.msgs)
+	}
+	// Hatalı sorgu durumu bozmaz: collector hata verirse resolved gönderilmez.
+	h.src.err = map[string]error{"system": errors.New("ch down")}
+	h.src.sys.CollectorAlive = true
+	h.tick()
+	if len(h.n.msgs) != 1 {
+		t.Fatalf("hata anında resolved: %q", h.n.msgs)
+	}
+}
+
+func TestEval_RunSkipsWhenNotReady(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleCollectorDown)
+	h.src.sys.CollectorAlive = false
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { h.ev.Run(ctx, 5*time.Millisecond, func() bool { return false }); close(done) }()
+	time.Sleep(60 * time.Millisecond)
+	cancel()
+	<-done
+	if len(h.n.msgs) != 0 {
+		t.Fatalf("hazır değilken değerlendirdi: %q", h.n.msgs)
+	}
+}

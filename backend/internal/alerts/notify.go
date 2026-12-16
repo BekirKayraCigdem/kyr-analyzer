@@ -1,0 +1,156 @@
+package alerts
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/smtp"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Notifier bir kanala düz metin mesaj gönderir.
+type Notifier interface {
+	Send(ctx context.Context, text string) error
+}
+
+// Redact hata metnindeki gizli değerleri *** ile değiştirir.
+func Redact(err error, secrets ...string) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	for _, s := range secrets {
+		if s != "" {
+			msg = strings.ReplaceAll(msg, s, "***")
+			msg = strings.ReplaceAll(msg, url.QueryEscape(s), "***")
+		}
+	}
+	return errors.New(msg)
+}
+
+type telegram struct {
+	base, token, chat string
+	hc                *http.Client
+}
+
+// NewTelegram Telegram bildiricisi kurar; baseURL testte değiştirilebilir
+// (üretimde https://api.telegram.org).
+func NewTelegram(baseURL, token, chatID string, hc *http.Client) Notifier {
+	if hc == nil {
+		hc = &http.Client{}
+	}
+	return &telegram{base: strings.TrimRight(baseURL, "/"), token: token, chat: chatID, hc: hc}
+}
+
+func (t *telegram) Send(ctx context.Context, text string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	form := url.Values{"chat_id": {t.chat}, "text": {text}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.base+"/bot"+t.token+"/sendMessage", strings.NewReader(form.Encode()))
+	if err != nil {
+		return Redact(err, t.token)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := t.hc.Do(req)
+	if err != nil {
+		return Redact(fmt.Errorf("telegram: %w", err), t.token)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	if resp.StatusCode/100 != 2 {
+		return Redact(fmt.Errorf("telegram: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))), t.token)
+	}
+	return nil
+}
+
+type email struct{ cfg Email }
+
+// NewEmail SMTP bildiricisi kurar (tls: starttls | tls | none).
+func NewEmail(cfg Email) Notifier { return &email{cfg: cfg} }
+
+func (e *email) Send(ctx context.Context, text string) error {
+	err := e.send(ctx, text)
+	return Redact(err, e.cfg.Password)
+}
+
+func (e *email) send(ctx context.Context, text string) error {
+	c := e.cfg
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
+	d := net.Dialer{}
+	var conn net.Conn
+	var err error
+	if c.TLS == "tls" {
+		td := tls.Dialer{NetDialer: &d, Config: &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}}
+		conn, err = td.DialContext(ctx, "tcp", addr)
+	} else {
+		conn, err = d.DialContext(ctx, "tcp", addr)
+	}
+	if err != nil {
+		return fmt.Errorf("smtp bağlantı: %w", err)
+	}
+	defer conn.Close()
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	}
+	cl, err := smtp.NewClient(conn, c.Host)
+	if err != nil {
+		return fmt.Errorf("smtp: %w", err)
+	}
+	defer cl.Close()
+	if c.TLS == "starttls" {
+		if err := cl.StartTLS(&tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}); err != nil {
+			return fmt.Errorf("smtp starttls: %w", err)
+		}
+	}
+	if c.Username != "" {
+		if err := cl.Auth(smtp.PlainAuth("", c.Username, c.Password, c.Host)); err != nil {
+			return fmt.Errorf("smtp auth: %w", err)
+		}
+	}
+	if err := cl.Mail(c.From); err != nil {
+		return fmt.Errorf("smtp from: %w", err)
+	}
+	for _, to := range c.To {
+		if err := cl.Rcpt(to); err != nil {
+			return fmt.Errorf("smtp rcpt: %w", err)
+		}
+	}
+	w, err := cl.Data()
+	if err != nil {
+		return fmt.Errorf("smtp data: %w", err)
+	}
+	if _, err := io.WriteString(w, buildMessage(c, text)); err != nil {
+		return fmt.Errorf("smtp data: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("smtp data: %w", err)
+	}
+	return cl.Quit()
+}
+
+func buildMessage(c Email, text string) string {
+	subject := text
+	if i := strings.IndexByte(subject, '\n'); i >= 0 {
+		subject = subject[:i]
+	}
+	subject = strings.NewReplacer("\r", "", "\n", "").Replace(subject)
+	var b strings.Builder
+	b.WriteString("From: " + c.From + "\r\n")
+	b.WriteString("To: " + strings.Join(c.To, ", ") + "\r\n")
+	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", "[kyr-analyzer] "+subject) + "\r\n")
+	b.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
+	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
+	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n"))
+	b.WriteString("\r\n")
+	return b.String()
+}

@@ -1,0 +1,250 @@
+package alerts
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sort"
+	"time"
+
+	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/store"
+)
+
+// Cooldown etkin bir uyarının yeniden gönderilme aralığıdır.
+const Cooldown = 60 * time.Minute
+
+const threatWindow = 5 * time.Minute
+
+// Source değerlendiricinin okuduğu veri kaynağıdır (store.Reader karşılar).
+type Source interface {
+	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
+	System(ctx context.Context, now time.Time) (store.SystemInfo, error)
+	ThreatCount(ctx context.Context, since time.Time) (uint64, error)
+	UnknownSenders(ctx context.Context) ([]model.UnknownSender, error)
+}
+
+type active struct{ title, detail string }
+
+type alertState struct {
+	title    string
+	lastSent time.Time
+}
+
+// Evaluator kuralları değerlendirir ve bildirim gönderir.
+type Evaluator struct {
+	src       Source
+	load      func() Config
+	notifiers func(Config) []Notifier
+	now       func() time.Time
+	log       *slog.Logger
+
+	state       map[string]alertState
+	unknownSeen map[string]bool // nil: henüz taban çizgisi alınmadı
+}
+
+// NewEvaluator değerlendirici kurar.
+func NewEvaluator(src Source, load func() Config, notifiers func(Config) []Notifier, now func() time.Time, log *slog.Logger) *Evaluator {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Evaluator{src: src, load: load, notifiers: notifiers, now: now, log: log, state: map[string]alertState{}}
+}
+
+// Run her every'de bir ready() true ise Tick çalıştırır; ctx bitince döner.
+func (e *Evaluator) Run(ctx context.Context, every time.Duration, ready func() bool) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if ready == nil || ready() {
+				e.Tick(ctx)
+			}
+		}
+	}
+}
+
+// Tick tek bir değerlendirme yapar.
+func (e *Evaluator) Tick(ctx context.Context) {
+	cfg := e.load()
+	now := e.now()
+	ns := e.notifiers(cfg)
+
+	// Kural başına etkin koşullar; sorgusu hata veren kural atlanır (durumu korunur).
+	for _, id := range ruleIDs {
+		rule, ok := cfg.Rules[id]
+		if !ok || !rule.Enabled {
+			e.dropRule(id)
+			if id == RuleUnknownSender {
+				e.unknownSeen = nil
+			}
+			continue
+		}
+		if id == RuleUnknownSender {
+			e.tickUnknown(ctx, now, ns)
+			continue
+		}
+		act, err := e.conditions(ctx, id, rule, now)
+		if err != nil {
+			e.log.Warn("uyarı kuralı değerlendirilemedi", "rule", id, "err", err)
+			continue
+		}
+		e.apply(ctx, id, act, now, ns)
+	}
+}
+
+func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now time.Time) (map[string]active, error) {
+	out := map[string]active{}
+	switch id {
+	case RuleDeviceSilent:
+		devs, err := e.src.Devices(ctx, now)
+		if err != nil {
+			return nil, err
+		}
+		limit := time.Duration(rule.Threshold) * time.Minute
+		for _, d := range devs {
+			if d.Status == "blocked" || d.LastSeen.IsZero() {
+				continue
+			}
+			if age := now.Sub(d.LastSeen); age > limit {
+				name := d.Devname
+				if name == "" {
+					name = d.Devid
+				}
+				out[id+":"+d.Devid] = active{
+					title:  fmt.Sprintf("Device %s silent for %d min", name, int(age.Minutes())),
+					detail: fmt.Sprintf("Last log at %s UTC (source %s).", d.LastSeen.UTC().Format("2006-01-02 15:04:05"), d.SourceIP),
+				}
+			}
+		}
+	case RuleCollectorDown:
+		si, err := e.src.System(ctx, now)
+		if err != nil {
+			return nil, err
+		}
+		if !si.CollectorAlive {
+			detail := "No collector heartbeat recorded."
+			if !si.CollectorLast.IsZero() {
+				detail = fmt.Sprintf("Last heartbeat at %s UTC.", si.CollectorLast.UTC().Format("2006-01-02 15:04:05"))
+			}
+			out[id] = active{title: "Collector is down", detail: detail}
+		}
+	case RuleDiskLow:
+		si, err := e.src.System(ctx, now)
+		if err != nil {
+			return nil, err
+		}
+		if si.DaysLeft > 0 && si.DaysLeft < float64(rule.Threshold) {
+			out[id] = active{
+				title:  fmt.Sprintf("Disk full in ~%.1f days", si.DaysLeft),
+				detail: fmt.Sprintf("Free %d of %d bytes; threshold %d days.", si.DiskFree, si.DiskTotal, rule.Threshold),
+			}
+		}
+	case RuleThreatSpike:
+		n, err := e.src.ThreatCount(ctx, now.Add(-threatWindow))
+		if err != nil {
+			return nil, err
+		}
+		if n > uint64(rule.Threshold) {
+			out[id] = active{
+				title:  fmt.Sprintf("Threat spike: %d in 5 min", n),
+				detail: fmt.Sprintf("UTM events exceed the threshold of %d per 5 min.", rule.Threshold),
+			}
+		}
+	}
+	return out, nil
+}
+
+// apply bir kuralın etkin koşullarını duruma uygular: firing, cooldown, resolved.
+func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active, now time.Time, ns []Notifier) {
+	for key, a := range act {
+		st, firing := e.state[key]
+		if firing && now.Sub(st.lastSent) < Cooldown {
+			continue
+		}
+		title := a.title
+		if firing {
+			title = st.title // çözüldü mesajı için ilk başlık korunur
+		}
+		if e.send(ctx, ns, "🔴 FIRING · "+a.title+"\n"+a.detail) {
+			e.state[key] = alertState{title: title, lastSent: now}
+		}
+	}
+	for _, key := range e.ruleKeys(id) {
+		if _, still := act[key]; still {
+			continue
+		}
+		st := e.state[key]
+		delete(e.state, key)
+		e.send(ctx, ns, "🟢 RESOLVED · "+st.title)
+	}
+}
+
+func (e *Evaluator) tickUnknown(ctx context.Context, now time.Time, ns []Notifier) {
+	list, err := e.src.UnknownSenders(ctx)
+	if err != nil {
+		e.log.Warn("uyarı kuralı değerlendirilemedi", "rule", RuleUnknownSender, "err", err)
+		return
+	}
+	cur := map[string]model.UnknownSender{}
+	for _, u := range list {
+		ip := u.SourceIP.String()
+		if old, ok := cur[ip]; !ok || u.LastSeen.After(old.LastSeen) {
+			cur[ip] = u
+		}
+	}
+	prev := e.unknownSeen
+	seen := make(map[string]bool, len(cur))
+	ips := make([]string, 0, len(cur))
+	for ip := range cur {
+		ips = append(ips, ip)
+	}
+	sort.Strings(ips)
+	for _, ip := range ips {
+		if prev != nil && !prev[ip] {
+			u := cur[ip]
+			detail := fmt.Sprintf("%d logs, first seen %s UTC.", u.Count, u.FirstSeen.UTC().Format("2006-01-02 15:04:05"))
+			if !e.send(ctx, ns, "🔴 FIRING · New unknown sender "+ip+"\n"+detail) {
+				continue // gönderilemedi: bir sonraki tick'te yeniden denenir
+			}
+		}
+		seen[ip] = true
+	}
+	e.unknownSeen = seen
+}
+
+// send tüm bildiricilere gönderir; en az biri başarılıysa true döner.
+func (e *Evaluator) send(ctx context.Context, ns []Notifier, text string) bool {
+	ok := false
+	for _, n := range ns {
+		if err := n.Send(ctx, text); err != nil {
+			e.log.Warn("uyarı gönderilemedi", "err", err)
+			continue
+		}
+		ok = true
+	}
+	return ok
+}
+
+func (e *Evaluator) ruleKeys(id string) []string {
+	var ks []string
+	for k := range e.state {
+		if k == id || (len(k) > len(id) && k[:len(id)+1] == id+":") {
+			ks = append(ks, k)
+		}
+	}
+	sort.Strings(ks)
+	return ks
+}
+
+// dropRule devre dışı kalan kuralın durumunu sessizce siler.
+func (e *Evaluator) dropRule(id string) {
+	for _, k := range e.ruleKeys(id) {
+		delete(e.state, k)
+	}
+}
+
+var _ Source = (*store.Reader)(nil)
