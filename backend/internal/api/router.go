@@ -62,8 +62,9 @@ type Options struct {
 	Prefs        PrefsStore
 	Agent        AgentClient
 	GeoIP        GeoUpdater
-	Alerts       *alerts.FileStore // nil ise /api/alerts 503 verir
-	AlertSender  AlertSenderFunc   // test mesajı bildiricisi
+	Alerts       *alerts.FileStore  // nil ise /api/alerts 503 verir
+	AlertSender  AlertSenderFunc    // test mesajı bildiricisi
+	AlertFeed    func() alerts.Feed // nil ise akış boş döner
 	Now          func() time.Time
 	Log          *slog.Logger
 	QueryTimeout time.Duration
@@ -162,6 +163,7 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/backups", hf(s.backupsList), adminOnly)
 	route("POST", "/api/backups", s.requestJob("backup"), adminOnly)
 	route("GET", "/api/backups/{name}", hf(s.backupDownload), adminOnly)
+	route("GET", "/api/alerts/feed", hf(s.alertsFeed), authed)
 	route("GET", "/api/alerts", hf(s.alertsGet), adminOnly)
 	route("PUT", "/api/alerts", hf(s.alertsPut), adminOnly)
 	route("POST", "/api/alerts/test", hf(s.alertsTest), adminOnly)

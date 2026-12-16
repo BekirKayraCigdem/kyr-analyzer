@@ -2,10 +2,13 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"kyr-analyzer/backend/internal/alerts"
 )
@@ -141,5 +144,45 @@ func TestAlertsTestEndpoint(t *testing.T) {
 	}
 	if w := e.do("POST", "/api/alerts/test", "application/json", `{"channel":"sms"}`, ck); w.Code != 400 {
 		t.Errorf("sms = %d", w.Code)
+	}
+}
+
+func TestAlertsFeedViewerAndShape(t *testing.T) {
+	e := newEnv(t)
+	at := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	ev := alerts.FeedEvent{Key: "collector_down", Rule: "collector_down", Title: "Collector is down", State: "firing", At: at}
+	e.feed = func() alerts.Feed { return alerts.Feed{Active: []alerts.FeedEvent{ev}, Events: []alerts.FeedEvent{ev}} }
+	e.rebuild()
+	w := e.do("GET", "/api/alerts/feed", "", "", e.loginAs(t, "izle", "dogru"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("viewer feed = %d", w.Code)
+	}
+	var got struct {
+		Data struct {
+			Active []map[string]string `json:"active"`
+			Events []map[string]string `json:"events"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"key": "collector_down", "rule": "collector_down", "title": "Collector is down", "state": "firing", "at": "2026-12-16T12:00:00Z"}
+	if len(got.Data.Active) != 1 || len(got.Data.Events) != 1 || !reflect.DeepEqual(got.Data.Active[0], want) || !reflect.DeepEqual(got.Data.Events[0], want) {
+		t.Fatalf("shape: %s", w.Body.String())
+	}
+}
+
+func TestAlertsFeedUnauthenticated(t *testing.T) {
+	e := newEnv(t)
+	if w := e.do("GET", "/api/alerts/feed", "", "", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("code = %d", w.Code)
+	}
+}
+
+func TestAlertsFeedNoEvaluatorIsEmpty(t *testing.T) {
+	e := newEnv(t)
+	w := e.do("GET", "/api/alerts/feed", "", "", e.login(t))
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"data":{"active":[],"events":[]}}` {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }

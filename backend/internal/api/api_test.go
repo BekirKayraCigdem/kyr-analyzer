@@ -121,6 +121,7 @@ type env struct {
 	geo      *fakeGeo
 	alerts   *alerts.FileStore
 	sender   func(cfg alerts.Config, channel string) (alerts.Notifier, error)
+	feed     func() alerts.Feed
 	nowFn    func() time.Time
 	qt       time.Duration
 }
@@ -173,6 +174,7 @@ func (e *env) rebuild() {
 		GeoIP:        e.geo,
 		Alerts:       e.alerts,
 		AlertSender:  e.sender,
+		AlertFeed:    e.feed,
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },

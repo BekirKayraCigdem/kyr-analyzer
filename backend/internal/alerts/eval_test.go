@@ -306,3 +306,44 @@ func TestEval_SystemQueriedOncePerTick(t *testing.T) {
 		t.Fatalf("System tick başına bir kez çağrılmalı, çağrı=%d", cs.sysCalls)
 	}
 }
+
+func TestEval_FeedFiringThenResolved(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleCollectorDown)
+	h.src.sys.CollectorAlive = false
+	h.tick()
+	t0 := h.now
+	f := h.ev.Feed()
+	if len(f.Active) != 1 || f.Active[0].Key != RuleCollectorDown || f.Active[0].State != "firing" || !f.Active[0].At.Equal(t0) {
+		t.Fatalf("active = %+v", f.Active)
+	}
+	h.now = h.now.Add(10 * time.Minute)
+	h.tick() // cooldown içinde: olay yok
+	if f = h.ev.Feed(); len(f.Events) != 1 {
+		t.Fatalf("bastırılan tekrar kaydedildi: %+v", f.Events)
+	}
+	h.src.sys.CollectorAlive = true
+	h.tick()
+	f = h.ev.Feed()
+	if len(f.Active) != 0 || len(f.Events) != 2 || f.Events[0].State != "resolved" || f.Events[1].State != "firing" {
+		t.Fatalf("feed = %+v", f)
+	}
+	if f.Events[0].Title != "Collector is down" || f.Events[0].Rule != RuleCollectorDown {
+		t.Fatalf("resolved = %+v", f.Events[0])
+	}
+}
+
+func TestEval_FeedCap(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleCollectorDown)
+	for i := 0; i < 70; i++ {
+		h.src.sys.CollectorAlive = false
+		h.tick()
+		h.src.sys.CollectorAlive = true
+		h.tick()
+		h.now = h.now.Add(2 * time.Hour)
+	}
+	if n := len(h.ev.Feed().Events); n != 100 {
+		t.Fatalf("events = %d, want 100", n)
+	}
+}

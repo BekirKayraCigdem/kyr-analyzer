@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"kyr-analyzer/backend/internal/model"
@@ -35,6 +36,24 @@ type sysResult struct {
 	err error
 }
 
+// FeedMax uyarı akışında tutulan en fazla olay sayısıdır.
+const FeedMax = 100
+
+// FeedEvent uyarı akışındaki tek bir FIRING/RESOLVED olayıdır.
+type FeedEvent struct {
+	Key   string    `json:"key"`
+	Rule  string    `json:"rule"`
+	Title string    `json:"title"`
+	State string    `json:"state"` // firing | resolved
+	At    time.Time `json:"at"`
+}
+
+// Feed etkin uyarılar ve son olaylardır (en yeni başta).
+type Feed struct {
+	Active []FeedEvent `json:"active"`
+	Events []FeedEvent `json:"events"`
+}
+
 type alertState struct {
 	title    string
 	lastSent time.Time
@@ -52,6 +71,10 @@ type Evaluator struct {
 	lastResolved map[string]time.Time // anahtar -> son RESOLVED zamanı (flap sönümleme)
 	sys          *sysResult           // yalnız bir Tick içinde geçerli
 	unknownSeen  map[string]bool      // nil: henüz taban çizgisi alınmadı
+
+	feedMu     sync.Mutex
+	feedActive map[string]FeedEvent // anahtar -> ilk FIRING olayı
+	feedEvents []FeedEvent          // en yeni başta, en çok FeedMax
 }
 
 // NewEvaluator değerlendirici kurar.
@@ -59,7 +82,43 @@ func NewEvaluator(src Source, load func() Config, notifiers func(Config) []Notif
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Evaluator{src: src, load: load, notifiers: notifiers, now: now, log: log, state: map[string]alertState{}, lastResolved: map[string]time.Time{}}
+	return &Evaluator{src: src, load: load, notifiers: notifiers, now: now, log: log, state: map[string]alertState{}, lastResolved: map[string]time.Time{}, feedActive: map[string]FeedEvent{}}
+}
+
+// Feed uyarı akışının anlık kopyasını döndürür; eşzamanlı çağrılabilir.
+func (e *Evaluator) Feed() Feed {
+	e.feedMu.Lock()
+	defer e.feedMu.Unlock()
+	f := Feed{Active: make([]FeedEvent, 0, len(e.feedActive)), Events: append([]FeedEvent{}, e.feedEvents...)}
+	for _, ev := range e.feedActive {
+		f.Active = append(f.Active, ev)
+	}
+	sort.Slice(f.Active, func(i, j int) bool {
+		if !f.Active[i].At.Equal(f.Active[j].At) {
+			return f.Active[i].At.After(f.Active[j].At)
+		}
+		return f.Active[i].Key < f.Active[j].Key
+	})
+	return f
+}
+
+// record gönderilmiş bir FIRING/RESOLVED kararını akışa yazar.
+// track true ise anahtar etkin listesine girer (firing) veya çıkar (resolved).
+func (e *Evaluator) record(ev FeedEvent, track bool) {
+	e.feedMu.Lock()
+	defer e.feedMu.Unlock()
+	e.feedEvents = append([]FeedEvent{ev}, e.feedEvents...)
+	if len(e.feedEvents) > FeedMax {
+		e.feedEvents = e.feedEvents[:FeedMax]
+	}
+	if !track {
+		return
+	}
+	if ev.State == "resolved" {
+		delete(e.feedActive, ev.Key)
+	} else if _, ok := e.feedActive[ev.Key]; !ok {
+		e.feedActive[ev.Key] = ev
+	}
 }
 
 // Run her every'de bir ready() true ise Tick çalıştırır; ctx bitince döner.
@@ -203,6 +262,7 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		}
 		if e.send(ctx, ns, "🔴 FIRING · "+a.title+"\n"+a.detail) {
 			e.state[key] = alertState{title: title, lastSent: now}
+			e.record(FeedEvent{Key: key, Rule: id, Title: a.title, State: "firing", At: now}, true)
 		}
 	}
 	for _, key := range e.ruleKeys(id) {
@@ -213,6 +273,7 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		delete(e.state, key)
 		e.lastResolved[key] = now
 		e.send(ctx, ns, "🟢 RESOLVED · "+st.title)
+		e.record(FeedEvent{Key: key, Rule: id, Title: st.title, State: "resolved", At: now}, true)
 	}
 }
 
@@ -245,6 +306,7 @@ func (e *Evaluator) tickUnknown(ctx context.Context, now time.Time, ns []Notifie
 			if !e.send(ctx, ns, "🔴 FIRING · New unknown sender "+ip+"\n"+detail) {
 				continue // gönderilemedi: bir sonraki tick'te yeniden denenir
 			}
+			e.record(FeedEvent{Key: RuleUnknownSender + ":" + ip, Rule: RuleUnknownSender, Title: "New unknown sender " + ip, State: "firing", At: now}, false)
 		}
 		seen[ip] = true
 	}
@@ -280,6 +342,13 @@ func (e *Evaluator) dropRule(id string) {
 	for _, k := range e.ruleKeys(id) {
 		delete(e.state, k)
 	}
+	e.feedMu.Lock()
+	for k := range e.feedActive {
+		if k == id || strings.HasPrefix(k, id+":") {
+			delete(e.feedActive, k)
+		}
+	}
+	e.feedMu.Unlock()
 	for k := range e.lastResolved {
 		if k == id || strings.HasPrefix(k, id+":") {
 			delete(e.lastResolved, k)

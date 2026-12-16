@@ -187,3 +187,18 @@ func (s *server) alertsTest(w http.ResponseWriter, r *http.Request) {
 func secretsOf(c alerts.Config) []string {
 	return []string{c.Telegram.BotToken, c.Email.Password}
 }
+
+// alertsFeed etkin uyarıları ve son olayları döndürür (her kimliği doğrulanmış rol).
+func (s *server) alertsFeed(w http.ResponseWriter, r *http.Request) {
+	f := alerts.Feed{}
+	if s.AlertFeed != nil {
+		f = s.AlertFeed()
+	}
+	if f.Active == nil {
+		f.Active = []alerts.FeedEvent{}
+	}
+	if f.Events == nil {
+		f.Events = []alerts.FeedEvent{}
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: f})
+}
