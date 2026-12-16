@@ -130,4 +130,36 @@
 - [ ] Run and confirm PASS. `grep -r echarts web/src` must be empty. Report the bundle size before and after.
 - [ ] Commit with the message `feat(web): yönetim sayfaları ve giriş yeni tasarımda; ECharts kaldırıldı`.
 
+### Task 5b: Consistency pass to the user's reference screenshot
+
+The user supplied a reference: `docs/superpowers/specs/assets/2026-12-16-reference-logs.webp`, the Log Explorer they want. They asked for everything to be "tidy and MODERN". Analysis of the reference (stack: shadcn/ui + Radix + Tailwind + Lucide + TanStack Table + small Recharts/Tremor sparklines):
+
+- **Page header.** A Lucide icon, an `h1` of about 24 px semibold, and one muted summary sentence with live numbers, e.g. "Son 1 saat içinde 33.474 log kaydı listeleniyor".
+- **Tab cards.** The log categories render as a row of equal-width KPI cards. Each card has an icon, a label, a delta pill (green or red dot plus the value), a large `tabular-nums` count and a sparkline. The selected card gets an accent border and ring. These cards replace pill tabs on Logs.
+- **Toolbar card.** A single bordered card holds the field select, the operator select, the value input, the primary "+ Ekle" button and the free-text search on the left. "Sütunlar", "Yenile" and "Dışa Aktar" sit on the right as outline buttons with icons.
+- **Table card.** One bordered card with rounded corners. Headers are uppercase, 11–12 px, muted, with a ChevronsUpDown sort icon. Rows are about 52 px with hairline separators. Status cells use small outline badges (level) and red dot badges (deny). Message text is coloured by outcome.
+- **Footer.** It shows "1-50 / 33.474 log gösteriliyor" on the left, Previous/Next with page numbers in the middle, and a "50 / sayfa" select on the right.
+  - Cursor paging stays. Show page numbers only if they can be computed honestly from the total and the page size, with sequential navigation; otherwise show Previous/Next plus the current page number.
+- **Topbar.**
+  - Breadcrumb; the search with a `Ctrl + K` kbd hint; range, device and IP lookup as outline buttons.
+  - On the right, a green "collector çalışıyor" pill, the bell with a red count badge, the TR/EN segmented control, the theme button and an avatar with the user name.
+- **Sidebar.**
+  - Group labels are uppercase and small.
+  - The active item has a filled surface with an accent left bar. Sub-items are indented with a dot for the active one.
+  - The bottom holds a user avatar and the collapse arrow.
+- **Apply the same header + KPI/tab cards + toolbar card + table card + footer pattern** to Logs, Threats, Devices, Dashboard, Users and Özel panel. That makes every page look like one product.
+- **Export.** "Dışa Aktar" exports the current filtered result as CSV:
+  - use a backend export endpoint if one exists;
+  - otherwise export client-side up to 10,000 rows by paging, with a progress toast.
+
+**Steps:**
+- [ ] Write failing tests:
+  - the tab cards show counts and the selected state;
+  - CSV export produces a header row plus rows;
+  - the footer text and the page-size select.
+- [ ] Run and confirm FAIL.
+- [ ] Implement.
+- [ ] Run and confirm PASS.
+- [ ] Commit `feat(web): tüm sayfalarda tutarlı modern düzen (referans tasarım)`.
+
 ### Task 6: Controller — final review, docs, deploy
