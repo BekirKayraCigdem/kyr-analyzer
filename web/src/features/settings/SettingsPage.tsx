@@ -13,12 +13,13 @@ import { PageHeader } from "../../components/ui/page-header";
 import { CollectorHealth } from "./CollectorHealth";
 import { DiskStatus } from "./DiskStatus";
 import { AlertsTab } from "./AlertsTab";
+import { StorageTab } from "./StorageTab";
 import { BackupsTab } from "./BackupsTab";
 import { UsersPage } from "../users/UsersPage";
 import { GeoipSection } from "./GeoipSection";
 import { SettingsForm } from "./SettingsForm";
 
-type Tab = "general" | "users" | "backups" | "alerts";
+type Tab = "general" | "storage" | "users" | "backups" | "alerts";
 
 // Genel sekmesinin bölümleri: sol alt gezinti her birine odak taşır (ve görünür alana kaydırır).
 const SECTIONS: { id: string; label: TKey; icon: LucideIcon; adminOnly?: boolean }[] = [
@@ -66,7 +67,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const { isAdmin, isViewer } = useMe();
   const [search, setSearch] = useSearchParams();
   const q = search.get("tab");
-  const tab: Tab = q === "general" || q === "users" || q === "backups" || q === "alerts" ? q : initialTab; // sekme URL'de tutulur (?tab=)
+  const tab: Tab = q === "general" || q === "storage" || q === "users" || q === "backups" || q === "alerts" ? q : initialTab; // sekme URL'de tutulur (?tab=)
   const setTab = (t: Tab) =>
     setSearch((prev) => {
       const p = new URLSearchParams(prev);
@@ -75,7 +76,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
       return p;
     });
   // Yönetici olmayan kullanıcı yönetici sekmesine düşmez.
-  const active: Tab = tab !== "general" && !isAdmin ? "general" : tab;
+  const active: Tab = tab !== "general" && tab !== "storage" && !isAdmin ? "general" : tab;
   const schema = useQuery({
     queryKey: ["settings-schema"],
     queryFn: () => apiGet<{ data: SettingsSchema }>("/api/settings/schema"),
@@ -109,12 +110,14 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
       <PageHeader icon={Settings} title={t("nav.settings")} summary={t("settings.summary")} />
       <div role="tablist" className="flex flex-wrap gap-1 border-b border-border">
         {tabBtn("general", "nav.sub.general")}
+        {tabBtn("storage", "nav.sub.storage")}
         <AdminOnly>
           {tabBtn("users", "nav.sub.users")}
           {tabBtn("backups", "nav.sub.backups")}
           {tabBtn("alerts", "nav.sub.alerts")}
         </AdminOnly>
       </div>
+      {active === "storage" && <StorageTab onOpenRetention={() => setTab("general")} />}
       {active === "users" && <UsersPage />}
       {active === "backups" && <BackupsTab />}
       {active === "alerts" && <AlertsTab />}

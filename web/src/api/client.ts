@@ -75,8 +75,10 @@ export async function apiPatch(path: string, body: unknown): Promise<void> {
   });
 }
 
-export async function apiDelete(path: string): Promise<void> {
-  await request(path, { method: "DELETE" });
+// 202/200 gövdesi varsa ayrıştırılıp döner; 204 için undefined.
+export async function apiDelete<T = undefined>(path: string): Promise<T> {
+  const res = await request(path, { method: "DELETE" });
+  return (await readBody(res)) as T;
 }
 
 // Çok parçalı dosya yükleme. Content-Type ayarlanmaz: tarayıcı multipart sınırını kendisi koyar.

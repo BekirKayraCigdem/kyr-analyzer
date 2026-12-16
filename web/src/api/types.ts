@@ -154,6 +154,17 @@ export type UpdateStatus = {
 };
 export type BackupRow = { name: string; size: number; created: string };
 
+export type ArchiveRow = { id: string; day: string; bytes: number; created_at: string; restored: boolean; keep_until: string | null };
+
+export type StorageGroupKey = "logs" | "rollups" | "geo" | "archive" | "system" | "other";
+export type StorageInfo = {
+  groups: { key: StorageGroupKey; bytes: number }[];
+  logs: { rows: number; compressed: number; uncompressed: number; ratio: number; bytes_per_log: number; oldest: string | null; newest: string | null };
+  rate: { days: number; logs_per_day: number; bytes_per_day: number };
+  disk: { free: number; total: number; cap: number };
+  estimate: { raw_days_fit: number | null; logs_fit: number | null; archive_bytes_per_day: number | null };
+};
+
 export type TypeCount = { type: string; subtype: string; count: number };
 
 export type IpInfo = {

@@ -18,6 +18,7 @@ export type Group = { id: string; label: TKey; items: Item[] };
 
 export const SETTINGS_SUBS: Sub[] = [
   { id: "general", label: "nav.sub.general" },
+  { id: "storage", label: "nav.sub.storage" },
   { id: "users", label: "nav.sub.users", adminOnly: true },
   { id: "backups", label: "nav.sub.backups", adminOnly: true },
   { id: "alerts", label: "nav.sub.alerts", adminOnly: true },

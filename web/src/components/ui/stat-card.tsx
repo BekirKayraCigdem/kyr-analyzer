@@ -110,7 +110,7 @@ export function StatTabs({ label, children, className }: { label: string; childr
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3", className)}
+      className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] gap-3", className)}
     >
       {children}
     </div>
