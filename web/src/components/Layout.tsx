@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router";
 import { IpCard } from "../features/ip/IpCard";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
+import { Toaster } from "./ui/toaster";
 
 export function Layout() {
   const [drawer, setDrawer] = useState(false);
@@ -41,6 +42,7 @@ export function Layout() {
         </main>
       </div>
       <IpCard />
+      <Toaster />
     </div>
   );
 }

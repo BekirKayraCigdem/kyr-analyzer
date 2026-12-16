@@ -1,4 +1,5 @@
 export const tr = {
+  "ui.notifications": "Bildirimler",
   "lang.label": "Dil",
 
   "nav.main": "Ana menü",

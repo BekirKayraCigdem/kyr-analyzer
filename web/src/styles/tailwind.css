@@ -1,0 +1,50 @@
+/* Tailwind v4: preflight YOK (yalnızca tema + yardımcı sınıflar); eski CSS bozulmaz. */
+/* Eski app.css "legacy" katmanına alınır: katmansız CSS katmanlı yardımcı sınıfları ezeceğinden
+   (ör. genel `button {...}` kuralı), katman sırası legacy < utilities olarak sabitlenir. */
+@layer theme, legacy, utilities;
+@import "tailwindcss/theme" layer(theme);
+@import "tailwindcss/utilities" layer(utilities);
+@import "./app.css" layer(legacy);
+
+/* Renkler theme.css'teki değişkenlere bağlanır; tema değişince sınıflar da değişir. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-overlay: var(--overlay);
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes kyr-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes kyr-slide-in {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
+  }
+  .kyr-anim-fade { animation: kyr-fade 150ms ease-out; }
+  .kyr-anim-slide { animation: kyr-slide-in 200ms ease-out; }
+}

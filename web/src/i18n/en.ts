@@ -1,6 +1,7 @@
 import type { TKey } from "./tr";
 
 export const en: Record<TKey, string> = {
+  "ui.notifications": "Notifications",
   "lang.label": "Language",
 
   "nav.main": "Main menu",
