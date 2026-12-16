@@ -29,6 +29,11 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-overlay: var(--overlay);
+  --color-sev-critical: var(--sev-critical);
+  --color-sev-high: var(--sev-high);
+  --color-sev-medium: var(--sev-medium);
+  --color-sev-low: var(--sev-low);
+  --color-sev-info: var(--sev-info);
   --radius-control: 8px;
   --radius-card: 12px;
   --font-sans: var(--font);

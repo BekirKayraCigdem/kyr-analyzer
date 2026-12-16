@@ -7,6 +7,7 @@ export function useGlobalFilter(): {
   filter: GlobalFilter;
   apiParams: URLSearchParams;
   setRange: (r: Range) => void;
+  setCustomRange: (from: number, to: number) => void;
   setDevids: (ids: string[]) => void;
 } {
   const [search, setSearch] = useSearchParams();
@@ -31,6 +32,20 @@ export function useGlobalFilter(): {
     [setSearch],
   );
 
+  // Özel aralık: `range` silinir, from/to (ms) yazılır; diğer parametreler korunur.
+  const setCustomRange = useCallback(
+    (from: number, to: number) => {
+      setSearch((prev) => {
+        const p = new URLSearchParams(prev);
+        p.delete("range");
+        p.set("from", String(Math.trunc(from)));
+        p.set("to", String(Math.trunc(to)));
+        return p;
+      });
+    },
+    [setSearch],
+  );
+
   const setDevids = useCallback(
     (ids: string[]) => {
       setSearch((prev) => {
@@ -43,5 +58,5 @@ export function useGlobalFilter(): {
     [setSearch],
   );
 
-  return { filter, apiParams, setRange, setDevids };
+  return { filter, apiParams, setRange, setCustomRange, setDevids };
 }

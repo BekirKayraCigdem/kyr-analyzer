@@ -15,7 +15,7 @@ export const RANGE_MS: Record<Range, number> = {
   "30d": 30 * 24 * HOUR,
 };
 
-const MAX_SPAN = 731 * 24 * HOUR; // backend sınırı
+export const MAX_SPAN = 731 * 24 * HOUR; // backend sınırı
 
 const isRange = (v: string | null): v is Range => v !== null && Object.hasOwn(RANGE_MS, v);
 

@@ -36,6 +36,12 @@
   --warning-text: #f59e0b;
   --danger-text: #f87171;
   --accent-text: #60a5fa;
+  /* Önem ölçeği (renk körü güvenli; renk tek sinyal değildir: nokta + metin eşlik eder). */
+  --sev-critical: #f87171;
+  --sev-high: #fb923c;
+  --sev-medium: #fbbf24;
+  --sev-low: #60a5fa;
+  --sev-info: #a1a1aa;
   --shadow-sm: none;
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
   --overlay: rgba(0, 0, 0, 0.6);
@@ -63,6 +69,11 @@
   --warning-text: #92400e;
   --danger-text: #b91c1c;
   --accent-text: #1d4ed8;
+  --sev-critical: #dc2626;
+  --sev-high: #ea580c;
+  --sev-medium: #d97706;
+  --sev-low: #2563eb;
+  --sev-info: #71717a;
   --shadow-sm: none;
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.12);
   --overlay: rgba(0, 0, 0, 0.4);

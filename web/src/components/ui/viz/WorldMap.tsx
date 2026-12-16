@@ -1,0 +1,145 @@
+import { useMemo, useState } from "react";
+import { geoCentroid, geoEqualEarth, geoPath } from "d3-geo";
+import { feature } from "topojson-client";
+import type { Feature, FeatureCollection, Geometry } from "geojson";
+import type { Topology, GeometryCollection } from "topojson-specification";
+import world from "world-atlas/countries-110m.json";
+import { CENTROID_OVERRIDES, numericOf } from "../../../lib/countryNumeric";
+import { useT } from "../../../i18n";
+import { cn } from "../../../lib/cn";
+
+export type MapDatum = { cc: string; value: number };
+
+const W = 960;
+const H = 500;
+
+// Harita geometrisi bir kez hesaplanır (modül düzeyi, tembel).
+let geo: { paths: { id: string; d: string }[]; centroid: Map<string, [number, number]>; project: (p: [number, number]) => [number, number] | null } | null = null;
+function build() {
+  if (geo) return geo;
+  const topo = world as unknown as Topology<{ countries: GeometryCollection }>;
+  const fc = feature(topo, topo.objects.countries) as FeatureCollection<Geometry>;
+  const projection = geoEqualEarth().fitSize([W, H], fc);
+  const path = geoPath(projection);
+  const paths: { id: string; d: string }[] = [];
+  const centroid = new Map<string, [number, number]>();
+  for (const f of fc.features as Feature<Geometry>[]) {
+    const id = String(f.id);
+    paths.push({ id, d: path(f) ?? "" });
+    centroid.set(id, geoCentroid(f));
+  }
+  geo = { paths, centroid, project: (p) => projection(p) as [number, number] | null };
+  return geo;
+}
+
+function lonLat(cc: string): [number, number] | null {
+  const num = numericOf(cc);
+  if (!num) return null;
+  const g = build();
+  if (!g.centroid.has(num)) return null;
+  return CENTROID_OVERRIDES[cc] ?? g.centroid.get(num)!;
+}
+
+export function WorldMap({
+  data,
+  onSelect,
+  className,
+}: {
+  data: MapDatum[];
+  onSelect?: (cc: string) => void;
+  className?: string;
+}) {
+  const { t, lang } = useT();
+  const [active, setActive] = useState<string | null>(null);
+  const g = build();
+
+  const names = useMemo(() => {
+    try {
+      return new Intl.DisplayNames([lang], { type: "region" });
+    } catch {
+      return null;
+    }
+  }, [lang]);
+  const nameOf = (cc: string) => {
+    try {
+      return names?.of(cc) ?? cc;
+    } catch {
+      return cc;
+    }
+  };
+
+  const { bubbles, unknown } = useMemo(() => {
+    const max = Math.max(1, ...data.map((d) => d.value));
+    const bubbles: { cc: string; value: number; x: number; y: number; r: number }[] = [];
+    const unknown: MapDatum[] = [];
+    for (const d of data) {
+      const cc = d.cc.toUpperCase();
+      const ll = lonLat(cc);
+      const xy = ll ? g.project(ll) : null;
+      if (xy) bubbles.push({ cc, value: d.value, x: xy[0], y: xy[1], r: 4 + 16 * Math.sqrt(d.value / max) });
+      else unknown.push({ cc: d.cc, value: d.value });
+    }
+    bubbles.sort((a, b) => b.value - a.value); // büyükler altta, küçükler tıklanabilir kalsın
+    return { bubbles, unknown: unknown.sort((a, b) => b.value - a.value) };
+  }, [data, g]);
+
+  const tip = bubbles.find((b) => b.cc === active);
+  const label = (cc: string, v: number) => `${nameOf(cc)} (${cc}): ${t("map.events", { n: v.toLocaleString(lang) })}`;
+
+  return (
+    <div className={cn("flex flex-col gap-2", className)}>
+      <div className="relative w-full">
+        <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label={t("map.label")} className="block h-auto w-full">
+          <g className="fill-surface-2 stroke-border" strokeWidth={0.5}>
+            {g.paths.map((p) => (
+              <path key={p.id} data-country={p.id} d={p.d} />
+            ))}
+          </g>
+          {bubbles.map((b) => (
+            <g
+              key={b.cc}
+              role="button"
+              tabIndex={0}
+              aria-label={label(b.cc, b.value)}
+              className="cursor-pointer outline-none [&:focus-visible>circle]:stroke-accent [&:focus-visible>circle]:stroke-[3]"
+              onMouseEnter={() => setActive(b.cc)}
+              onMouseLeave={() => setActive((a) => (a === b.cc ? null : a))}
+              onFocus={() => setActive(b.cc)}
+              onBlur={() => setActive((a) => (a === b.cc ? null : a))}
+              onClick={() => onSelect?.(b.cc)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelect?.(b.cc);
+                }
+              }}
+            >
+              <circle data-cc={b.cc} cx={b.x} cy={b.y} r={b.r} className="fill-sev-critical/40 stroke-sev-critical" strokeWidth={1.5} />
+            </g>
+          ))}
+        </svg>
+        {tip && (
+          <div
+            role="tooltip"
+            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-control border border-border bg-surface-2 px-2 py-1 text-xs text-fg"
+            style={{ left: `${(tip.x / W) * 100}%`, top: `${((tip.y - tip.r - 4) / H) * 100}%` }}
+          >
+            {label(tip.cc, tip.value)}
+          </div>
+        )}
+      </div>
+      {unknown.length > 0 && (
+        <div className="text-xs text-muted">
+          <div className="mb-1 font-medium">{t("map.unknown")}</div>
+          <ul aria-label={t("map.unknown")} className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
+            {unknown.map((u) => (
+              <li key={u.cc} className="num">
+                <span className="font-medium text-fg">{u.cc}</span> {u.value.toLocaleString(lang)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

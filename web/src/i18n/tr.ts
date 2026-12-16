@@ -598,6 +598,23 @@ export const tr = {
   "dash.drawer.logs24": "24 sa log",
   "dash.drawer.bytes24": "24 sa bayt",
   "dash.drawer.allDevices": "Cihazlar sayfası",
+  "sev.critical": "Kritik",
+  "sev.high": "Yüksek",
+  "sev.medium": "Orta",
+  "sev.low": "Düşük",
+  "sev.info": "Bilgi",
+  "range.from": "Başlangıç",
+  "range.to": "Bitiş",
+  "range.customTitle": "Özel aralık",
+  "range.invalid": "Bitiş, başlangıçtan sonra olmalı (en fazla 731 gün).",
+  "range.presets": "Hazır aralıklar",
+  "map.label": "Tehdit kaynakları dünya haritası",
+  "map.unknown": "Bilinmeyen veya haritada olmayan kaynaklar",
+  "map.events": "{n} olay",
+  "select.placeholder": "Seçin…",
+  "table.noRows": "Kayıt yok",
+  "cal.prev": "Önceki ay",
+  "cal.next": "Sonraki ay",
 } as const;
 
 export type TKey = keyof typeof tr;

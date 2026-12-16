@@ -56,7 +56,8 @@ describe("TopBar", () => {
   it("zaman seçiciden 7d seçilince URL range=7d olur", async () => {
     mockApi(true);
     setup("/logs?devid=FG1");
-    fireEvent.change(screen.getByLabelText("Zaman aralığı"), { target: { value: "7d" } });
+    fireEvent.click(screen.getByRole("button", { name: /Zaman aralığı/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Son 7 gün" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("range=7d"));
     expect(screen.getByTestId("where")).toHaveTextContent("devid=FG1");
   });
