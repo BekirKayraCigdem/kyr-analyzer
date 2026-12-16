@@ -266,7 +266,6 @@ func (r *Reader) queryRows(ctx context.Context, sql string, args []any, cols []s
 	return out, nil
 }
 
-// GetLog tek satırı tüm kolonlar, extra ve raw ile döndürür.
 // CountLogs süzgece uyan satır sayısını verir (SearchLogs ile aynı WHERE). 5 sn sınırı aşılırsa
 // (ClickHouse 159 TIMEOUT_EXCEEDED) ok=false ve hata nil döner.
 func (r *Reader) CountLogs(ctx context.Context, f query.Filter) (uint64, bool, error) {
@@ -285,6 +284,7 @@ func (r *Reader) CountLogs(ctx context.Context, f query.Filter) (uint64, bool, e
 	return n, true, nil
 }
 
+// GetLog tek satırı tüm kolonlar, extra ve raw ile döndürür.
 func (r *Reader) GetLog(ctx context.Context, id string) (map[string]any, bool, error) {
 	ms, h, err := parseRowID(id)
 	if err != nil {
