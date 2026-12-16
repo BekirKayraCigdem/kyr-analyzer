@@ -765,6 +765,7 @@ export const en: Record<TKey, string> = {
   "saved.delete": "Delete saved search {name}",
   "saved.saved": "Search saved",
   "saved.deleted": "Search deleted",
+  "saved.loadFailed": "Could not load saved searches",
   "saved.failed": "Could not update saved searches",
   "saved.tooLong": "This search is too long to save",
   "sa.create": "Create alert",

@@ -40,7 +40,7 @@ export function SearchAlertDialog({ open, onOpenChange, params, defaultName }: P
   // Açılışta ad ve hata sıfırlanır (açma parent'tan geldiği için onOpenChange tetiklenmez).
   useEffect(() => {
     if (open) {
-      setName(defaultName || t("sa.defaultName"));
+      setName((defaultName || t("sa.defaultName")).slice(0, 80));
       setError("");
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps

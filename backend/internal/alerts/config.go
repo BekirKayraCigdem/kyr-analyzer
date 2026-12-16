@@ -56,7 +56,8 @@ func NormalizeSearchQuery(raw string) (string, error) {
 		v.Del(k)
 	}
 	if _, err := query.Parse(v, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
-		return "", fmt.Errorf("invalid query: %s", err.Error())
+		// query paketi iletileri Türkçe; bu uçlar için İngilizce sabit ileti.
+		return "", errors.New("invalid query: a filter, search text or type value is not valid")
 	}
 	out := v.Encode()
 	if utf8.RuneCountInString(out) > MaxSearchQuery {

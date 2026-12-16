@@ -82,12 +82,18 @@ function SearchAlertsSection({ rules }: { rules: SearchRule[] }) {
   const setRules = (next: SearchRule[]) =>
     qc.setQueryData<{ data: AlertsView }>(["alerts"], (old) => (old ? { data: { ...old.data, search_rules: next } } : old));
 
+  // Yalnız değişen kuralı günceller; araya giren başka değişiklikler korunur.
+  const patchRule = (id: string, enabled: boolean) =>
+    qc.setQueryData<{ data: AlertsView }>(["alerts"], (old) =>
+      old ? { data: { ...old.data, search_rules: (old.data.search_rules ?? []).map((x) => (x.id === id ? { ...x, enabled } : x)) } } : old,
+    );
+
   async function toggle(r: SearchRule, enabled: boolean) {
-    setRules(rules.map((x) => (x.id === r.id ? { ...x, enabled } : x)));
+    patchRule(r.id, enabled);
     try {
       await apiPatch(`/api/alerts/search-rules/${encodeURIComponent(r.id)}`, { enabled });
     } catch {
-      setRules(rules);
+      patchRule(r.id, !enabled);
       toast.error(t("sa.updateFailed"));
     }
   }

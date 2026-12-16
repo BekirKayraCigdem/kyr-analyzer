@@ -43,6 +43,7 @@ export function SavedSearches({ search, defaultName, onApply }: Props) {
     retry: false,
   });
   const items = list.data ?? [];
+  const loaded = list.isSuccess; // yüklenmeden kaydet/sil yok: PUT tüm listeyi değiştirir
 
   // İyimser güncelleme: liste hemen değişir, hata olursa eski liste geri gelir ve bildirim çıkar.
   const put = useMutation({
@@ -61,7 +62,7 @@ export function SavedSearches({ search, defaultName, onApply }: Props) {
 
   const query = savedQueryFromSearch(search);
   const trimmed = name.trim();
-  const canSave = trimmed.length >= 1 && trimmed.length <= 80 && items.length < SAVED_MAX;
+  const canSave = trimmed.length >= 1 && trimmed.length <= 80 && loaded && items.length < SAVED_MAX;
 
   const submit = () => {
     if (!canSave) return;
@@ -69,7 +70,7 @@ export function SavedSearches({ search, defaultName, onApply }: Props) {
       toast.error(t("saved.tooLong"));
       return;
     }
-    const entry: SavedSearch = { id: newId(), name: trimmed, query, created_at: Date.now() };
+    const entry: SavedSearch = { id: newId(), name: trimmed, query };
     put.mutate([...items, entry], { onSuccess: () => toast.success(t("saved.saved")) });
     setSaving(false);
   };
@@ -85,7 +86,12 @@ export function SavedSearches({ search, defaultName, onApply }: Props) {
         </PopoverTrigger>
         <PopoverContent className="w-[min(320px,calc(100vw-2rem))] p-2">
           <ul className="m-0 flex max-h-64 list-none flex-col gap-0.5 overflow-y-auto p-0">
-            {items.length === 0 && <li className="px-2 py-1.5 text-sm text-muted">{t("saved.empty")}</li>}
+            {list.isError && (
+              <li role="alert" className="px-2 py-1.5 text-sm text-danger-text">
+                {t("saved.loadFailed")}
+              </li>
+            )}
+            {loaded && items.length === 0 && <li className="px-2 py-1.5 text-sm text-muted">{t("saved.empty")}</li>}
             {items.map((s) => (
               <li key={s.id} className="flex items-center gap-1">
                 <button
@@ -104,6 +110,7 @@ export function SavedSearches({ search, defaultName, onApply }: Props) {
                   size="sm"
                   className="size-8 shrink-0 px-0"
                   aria-label={t("saved.delete", { name: s.name })}
+                  disabled={!loaded}
                   onClick={() => put.mutate(items.filter((x) => x.id !== s.id), { onSuccess: () => toast.success(t("saved.deleted")) })}
                 >
                   <Trash2 size={14} aria-hidden="true" />
@@ -116,9 +123,9 @@ export function SavedSearches({ search, defaultName, onApply }: Props) {
               variant="ghost"
               size="sm"
               className="w-full justify-start"
-              disabled={items.length >= SAVED_MAX}
+              disabled={!loaded || items.length >= SAVED_MAX}
               onClick={() => {
-                setName(defaultName);
+                setName(defaultName.slice(0, 80));
                 setOpen(false);
                 setSaving(true);
               }}

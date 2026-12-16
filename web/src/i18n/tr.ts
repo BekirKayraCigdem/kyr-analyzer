@@ -763,6 +763,7 @@ export const tr = {
   "saved.delete": "{name} kayıtlı aramasını sil",
   "saved.saved": "Arama kaydedildi",
   "saved.deleted": "Arama silindi",
+  "saved.loadFailed": "Kayıtlı aramalar yüklenemedi",
   "saved.failed": "Kayıtlı aramalar güncellenemedi",
   "saved.tooLong": "Bu arama kaydedilemeyecek kadar uzun",
   "sa.create": "Uyarı oluştur",

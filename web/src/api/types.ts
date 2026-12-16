@@ -205,7 +205,7 @@ export type GeoipStatus = {
   auto_update: boolean;
 };
 
-export type SavedSearch = { id: string; name: string; query: string; created_at: number };
+export type SavedSearch = { id: string; name: string; query: string; created_at?: string };
 export type SearchRule = {
   id: string;
   name: string;

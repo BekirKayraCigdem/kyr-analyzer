@@ -42,7 +42,9 @@ func (s *server) searchRuleCreate(w http.ResponseWriter, r *http.Request) {
 	defer s.alertsMu.Unlock()
 	cfg, err := s.Alerts.Load()
 	if err != nil {
-		s.Log.Warn("uyarı ayarı okunamadı, varsayılanlardan devam", "err", err)
+		s.Log.Warn("uyarı ayarı okunamadı", "err", err)
+		writeError(w, http.StatusInternalServerError, "Alerts config could not be read")
+		return
 	}
 	if len(cfg.SearchRules) >= alerts.MaxSearchRules {
 		writeError(w, http.StatusConflict, "at most 20 search rules are allowed")
@@ -73,7 +75,9 @@ func (s *server) searchRulePatch(w http.ResponseWriter, r *http.Request) {
 	defer s.alertsMu.Unlock()
 	cfg, err := s.Alerts.Load()
 	if err != nil {
-		s.Log.Warn("uyarı ayarı okunamadı, varsayılanlardan devam", "err", err)
+		s.Log.Warn("uyarı ayarı okunamadı", "err", err)
+		writeError(w, http.StatusInternalServerError, "Alerts config could not be read")
+		return
 	}
 	rules := append([]alerts.SearchRule{}, cfg.SearchRules...)
 	idx := -1
@@ -120,7 +124,9 @@ func (s *server) searchRuleDelete(w http.ResponseWriter, r *http.Request) {
 	defer s.alertsMu.Unlock()
 	cfg, err := s.Alerts.Load()
 	if err != nil {
-		s.Log.Warn("uyarı ayarı okunamadı, varsayılanlardan devam", "err", err)
+		s.Log.Warn("uyarı ayarı okunamadı", "err", err)
+		writeError(w, http.StatusInternalServerError, "Alerts config could not be read")
+		return
 	}
 	rules := make([]alerts.SearchRule, 0, len(cfg.SearchRules))
 	found := false

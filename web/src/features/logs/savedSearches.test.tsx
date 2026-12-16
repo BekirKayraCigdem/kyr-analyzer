@@ -24,7 +24,15 @@ type Call = { url: string; init?: RequestInit };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const emptyEnv = () => json({ meta: { from: 0, to: 1, step: 60_000, source: "raw" }, data: [] });
 
-function setup(role: string, saved: unknown[], path = "/logs?range=24h&q=timeout&ip=1.2.3.4&ps=100&from=1&to=2") {
+// Sahte sunucu gerçek sözleşmeyi uygular: created_at yalnız RFC3339 metni olabilir (sayı 400), yoksa sunucu doldurur.
+const isRfc3339 = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v));
+
+function setup(
+  role: string,
+  saved: unknown[],
+  path = "/logs?range=24h&q=timeout&ip=1.2.3.4&ps=100&from=1&to=2",
+  opts: { getFails?: boolean } = {},
+) {
   const calls: Call[] = [];
   let store = saved;
   vi.stubGlobal(
@@ -34,9 +42,14 @@ function setup(role: string, saved: unknown[], path = "/logs?range=24h&q=timeout
       if (url === "/api/auth/me") return json({ data: { username: "u", role } });
       if (url === "/api/me/prefs/searches") {
         if (init?.method === "PUT") {
-          store = JSON.parse(init.body as string);
+          const body = JSON.parse(init.body as string) as { created_at?: unknown }[];
+          if (!Array.isArray(body) || body.some((x) => x.created_at !== undefined && !isRfc3339(x.created_at))) {
+            return json({ error: "body must be a JSON array of saved searches" }, 400);
+          }
+          store = body.map((x) => ({ ...x, created_at: x.created_at ?? "2026-12-16T10:00:00Z" }));
           return json({ data: store });
         }
+        if (opts.getFails) return json({ error: "unavailable" }, 503);
         return json({ data: store });
       }
       if (url === "/api/alerts/search-rules" && init?.method === "POST") return json({ data: { id: "abc" } }, 201);
@@ -47,8 +60,9 @@ function setup(role: string, saved: unknown[], path = "/logs?range=24h&q=timeout
   function Loc() {
     return <div data-testid="loc">{useLocation().search}</div>;
   }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <I18nProvider>
         <MemoryRouter initialEntries={[path]}>
           <LogsPage />
@@ -57,14 +71,14 @@ function setup(role: string, saved: unknown[], path = "/logs?range=24h&q=timeout
       </I18nProvider>
     </QueryClientProvider>,
   );
-  return { calls };
+  return { calls, client };
 }
 
 const open = async () => fireEvent.click(await screen.findByRole("button", { name: "Kayıtlı aramalar" }));
 
 describe("kayıtlı aramalar", () => {
   it("listeler ve tıklayınca sorguyu URL'ye uygular", async () => {
-    setup("izleyici", [{ id: "a1", name: "Engellenenler", query: "range=7d&f=action%3Adeny", created_at: 1 }]);
+    setup("izleyici", [{ id: "a1", name: "Engellenenler", query: "range=7d&f=action%3Adeny", created_at: "2026-12-01T00:00:00Z" }]);
     await open();
     fireEvent.click(await screen.findByText("Engellenenler"));
     await waitFor(() => expect(screen.getByTestId("loc").textContent).toBe("?range=7d&f=action%3Adeny"));
@@ -84,12 +98,33 @@ describe("kayıtlı aramalar", () => {
     expect(body).toHaveLength(1);
     expect(body[0]).toMatchObject({ name: "Zaman aşımı", query: "range=24h&q=timeout" });
     expect(body[0].id).toMatch(/^[0-9a-f]{12}$/);
+    expect(body[0].created_at === undefined || typeof body[0].created_at === "string").toBe(true);
+    // Sunucu 400 verseydi iyimser öğe geri alınırdı; kayıt listede kalmalı.
+    await open();
+    expect(await screen.findByText("Zaman aşımı")).toBeInTheDocument();
+  });
+
+  it("liste yüklenemezse kaydet ve sil kapalı, hata gösterilir", async () => {
+    const { calls } = setup("izleyici", [], undefined, { getFails: true });
+    await open();
+    expect(await screen.findByText("Kayıtlı aramalar yüklenemedi")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Mevcut aramayı kaydet/ })).toBeDisabled();
+    expect(screen.queryByText("Henüz kayıtlı arama yok.")).not.toBeInTheDocument();
+    expect(calls.some((c) => c.init?.method === "PUT")).toBe(false);
+  });
+
+  it("uzun varsayılan ad 80 karaktere kısaltılır", async () => {
+    setup("izleyici", [], "/logs?range=24h&q=" + "a".repeat(120));
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: /Mevcut aramayı kaydet/ }));
+    expect((await screen.findByLabelText("Ad")) as HTMLInputElement).toHaveValue("a".repeat(80));
+    expect(screen.getByRole("button", { name: "Kaydet" })).toBeEnabled();
   });
 
   it("siler", async () => {
     const { calls } = setup("izleyici", [
-      { id: "a1", name: "Bir", query: "q=1", created_at: 1 },
-      { id: "b2", name: "İki", query: "q=2", created_at: 2 },
+      { id: "a1", name: "Bir", query: "q=1", created_at: "2026-12-01T00:00:00Z" },
+      { id: "b2", name: "İki", query: "q=2", created_at: "2026-12-02T00:00:00Z" },
     ]);
     await open();
     fireEvent.click(await screen.findByRole("button", { name: "Bir kayıtlı aramasını sil" }));
@@ -102,9 +137,9 @@ describe("kayıtlı aramalar", () => {
 
 describe("aramadan uyarı oluştur", () => {
   it("izleyiciye görünmez", async () => {
-    setup("izleyici", []);
+    const { client } = setup("izleyici", []);
     await screen.findByRole("button", { name: "Kayıtlı aramalar" });
-    await new Promise((r) => setTimeout(r, 30));
+    await waitFor(() => expect(client.getQueryState(["me"])?.status).toBe("success"));
     expect(screen.queryByRole("button", { name: "Uyarı oluştur" })).not.toBeInTheDocument();
   });
 

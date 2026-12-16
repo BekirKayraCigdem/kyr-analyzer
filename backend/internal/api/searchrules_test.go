@@ -3,8 +3,11 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func createRule(t *testing.T, e *env, body string) map[string]any {
@@ -180,5 +183,65 @@ func TestSavedSearches_RoundTripAndLimits(t *testing.T) {
 	}
 	if w := e.do("PUT", "/api/me/prefs/searches", jsonCT, `[]`, nil); w.Code != 401 {
 		t.Errorf("anon -> %d", w.Code)
+	}
+}
+
+func TestSavedSearches_PutWithoutCreatedAtFillsIt(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	w := e.do("PUT", "/api/me/prefs/searches", jsonCT, `[{"id":"n1","name":"X","query":"q=1"}]`, ck)
+	if w.Code != 200 {
+		t.Fatalf("put %d %s", w.Code, w.Body)
+	}
+	var got struct {
+		Data []struct {
+			CreatedAt string `json:"created_at"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Data) != 1 {
+		t.Fatalf("body %s", w.Body)
+	}
+	if _, err := time.Parse(time.RFC3339, got.Data[0].CreatedAt); err != nil {
+		t.Fatalf("created_at not filled with RFC3339: %q", got.Data[0].CreatedAt)
+	}
+	// A numeric created_at is not part of the contract.
+	if w := e.do("PUT", "/api/me/prefs/searches", jsonCT, `[{"id":"n1","name":"X","query":"","created_at":1}]`, ck); w.Code != 400 {
+		t.Fatalf("numeric created_at: %d", w.Code)
+	}
+}
+
+func TestSearchRules_UnreadableConfigDoesNotOverwrite(t *testing.T) {
+	e := newEnv(t)
+	withAlerts(t, e, &fakeSender{})
+	path := filepath.Join(e.alerts.Dir, "config.json")
+	const junk = "{not json"
+	if err := os.WriteFile(path, []byte(junk), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ck := e.login(t)
+	for _, c := range []struct{ m, u, b string }{
+		{"POST", "/api/alerts/search-rules", `{"name":"a","query":"q=x","window_min":5,"threshold":3}`},
+		{"PATCH", "/api/alerts/search-rules/abc", `{"enabled":false}`},
+		{"DELETE", "/api/alerts/search-rules/abc", ""},
+	} {
+		ct := ""
+		if c.b != "" {
+			ct = jsonCT
+		}
+		if w := e.do(c.m, c.u, ct, c.b, ck); w.Code != 500 {
+			t.Fatalf("%s %s: %d %s", c.m, c.u, w.Code, w.Body)
+		}
+	}
+	if b, _ := os.ReadFile(path); string(b) != junk {
+		t.Fatalf("config overwritten: %s", b)
+	}
+}
+
+func TestSearchRules_BadQueryErrorIsEnglish(t *testing.T) {
+	e := newEnv(t)
+	withAlerts(t, e, &fakeSender{})
+	w := e.do("POST", "/api/alerts/search-rules", jsonCT, `{"name":"a","query":"f=bad","window_min":5,"threshold":3}`, e.login(t))
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "invalid query: ") || strings.ContainsAny(w.Body.String(), "çğıöşüÇĞİÖŞÜ") {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
