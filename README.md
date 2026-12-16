@@ -70,6 +70,7 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/alerts` | Uyarı kurallarını ve kanalları döndürür (`{"data":{...}}`); bot anahtarı ve SMTP parolası dönmez, yalnız `bot_token_set` / `password_set`. Yalnız `yonetici`; uyarı dizini yoksa `503` |
 | `PUT /api/alerts` | Uyarı ayarlarını kaydeder; boş `bot_token`/`password` kayıtlı değeri korur, `bot_token_clear`/`password_clear` siler. `204`; geçersizse `400` (İngilizce neden). Yalnız `yonetici` |
 | `POST /api/alerts/test` | `{"channel":"telegram"\|"email"}` kanalına test mesajı gönderir; `204`, kanal ayarsızsa `400`, gönderim başarısızsa `502` (gizli bilgiler çıkarılmış hata). Yalnız `yonetici` |
+| `GET /api/alerts/feed` | Etkin uyarılar ve son 100 uyarı olayı (`{"data":{"active":[...],"events":[...]}}`, en yeni önce). Bellekte tutulur, gizli bilgi içermez. Oturum açmış herkes |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
 | `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`) (`GET` herkes); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
 
@@ -136,6 +137,17 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 `izleyici` rolü yazma düğmelerini görmez; asıl denetim API'dedir.
 
 **UDP uyarısı**: UDP ile log gönderen bir cihaz varsa Cihazlar ve Genel Bakış sayfalarında uyarı gösterilir (UDP'de teslim onayı yoktur, kayıp tespit edilemez); TCP'ye geçilmesi önerilir.
+
+## Dashboard
+
+Ana sayfa (`/`) koyu tema ağırlıklı bir izleme panosudur:
+
+- **Özet kartlar:** toplam log (önceki eşit döneme göre değişimle), engellenen, tehdit ve aktif cihaz. Hepsi üst çubuktaki zaman aralığını izler.
+- **Trafik grafiği:** izin verilen, engellenen (`deny`, `blocked`, `dropped`, `reset`, `reject`) ve tehdit (`type=utm`) serileri. Grafiğin kendi `24s / 7g / 30g` seçimi vardır ve adreste `?chart=` olarak saklanır.
+- **Canlı uyarı akışı:** önce etkin uyarılar, sonra son 50 olay (`GET /api/alerts/feed`). Akış 30 saniyede bir yenilenir. Kanal ayarlı olmasa da uyarılar akışta görünür. Olaylar bellekte tutulur, API yeniden başlarsa akış boşalır.
+- **Cihaz tablosu:** arama, durum filtresi, sıralama, sayfalama ve satır seçimi vardır. Satır menüsünde detay, loglar ve engelle/engeli kaldır bulunur; engelleme yalnız yöneticiye açıktır. Engelleme onay ister, satır hemen güncellenir, hata olursa geri alınır ve bildirimde 5 saniye "Geri al" çıkar. Tabloda ↑/↓ ile gezinilir, Enter detay çekmecesini açar, Esc kapatır.
+
+Üst çubukta konum (grup › sayfa), **⌘K / Ctrl+K** komut paleti ve etkin uyarı sayısını gösteren zil bulunur. Komut paletinden sayfaya gidilir, IP sorgulanır, cihaza atlanır, tema ya da dil değiştirilir. Faz 9'un kişiselleştirilebilir widget panosu **Özel panel** (`/panel`) adresindedir; kayıtlı düzenler aynen çalışır.
 
 ## Genel Bakış
 
