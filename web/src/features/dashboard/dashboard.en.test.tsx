@@ -20,7 +20,7 @@ describe("Dashboard (EN)", () => {
     expect(within(k).getByText("Active devices")).toBeInTheDocument();
     expect(within(k).getByText("Blocked")).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Chart range" })).getByRole("button", { name: "7d" })).toBeInTheDocument();
-    expect(await screen.findByText("No active alerts")).toBeInTheDocument();
+    expect(await screen.findByText("All clear")).toBeInTheDocument();
     await screen.findByText("fw-A", { selector: "td" });
     expect(screen.getByRole("searchbox", { name: "Search devices" })).toBeInTheDocument();
     expect(screen.getByText("Online", { selector: "span" })).toBeInTheDocument();
@@ -30,7 +30,7 @@ describe("Dashboard (EN)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
     fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for fw-A" }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Block" }));
-    const dlg = await screen.findByRole("dialog", { name: "Block device" });
+    const dlg = await screen.findByRole("dialog", { name: "Block fw-A?" });
     expect(dlg).toHaveTextContent("fw-A will be blocked. Logs from this device will no longer be accepted.");
     await waitFor(() => expect(within(dlg).getByRole("button", { name: "Block device" })).toBeInTheDocument());
   });

@@ -284,6 +284,11 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active, now time.Time, ns []Notifier) {
 	for key, a := range act {
 		st, firing := e.state[key]
+		// Akış güncel durumu gösterir: bildirim cooldown'ı akışı engellemez.
+		// Yeniden denenen (gönderilemeyen) anahtar zaten etkindir; tekrar yazılmaz.
+		if !firing && !e.feedHas(key) {
+			e.record(FeedEvent{Key: key, Rule: id, Title: a.title, State: "firing", At: now}, true)
+		}
 		if firing && now.Sub(st.lastSent) < Cooldown {
 			continue
 		}
@@ -293,11 +298,6 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		title := a.title
 		if firing {
 			title = st.title // çözüldü mesajı için ilk başlık korunur
-		}
-		// Akış: bölüm başına bir kez, gönderim sonucundan bağımsız kaydedilir.
-		// Yeniden denenen (gönderilemeyen) anahtar zaten etkindir; tekrar yazılmaz.
-		if !firing && !e.feedHas(key) {
-			e.record(FeedEvent{Key: key, Rule: id, Title: a.title, State: "firing", At: now}, true)
 		}
 		sent := e.send(ctx, ns, "🔴 FIRING · "+a.title+"\n"+a.detail)
 		if sent || len(ns) == 0 { // bildirici yoksa yeniden deneme fırtınası olmasın
@@ -350,7 +350,8 @@ func (e *Evaluator) tickUnknown(ctx context.Context, now time.Time, ns []Notifie
 		if prev != nil && !prev[ip] {
 			u := cur[ip]
 			detail := fmt.Sprintf("%d logs, first seen %s UTC.", u.Count, u.FirstSeen.UTC().Format("2006-01-02 15:04:05"))
-			if !e.send(ctx, ns, "🔴 FIRING · New unknown sender "+ip+"\n"+detail) {
+			sent := e.send(ctx, ns, "🔴 FIRING · New unknown sender "+ip+"\n"+detail)
+			if !sent && len(ns) > 0 {
 				continue // gönderilemedi: bir sonraki tick'te yeniden denenir
 			}
 			e.record(FeedEvent{Key: RuleUnknownSender + ":" + ip, Rule: RuleUnknownSender, Title: "New unknown sender " + ip, State: "firing", At: now}, false)

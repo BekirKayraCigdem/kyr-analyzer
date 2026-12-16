@@ -23,9 +23,10 @@ export type Opts = {
   devices?: Record<string, unknown>[];
   summary?: Record<string, number>;
   series?: unknown[];
+  seriesType?: unknown[]; // group=type (tehdit serisi)
   feed?: { active: unknown[]; events: unknown[] };
   top?: unknown[];
-  fail?: Partial<Record<"summary" | "series" | "feed" | "devices", () => boolean>>;
+  fail?: Partial<Record<"summary" | "series" | "seriesType" | "feed" | "devices", () => boolean>>;
   patch?: (c: Call) => Response | undefined;
   hang?: Partial<Record<"summary" | "series" | "feed" | "devices", boolean>>;
 };
@@ -52,6 +53,7 @@ export function stubApi(o: Opts = {}) {
       }
       if (u === "/api/auth/me") return env({ username: "u", role: o.role ?? "yonetici" });
       if (u.startsWith("/api/stats/summary")) return o.hang?.summary ? hang() : o.fail?.summary?.() ? fail() : env(o.summary ?? SUMMARY);
+      if (u.startsWith("/api/stats/timeseries") && u.includes("group=type")) return o.fail?.seriesType?.() ? fail() : env(o.seriesType ?? []);
       if (u.startsWith("/api/stats/timeseries")) return o.hang?.series ? hang() : o.fail?.series?.() ? fail() : env(o.series ?? []);
       if (u.startsWith("/api/stats/top")) return env(o.top ?? [{ key: "A", logs: 900 }, { key: "B", logs: 12 }]);
       if (u === "/api/alerts/feed") return o.hang?.feed ? hang() : o.fail?.feed?.() ? fail() : env(o.feed ?? { active: [], events: [] });

@@ -11,14 +11,16 @@ import { GROUPS } from "./navModel";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
+const SHORTCUT = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
+
 // Cmd+K / Ctrl+K ile açılan komut paleti; tetikleyici düğme üst çubukta durur.
 export function CommandPalette() {
   const { t, lang, setLang } = useT();
   const navigate = useNavigate();
   const ipCard = useIpCard();
   const { filter } = useGlobalFilter();
-  const devices = useDevices();
   const [open, setOpen] = useState(false);
+  const devices = useDevices(open); // yalnız palet açıkken ister; her sayfada 60 sn yoklamaz
   const [query, setQuery] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -58,7 +60,7 @@ export function CommandPalette() {
       >
         <Search size={14} aria-hidden="true" />
         <span>{t("cmdk.trigger")}</span>
-        <kbd className="mono rounded border border-border px-1 text-xs">⌘K</kbd>
+        <kbd className="mono rounded border border-border px-1 text-xs">{SHORTCUT}</kbd>
       </button>
       <Dialog open={open} onOpenChange={change}>
         <DialogContent

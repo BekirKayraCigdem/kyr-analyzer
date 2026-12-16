@@ -10,8 +10,10 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../compone
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states";
 import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
+import { filterToSearch } from "../../lib/filter";
+import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { formatAgo, formatBytes, formatCount, formatDateTime, formatInt, formatRate, formatTime } from "../../lib/format";
-import { buildSeries } from "../overview/EventsChart";
+import { buildSeries } from "../../lib/series";
 import { deviceName, statusOf, type DevStatus } from "./deviceStatus";
 
 const STATUS_KEY: Record<DevStatus, TKey> = { online: "dash.dev.online", silent: "dash.dev.silent", blocked: "dash.dev.blocked" };
@@ -57,7 +59,7 @@ function Traffic({ devid }: { devid: string }) {
             isAnimationActive={false}
             cursor={{ stroke: "var(--border)" }}
             labelFormatter={(v) => formatDateTime(Number(v))}
-            formatter={(v) => [formatInt(Number(v)), "Log"]}
+            formatter={(v) => [formatInt(Number(v)), t("dash.drawer.logsSeries")]}
             contentStyle={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }}
           />
           <Area type="monotone" dataKey="logs" stroke="var(--accent)" fill="var(--accent)" fillOpacity={0.12} strokeWidth={1.5} dot={false} isAnimationActive={false} />
@@ -84,6 +86,7 @@ export function DeviceDrawer({
   logsHref: (devid: string) => string;
 }) {
   const { t } = useT();
+  const { filter } = useGlobalFilter();
   const d = device;
   const s = d ? statusOf(d, now) : undefined;
   return (
@@ -104,7 +107,7 @@ export function DeviceDrawer({
               </div>
             </div>
             <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-border py-4">
-              <Field label="Devid" mono>{d.devid}</Field>
+              <Field label={t("dash.dev.colDevid")} mono>{d.devid}</Field>
               <Field label={t("devices.colSourceIp")} mono>{d.source_ip}</Field>
               <Field label={t("devices.colTransport")}>{d.transport.toUpperCase()}</Field>
               <Field label={t("devices.colOrigin")}>{d.origin === "manual" ? t("devices.origin.manual") : t("devices.origin.auto")}</Field>
@@ -123,11 +126,11 @@ export function DeviceDrawer({
               <Link to={logsHref(d.devid)} className={buttonVariants({ variant: "outline" })} onClick={onClose}>
                 {t("dash.dev.showLogs")}
               </Link>
-              <Link to="/devices" className={buttonVariants({ variant: "ghost" })} onClick={onClose}>
+              <Link to={{ pathname: "/devices", search: filterToSearch(filter).toString() }} className={buttonVariants({ variant: "ghost" })} onClick={onClose}>
                 {t("dash.drawer.allDevices")}
               </Link>
               {onBlock && (
-                <Button variant={d.status === "blocked" ? "default" : "destructive"} className="ml-auto" onClick={() => onBlock(d)}>
+                <Button data-drawer-block variant={d.status === "blocked" ? "default" : "destructive"} className="ml-auto" onClick={() => onBlock(d)}>
                   {d.status === "blocked" ? t("devices.unblock") : t("devices.block")}
                 </Button>
               )}

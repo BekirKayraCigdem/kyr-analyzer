@@ -24,10 +24,18 @@
   --accent: #3b82f6;
   --accent-soft: rgba(59, 130, 246, 0.15);
   --danger: #ef4444;
+  --accent-strong: #2563eb; /* birincil dolgu: beyaz metin 5.17:1 */
+  --accent-strong-hover: #1d4ed8; /* 6.70:1 */
   --on-accent: #ffffff;
   --on-danger: #09090b;
+  --danger-hover: #f87171; /* koyu temada açılır; --on-danger koyu metin */
   --success: #22c55e;
   --warning: #f59e0b;
+  /* Rozet metni: %15 tint üzerinde ≥ 4.5:1 (yalnız rozet metni için). */
+  --success-text: #22c55e;
+  --warning-text: #f59e0b;
+  --danger-text: #f87171;
+  --accent-text: #60a5fa;
   --shadow-sm: none;
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
   --overlay: rgba(0, 0, 0, 0.6);
@@ -44,10 +52,17 @@
   --accent: #2563eb;
   --accent-soft: rgba(37, 99, 235, 0.1);
   --danger: #dc2626;
+  --accent-strong: #2563eb;
+  --accent-strong-hover: #1d4ed8;
   --on-accent: #ffffff;
   --on-danger: #ffffff;
+  --danger-hover: #b91c1c; /* açık temada koyulur; beyaz metin 6.5:1 */
   --success: #16a34a;
   --warning: #d97706;
+  --success-text: #166534;
+  --warning-text: #92400e;
+  --danger-text: #b91c1c;
+  --accent-text: #1d4ed8;
   --shadow-sm: none;
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.12);
   --overlay: rgba(0, 0, 0, 0.4);

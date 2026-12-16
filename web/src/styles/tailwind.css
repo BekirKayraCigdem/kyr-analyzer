@@ -16,8 +16,15 @@
   --color-muted: var(--text-muted);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-strong-hover: var(--accent-strong-hover);
+  --color-accent-text: var(--accent-text);
   --color-on-accent: var(--on-accent);
   --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-text: var(--danger-text);
+  --color-success-text: var(--success-text);
+  --color-warning-text: var(--warning-text);
   --color-on-danger: var(--on-danger);
   --color-success: var(--success);
   --color-warning: var(--warning);
@@ -28,6 +35,8 @@
   --font-mono: var(--mono);
 }
 
+/* Not: theme.css katmansızdır ve --radius-lg, --shadow-sm, --shadow-md adlarını Tailwind'in varsayılan
+   tema değişkenleriyle paylaşır; yeni belirteçler için farklı ad kullanın. */
 .num {
   font-variant-numeric: tabular-nums;
 }
@@ -47,4 +56,12 @@
   }
   .kyr-anim-fade { animation: kyr-fade 150ms ease-out; }
   .kyr-anim-slide { animation: kyr-slide-in 200ms ease-out; }
+}
+
+/* Hareket azaltma: geçişler ve animasyonlar da kapanır (yardımcı sınıflar ve eski --ease dahil). */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
 }

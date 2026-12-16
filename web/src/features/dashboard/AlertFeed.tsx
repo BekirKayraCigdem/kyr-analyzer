@@ -7,6 +7,8 @@ import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states
 import { buttonVariants } from "../../components/ui/button";
 import { type FeedItem, useAlertFeed } from "../../components/NotificationsBell";
 import { useT } from "../../i18n";
+import { filterToSearch } from "../../lib/filter";
+import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { formatAgo } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 
@@ -37,6 +39,12 @@ export function AlertFeed() {
   const { t } = useT();
   const { isAdmin } = useMe();
   const feed = useAlertFeed();
+  const { filter } = useGlobalFilter();
+  const alertsSearch = (() => {
+    const p = filterToSearch(filter);
+    p.set("tab", "alerts");
+    return p.toString();
+  })();
   const now = useNow(30_000);
   const active = feed.data?.data.active ?? [];
   const events = (feed.data?.data.events ?? []).slice(0, MAX_EVENTS);
@@ -55,7 +63,7 @@ export function AlertFeed() {
             body={t("dash.feed.emptyBody")}
             action={
               isAdmin ? (
-                <Link to="/settings?tab=alerts" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Link to={{ pathname: "/settings", search: alertsSearch }} className={buttonVariants({ variant: "outline", size: "sm" })}>
                   {t("dash.feed.configure")}
                 </Link>
               ) : undefined

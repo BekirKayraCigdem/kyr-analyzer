@@ -17,7 +17,7 @@ import { filterToSearch } from "../../lib/filter";
 import { formatTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
-import { buildSeries } from "../overview/EventsChart";
+import { buildSeries } from "../../lib/series";
 import { AcceptModeControl } from "./AcceptModeControl";
 import { DeleteDeviceDialog } from "./DeleteDeviceDialog";
 import { DeviceDialog } from "./DeviceDialog";

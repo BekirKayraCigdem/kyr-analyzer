@@ -127,15 +127,15 @@ describe("Uyarı akışı", () => {
     renderDashboard();
     const f = screen.getByTestId("alert-feed");
     expect(within(f).getByRole("status")).toBeInTheDocument();
-    expect(await within(f).findByText("Etkin uyarı yok")).toBeInTheDocument();
-    expect(await within(f).findByRole("link", { name: "Uyarıları yapılandır" })).toHaveAttribute("href", "/settings?tab=alerts");
+    expect(await within(f).findByText("Şu an sorun yok")).toBeInTheDocument();
+    expect(await within(f).findByRole("link", { name: "Uyarıları yapılandır" })).toHaveAttribute("href", "/settings?range=24h&tab=alerts");
   });
 
   it("izleyici Ayarlar bağlantısını görmez", async () => {
     stubApi({ role: "izleyici" });
     renderDashboard();
     const f = screen.getByTestId("alert-feed");
-    await within(f).findByText("Etkin uyarı yok");
+    await within(f).findByText("Şu an sorun yok");
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/auth/me", expect.anything()));
     await new Promise((r) => setTimeout(r, 50));
     expect(within(f).queryByRole("link", { name: "Uyarıları yapılandır" })).toBeNull();
@@ -283,7 +283,7 @@ describe("Engelleme", () => {
     const { calls, devices } = stubApi();
     renderDashboard();
     const row = await openBlock("fw-A", "Engelle");
-    const dlg = await screen.findByRole("dialog", { name: "Cihazı engelle" });
+    const dlg = await screen.findByRole("dialog", { name: "fw-A engellensin mi?" });
     expect(dlg).toHaveTextContent("fw-A engellenecek. Bu cihazdan gelen loglar artık kabul edilmeyecek.");
     fireEvent.click(within(dlg).getByRole("button", { name: "Cihazı engelle" }));
     await waitFor(() => expect(row).toHaveTextContent("Engelli")); // iyimser güncelleme
@@ -303,7 +303,7 @@ describe("Engelleme", () => {
     const { devices } = stubApi({ patch: () => fail("izin yok") });
     renderDashboard();
     const row = await openBlock("fw-A", "Engelle");
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Cihazı engelle" })).getByRole("button", { name: "Cihazı engelle" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "fw-A engellensin mi?" })).getByRole("button", { name: "Cihazı engelle" }));
     await waitFor(() => expect(toastFn.error).toHaveBeenCalled());
     expect(toastFn.error.mock.calls[0][0]).toMatch(/^İşlem başarısız:/);
     await waitFor(() => expect(row).not.toHaveTextContent("Engelli"));
@@ -316,7 +316,7 @@ describe("Engelleme", () => {
     const { calls } = stubApi();
     renderDashboard();
     const row = await openBlock("fw-C", "Engeli kaldır");
-    const dlg = await screen.findByRole("dialog", { name: "Cihazın engelini kaldır" });
+    const dlg = await screen.findByRole("dialog", { name: "fw-C için engel kaldırılsın mı?" });
     fireEvent.click(within(dlg).getByRole("button", { name: "Engeli kaldır" }));
     await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ status: "active" }));
     await waitFor(() => expect(row).not.toHaveTextContent("Engelli"));
@@ -330,7 +330,7 @@ describe("Engelleme", () => {
     fireEvent.click(screen.getByLabelText("fw-B satırını seç"));
     expect(screen.getByText("2 seçili")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Engelle" }));
-    const dlg = await screen.findByRole("dialog", { name: "2 cihazı engelle" });
+    const dlg = await screen.findByRole("dialog", { name: "2 cihaz engellensin mi?" });
     fireEvent.click(within(dlg).getByRole("button", { name: "Cihazları engelle" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
     expect(calls.filter((c) => c.method === "PATCH").map((c) => c.url).sort()).toEqual(["/api/devices/A", "/api/devices/B"]);
@@ -373,5 +373,104 @@ describe("Sayfa", () => {
     expect(th.className).toMatch(/hidden/);
     expect(th.className).toMatch(/min-\[900px\]:table-cell/);
     expect(screen.getByTestId("devices-table").parentElement!.className).toMatch(/overflow-x-auto/);
+  });
+});
+
+describe("Son inceleme düzeltmeleri", () => {
+  const seriesPt = (key: string, logs: number) => ({ t: Date.now() - 3600000, key, logs, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 });
+
+  it("engellenen eylem kümesi KPI ile aynı: reset ve reject engellenmiş sayılır", async () => {
+    const { toRows } = await import("./MainChart");
+    const t0 = 3600000;
+    const rows = toRows([
+      { t: t0, key: "accept", logs: 10, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+      { t: t0, key: "reset", logs: 3, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+      { t: t0, key: "reject", logs: 2, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+      { t: t0, key: "block", logs: 7, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+    ]);
+    expect(rows).toEqual([{ t: t0, allowed: 17, blocked: 5, threat: 0 }]);
+  });
+
+  it("tehdit serisi group=type ile istenir, göstergede ve satırlarda yer alır", async () => {
+    const { toRows } = await import("./MainChart");
+    const t0 = 3600000;
+    const pts = [{ t: t0, key: "accept", logs: 4, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 }];
+    const thr = [{ t: t0, key: "utm", logs: 6, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 }, { t: t0, key: "traffic", logs: 99, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 }];
+    expect(toRows(pts, undefined, thr)).toEqual([{ t: t0, allowed: 4, blocked: 0, threat: 6 }]);
+    const { calls } = stubApi({ series: [seriesPt("accept", 4)], seriesType: [seriesPt("utm", 6)] });
+    renderDashboard();
+    const c = screen.getByTestId("events-chart");
+    expect(await within(c).findByTestId("main-chart")).toBeInTheDocument();
+    const typeCall = calls.find((x) => x.url.startsWith("/api/stats/timeseries") && x.url.includes("group=type"));
+    expect(typeCall).toBeTruthy();
+    expect(within(c).getByText("Tehdit")).toBeInTheDocument();
+  });
+
+  it("tehdit sorgusu hata verirse grafik hata durumunu gösterir", async () => {
+    stubApi({ series: [seriesPt("accept", 4)], fail: { seriesType: () => true } });
+    renderDashboard();
+    expect(await within(screen.getByTestId("events-chart")).findByRole("alert")).toHaveTextContent("Grafik verisi alınamadı");
+  });
+
+  const openRowBlock = async (name: string) => {
+    const row = (await screen.findByText(name, { selector: "td" })).closest("tr")!;
+    fireEvent.pointerDown(within(row).getByRole("button", { name: `${name} için işlemler` }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Engelle" }));
+    return row;
+  };
+
+  it("satır menüsü → onay penceresi → Esc: odak satıra döner, PATCH gitmez", async () => {
+    const { calls } = stubApi();
+    renderDashboard();
+    const row = await openRowBlock("fw-A");
+    await screen.findByRole("dialog", { name: /fw-A/ });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(row));
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(0);
+  });
+
+  it("onay sonrası da odak satıra döner", async () => {
+    stubApi();
+    renderDashboard();
+    const row = await openRowBlock("fw-A");
+    const dlg = await screen.findByRole("dialog", { name: /fw-A/ });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Cihazı engelle" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+
+  it("toplu engellemede İptal seçimi korur ve odak arama kutusuna döner; onayda seçim temizlenir", async () => {
+    stubApi({ devices: [dev("A", 1000), dev("B", 2000), dev("C", 3000)] });
+    renderDashboard();
+    await screen.findByText("fw-A", { selector: "td" });
+    fireEvent.click(screen.getByLabelText("fw-A satırını seç"));
+    fireEvent.click(screen.getByLabelText("fw-B satırını seç"));
+    fireEvent.click(screen.getByRole("button", { name: "Engelle" }));
+    let dlg = await screen.findByRole("dialog");
+    fireEvent.click(within(dlg).getByRole("button", { name: "İptal" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("2 seçili")).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Cihaz ara" })));
+    fireEvent.click(screen.getByRole("button", { name: "Engelle" }));
+    dlg = await screen.findByRole("dialog");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Cihazları engelle" }));
+    await waitFor(() => expect(screen.queryByText("2 seçili")).toBeNull());
+  });
+
+  it("sıralama/sayfalama odaktaki satırı sayfadan çıkarsa ilk satır Tab durağı olur", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => dev(String.fromCharCode(65 + i), (i + 1) * 1000));
+    stubApi({ devices: many });
+    renderDashboard();
+    await screen.findByText("fw-A", { selector: "td" });
+    const [r1, r2] = tableRows();
+    r1.focus();
+    fireEvent.keyDown(r1, { key: "ArrowDown" });
+    expect(r2).toHaveAttribute("tabindex", "0");
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki sayfa" }));
+    const page2 = tableRows();
+    expect(page2).toHaveLength(2);
+    expect(page2[0]).toHaveAttribute("tabindex", "0");
+    expect(page2[1]).toHaveAttribute("tabindex", "-1");
   });
 });

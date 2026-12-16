@@ -385,3 +385,43 @@ func TestEval_FeedAllNotifiersFailRecordsOnceRetriesSend(t *testing.T) {
 type countNotifier struct{ n int }
 
 func (c *countNotifier) Send(context.Context, string) error { c.n++; return errors.New("down") }
+
+func TestEval_FeedActiveAfterFlapWithinCooldown(t *testing.T) {
+	h := newHarness(t)
+	h.only(RuleCollectorDown)
+	h.src.sys.CollectorAlive = false
+	h.tick() // FIRING
+	h.now = h.now.Add(time.Minute)
+	h.src.sys.CollectorAlive = true
+	h.tick() // RESOLVED
+	h.now = h.now.Add(9 * time.Minute)
+	h.src.sys.CollectorAlive = false
+	h.tick() // bildirim cooldown'da, ama akış güncel durumu göstermeli
+	h.tick()
+	f := h.ev.Feed()
+	if len(f.Active) != 1 || len(f.Events) != 3 || f.Events[0].State != "firing" || f.Events[1].State != "resolved" || f.Events[2].State != "firing" {
+		t.Fatalf("feed = %+v", f)
+	}
+	if len(h.n.msgs) != 2 {
+		t.Fatalf("cooldown içinde bildirim gitmemeli: %q", h.n.msgs)
+	}
+}
+
+func TestEval_UnknownSenderFeedWithoutNotifiers(t *testing.T) {
+	h := newHarness(t)
+	h.ev = NewEvaluator(h.src, func() Config { return h.cfg }, func(Config) []Notifier { return nil },
+		func() time.Time { return h.now }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.only(RuleUnknownSender)
+	us := func(ip string) model.UnknownSender {
+		return model.UnknownSender{SourceIP: netip.MustParseAddr(ip), Count: 7, FirstSeen: h.now, LastSeen: h.now}
+	}
+	h.src.unknown = []model.UnknownSender{us("10.0.0.1")}
+	h.tick()
+	h.src.unknown = []model.UnknownSender{us("10.0.0.1"), us("10.0.0.9")}
+	h.tick()
+	h.tick()
+	f := h.ev.Feed()
+	if len(f.Events) != 1 || f.Events[0].Key != RuleUnknownSender+":10.0.0.9" {
+		t.Fatalf("feed = %+v", f)
+	}
+}

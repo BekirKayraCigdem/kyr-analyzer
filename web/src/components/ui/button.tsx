@@ -7,8 +7,8 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-accent bg-accent text-on-accent hover:brightness-110",
-        destructive: "border-danger bg-danger text-on-danger hover:brightness-110",
+        default: "border-accent-strong bg-accent-strong text-on-accent hover:border-accent-strong-hover hover:bg-accent-strong-hover",
+        destructive: "border-danger bg-danger text-on-danger hover:border-danger-hover hover:bg-danger-hover",
         outline: "border-border bg-transparent text-fg hover:bg-surface-2",
         ghost: "border-transparent bg-transparent text-fg hover:bg-surface-2",
       },

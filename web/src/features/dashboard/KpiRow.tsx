@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { apiGet } from "../../api/client";
 import type { Envelope, Summary } from "../../api/types";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
@@ -106,7 +107,14 @@ export function KpiRow() {
         label={t("kpi.logs")}
         tip={t("dash.kpi.tipLogs")}
         tone={s.logs === 0 ? "neutral" : "accent"}
-        foot={s.logs === 0 ? <span className="text-xs text-muted">{t("dash.kpi.empty")}</span> : p ? <Delta cur={s.logs} prev={p.logs} /> : null}
+        foot={s.logs === 0 ? (
+          <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
+            {t("dash.kpi.empty")}
+            <Link to="/devices" className="text-accent">
+              {t("dash.kpi.emptyAction")}
+            </Link>
+          </span>
+        ) : p ? <Delta cur={s.logs} prev={p.logs} /> : null}
       >
         {formatCount(s.logs)}
       </KpiCard>
@@ -126,6 +134,13 @@ export function KpiRow() {
             {formatInt(active ?? 0)}
             <span className="text-base font-normal text-muted"> / {formatInt(rows.length)}</span>
           </>
+        ) : devs.isError ? (
+          <span className="flex flex-wrap items-baseline gap-x-2 text-xs font-normal text-muted">
+            {t("dash.kpi.devicesError")}
+            <button type="button" className="border-0 bg-transparent p-0 text-xs text-accent underline shadow-none hover:bg-transparent" onClick={() => void devs.refetch()}>
+              {t("common.retryShort")}
+            </button>
+          </span>
         ) : (
           "–"
         )}

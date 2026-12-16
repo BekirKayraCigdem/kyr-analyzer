@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Badge } from "./badge";
 import { Button } from "./button";
 import { ErrorState, EmptyState, LoadingState } from "./states";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./dialog";
@@ -18,6 +19,19 @@ describe("ui primitives", () => {
     expect(screen.getByRole("button", { name: "Birincil" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sil" }).className).toMatch(/danger/);
     expect(screen.getByRole("button", { name: "Çerçeve" }).className).toMatch(/border/);
+  });
+
+  it("birincil Button kontrastlı dolgu belirtecini kullanır; Badge metin belirteçlerini", () => {
+    render(
+      <>
+        <Button>Birincil</Button>
+        <Badge variant="success">ok</Badge>
+        <Badge variant="danger">hata</Badge>
+      </>,
+    );
+    expect(screen.getByRole("button", { name: "Birincil" }).className).toMatch(/\bbg-accent-strong\b/);
+    expect(screen.getByText("ok").className).toMatch(/\btext-success-text\b/);
+    expect(screen.getByText("hata").className).toMatch(/\btext-danger-text\b/);
   });
 
   it("ErrorState calls onRetry", () => {

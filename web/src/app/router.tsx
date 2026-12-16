@@ -1,17 +1,23 @@
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { onUnauthorized } from "../api/client";
 import { Layout } from "../components/Layout";
-import { DashboardPage } from "../features/dashboard/DashboardPage";
-import { OverviewPage } from "../features/overview/OverviewPage";
-import { LogsPage } from "../features/logs/LogsPage";
-import { ThreatsPage } from "../features/threats/ThreatsPage";
-import { DevicesPage } from "../features/devices/DevicesPage";
-import { SettingsPage } from "../features/settings/SettingsPage";
-import { UpdatePage } from "../features/update/UpdatePage";
 import { LoginPage } from "../features/login/LoginPage";
 import { AuthGate } from "./AuthGate";
+import { PageSkeleton } from "./PageSkeleton";
+
+// Sayfalar yol bazlı bölünür: ağır grafik kütüphaneleri yalnız onları kullanan sayfada yüklenir.
+const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage").then((m) => ({ default: m.DashboardPage })));
+const OverviewPage = lazy(() => import("../features/overview/OverviewPage").then((m) => ({ default: m.OverviewPage })));
+const LogsPage = lazy(() => import("../features/logs/LogsPage").then((m) => ({ default: m.LogsPage })));
+const ThreatsPage = lazy(() => import("../features/threats/ThreatsPage").then((m) => ({ default: m.ThreatsPage })));
+const DevicesPage = lazy(() => import("../features/devices/DevicesPage").then((m) => ({ default: m.DevicesPage })));
+const SettingsPage = lazy(() => import("../features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const UpdatePage = lazy(() => import("../features/update/UpdatePage").then((m) => ({ default: m.UpdatePage })));
+
+// Her sayfa kendi Suspense sınırında: yüklenirken düzen (kenar çubuğu, üst çubuk) yerinde kalır.
+const page = (el: React.ReactNode) => <Suspense fallback={<PageSkeleton />}>{el}</Suspense>;
 
 // Herhangi bir istek 401 alırsa önbelleği temizleyip giriş ekranına döner.
 export function SessionGuard() {
@@ -41,14 +47,14 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route element={<AuthGate />}>
           <Route element={<Layout />}>
-            <Route index element={<DashboardPage />} />
-            <Route path="panel" element={<OverviewPage />} />
-            <Route path="logs" element={<LogsPage />} />
-            <Route path="threats" element={<ThreatsPage />} />
-            <Route path="devices" element={<DevicesPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="update" element={<UpdatePage />} />
-            <Route path="settings/users" element={<SettingsPage initialTab="users" />} />
+            <Route index element={page(<DashboardPage />)} />
+            <Route path="panel" element={page(<OverviewPage />)} />
+            <Route path="logs" element={page(<LogsPage />)} />
+            <Route path="threats" element={page(<ThreatsPage />)} />
+            <Route path="devices" element={page(<DevicesPage />)} />
+            <Route path="settings" element={page(<SettingsPage />)} />
+            <Route path="update" element={page(<UpdatePage />)} />
+            <Route path="settings/users" element={page(<SettingsPage initialTab="users" />)} />
           </Route>
         </Route>
       </Routes>

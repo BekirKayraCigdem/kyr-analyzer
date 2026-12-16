@@ -13,6 +13,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    css: { include: [/styles\/theme\.css/] }, // contrast.test.ts belirteçleri ham metin olarak okur
     setupFiles: ["./src/test/setup.ts"],
   },
 });

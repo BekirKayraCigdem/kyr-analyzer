@@ -5,7 +5,7 @@ import { fireEvent } from "@testing-library/react";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OverviewPage } from "./OverviewPage";
-import { buildSeries } from "./EventsChart";
+import { buildSeries } from "../../lib/series";
 
 vi.mock("../../components/Chart", () => ({ Chart: () => <div data-testid="chart" /> }));
 

@@ -31,7 +31,7 @@ import { formatAgo, formatCount, formatDateTime } from "../../lib/format";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { useNow } from "../../lib/useNow";
 import { useDevices } from "../devices/useDevices";
-import { BlockDialog, type BlockRequest } from "./BlockDialog";
+import { BlockDialog, type BlockOrigin, type BlockRequest } from "./BlockDialog";
 import { DeviceDrawer } from "./DeviceDrawer";
 import { deviceName, statusOf, type DevStatus } from "./deviceStatus";
 
@@ -76,6 +76,19 @@ const PAGE_SIZES = [10, 25, 50];
 // Dar ekranda gizlenen düşük öncelikli sütunlar.
 const LOW = "hidden min-[900px]:table-cell";
 
+// Küçük satır içi uyarı: "yenilenemedi · Yeniden dene".
+function InlineRetry({ text, onRetry }: { text: string; onRetry: () => void }) {
+  const { t } = useT();
+  return (
+    <p role="status" className="m-0 flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-muted">
+      <span>{text}</span>
+      <Button variant="ghost" size="sm" className="h-6 px-2" onClick={onRetry}>
+        {t("common.retryShort")}
+      </Button>
+    </p>
+  );
+}
+
 type StatusFilter = "all" | DevStatus;
 
 export function DevicesTable() {
@@ -84,7 +97,8 @@ export function DevicesTable() {
   const { filter } = useGlobalFilter();
   const now = useNow(30_000);
   const devs = useDevices();
-  const top = useOverviewQuery<TopRow[]>("/api/stats/top", { dim: "devid", metric: "logs", limit: "1000" });
+  // Cihaz başına sayı küresel cihaz filtresinden bağımsızdır (aksi halde filtre dışı cihazlar 0 görünür).
+  const top = useOverviewQuery<TopRow[]>("/api/stats/top", { dim: "devid", metric: "logs", limit: "1000" }, { ignoreDevices: true });
   const devices = devs.data?.data ?? NO_DEVICES;
   const topRows = top.data?.data ?? NO_TOP;
 
@@ -95,6 +109,7 @@ export function DevicesTable() {
   const [block, setBlock] = useState<BlockRequest | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const rowEls = useRef(new Map<string, HTMLTableRowElement>());
+  const searchEl = useRef<HTMLInputElement>(null);
   const lastOpened = useRef<string | null>(null); // çekmece kapanınca odak bu satıra döner
 
   const logsBy = useMemo(() => new Map(topRows.map((r) => [r.key, r.logs])), [topRows]);
@@ -141,6 +156,8 @@ export function DevicesTable() {
   const selected = table.getSelectedRowModel().rows.map((r) => r.original.device);
   const toBlock = selected.filter((d) => d.status !== "blocked");
   const toUnblock = selected.filter((d) => d.status === "blocked");
+  // Odaktaki satır sıralama/sayfalama/süzme ile sayfadan çıktıysa tek Tab durağı ilk satıra geçer.
+  const focusOnPage = focusId !== null && rows.some((x) => x.id === focusId);
   const openDevice = openId ? devices.find((d) => d.devid === openId) : undefined;
   const filtered = search.trim() !== "" || status !== "all";
 
@@ -191,6 +208,14 @@ export function DevicesTable() {
         }
         break;
     }
+  };
+
+  // Onay penceresi kapanınca odağı tetikleyiciye döndürür (menü öğesi / seçim çubuğu kaldırılmış olabilir).
+  const returnFocus = (req: BlockRequest) => {
+    const o: BlockOrigin = req.origin;
+    if (o.kind === "row") rowEls.current.get(o.id)?.focus();
+    else if (o.kind === "drawer") document.querySelector<HTMLElement>("[data-drawer-block]")?.focus();
+    else searchEl.current?.focus();
   };
 
   const clear = () => {
@@ -256,6 +281,7 @@ export function DevicesTable() {
             <span className="sr-only">{t("dash.dev.search")}</span>
             <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
             <input
+              ref={searchEl}
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -277,10 +303,10 @@ export function DevicesTable() {
           {isAdmin && selected.length > 0 && (
             <div className="flex items-center gap-2" role="group" aria-label={t("dash.dev.selected", { n: selected.length })}>
               <span className="num text-xs text-muted">{t("dash.dev.selected", { n: selected.length })}</span>
-              <Button variant="outline" size="sm" disabled={toBlock.length === 0} onClick={() => setBlock({ devices: toBlock, action: "block" })}>
+              <Button variant="outline" size="sm" disabled={toBlock.length === 0} onClick={() => setBlock({ devices: toBlock, action: "block", origin: { kind: "bulk" } })}>
                 {t("devices.block")}
               </Button>
-              <Button variant="outline" size="sm" disabled={toUnblock.length === 0} onClick={() => setBlock({ devices: toUnblock, action: "unblock" })}>
+              <Button variant="outline" size="sm" disabled={toUnblock.length === 0} onClick={() => setBlock({ devices: toUnblock, action: "unblock", origin: { kind: "bulk" } })}>
                 {t("devices.unblock")}
               </Button>
             </div>
@@ -289,6 +315,8 @@ export function DevicesTable() {
         <p role="status" className="sr-only">
           {t("dash.dev.count", { n: lines.length })}
         </p>
+        {devs.isError && <InlineRetry text={t("dash.dev.stale")} onRetry={() => void devs.refetch()} />}
+        {top.isError && <InlineRetry text={t("dash.dev.topError")} onRetry={() => void top.refetch()} />}
         {lines.length === 0 ? (
           <EmptyState
             icon={<SearchX size={24} />}
@@ -324,7 +352,7 @@ export function DevicesTable() {
                     )}
                     {sortHeader("status", t("common.status"))}
                     {sortHeader("name", t("common.name"))}
-                    {sortHeader("devid", "Devid", LOW)}
+                    {sortHeader("devid", t("dash.dev.colDevid"), LOW)}
                     {sortHeader("ip", t("devices.colSourceIp"), LOW)}
                     {sortHeader("transport", t("devices.colTransport"), LOW)}
                     {sortHeader("last", t("dash.dev.colLast"))}
@@ -338,7 +366,7 @@ export function DevicesTable() {
                   {rows.map((row, index) => {
                     const l = row.original;
                     const d = l.device;
-                    const tabbable = focusId ? focusId === row.id : index === 0;
+                    const tabbable = focusOnPage ? focusId === row.id : index === 0;
                     return (
                       <tr
                         key={row.id}
@@ -402,7 +430,7 @@ export function DevicesTable() {
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem
                                     className={d.status === "blocked" ? undefined : "text-danger"}
-                                    onSelect={() => setBlock({ devices: [d], action: d.status === "blocked" ? "unblock" : "block" })}
+                                    onSelect={() => setBlock({ devices: [d], action: d.status === "blocked" ? "unblock" : "block", origin: { kind: "row", id: row.id } })}
                                   >
                                     {d.status === "blocked" ? t("devices.unblock") : t("devices.block")}
                                   </DropdownMenuItem>
@@ -460,15 +488,17 @@ export function DevicesTable() {
         now={now}
         onClose={() => setOpenId(null)}
         onRestoreFocus={() => rowEls.current.get(lastOpened.current ?? "")?.focus()}
-        onBlock={isAdmin ? (d) => setBlock({ devices: [d], action: d.status === "blocked" ? "unblock" : "block" }) : undefined}
+        onBlock={isAdmin ? (d) => setBlock({ devices: [d], action: d.status === "blocked" ? "unblock" : "block", origin: { kind: "drawer" } }) : undefined}
         logsHref={logsSearch}
       />
       <BlockDialog
         request={block}
-        onClose={() => {
+        onCancel={() => setBlock(null)}
+        onConfirm={() => {
           setBlock(null);
           table.resetRowSelection(true);
         }}
+        returnFocus={returnFocus}
       />
     </Card>
   );

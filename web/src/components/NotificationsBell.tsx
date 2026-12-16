@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { apiGet } from "../api/client";
 import { formatAgo } from "../lib/format";
 import { useT } from "../i18n";
@@ -30,6 +30,7 @@ export function NotificationsBell() {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const feed = useAlertFeed();
+  const { search } = useLocation();
   const active = feed.data?.data.active ?? [];
   const events = (feed.data?.data.events ?? []).slice(0, 5);
 
@@ -105,7 +106,7 @@ export function NotificationsBell() {
             </div>
           )}
           <div className="border-t border-border p-2 text-right">
-            <Link to="/" className="text-sm text-accent" onClick={() => setOpen(false)}>
+            <Link to={{ pathname: "/", search, hash: "alerts" }} className="text-sm text-accent" onClick={() => setOpen(false)}>
               {t("bell.viewAll")}
             </Link>
           </div>

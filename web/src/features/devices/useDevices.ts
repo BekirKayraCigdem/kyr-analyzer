@@ -4,11 +4,12 @@ import type { Device, SettingsState, UnknownSender } from "../../api/types";
 
 // Cihaz listesi küresel filtreden bağımsızdır; aralık ne olursa olsun 60 sn'de bir yenilenir.
 // Aynı sorgu anahtarı Cihazlar ve Genel Bakış sayfalarında önbelleği paylaşır.
-export function useDevices() {
+export function useDevices(enabled = true) {
   return useQuery({
     queryKey: ["devices"],
     queryFn: () => apiGet<{ data: Device[] }>("/api/devices"),
     refetchInterval: 60_000,
+    enabled,
     placeholderData: keepPreviousData,
     retry: false,
   });

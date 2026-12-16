@@ -15,8 +15,8 @@ input::placeholder { color: var(--text-muted); opacity: 0.8; }
 input[type="checkbox"], input[type="radio"] { padding: 0; box-shadow: none; accent-color: var(--accent); }
 button { cursor: pointer; box-shadow: var(--shadow-sm); }
 button:hover:not(:disabled), select:hover { border-color: var(--text-muted); background: var(--surface-2); }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
-button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); border-color: var(--accent); }
+button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); font-weight: 500; }
+button.primary:hover:not(:disabled) { background: var(--accent-strong-hover); border-color: var(--accent-strong-hover); filter: none; }
 button.ghost, button.icon-btn { background: transparent; box-shadow: none; border-color: transparent; }
 button.ghost:hover:not(:disabled), button.icon-btn:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; }
 button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }

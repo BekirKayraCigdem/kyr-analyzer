@@ -109,7 +109,7 @@ describe("NotificationsBell", () => {
     const pop = await screen.findByRole("dialog");
     expect(within(pop).getByText("Disk dolu")).toBeInTheDocument();
     expect(within(pop).getByText("Collector durdu")).toBeInTheDocument();
-    expect(within(pop).getByRole("link", { name: "Tümünü gör" })).toHaveAttribute("href", "/");
+    expect(within(pop).getByRole("link", { name: "Tümünü gör" })).toHaveAttribute("href", "/#alerts");
   });
 
   it("boş durum", async () => {
@@ -138,6 +138,7 @@ describe("router", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(await screen.findByRole("heading", { name: "Genel Bakış" })).toBeInTheDocument();
-  });
+    // Sayfa React.lazy ile yüklenir: ilk içe aktarma (dönüştürme) varsayılan 1 sn'yi aşabilir.
+    expect(await screen.findByRole("heading", { name: "Genel Bakış" }, { timeout: 10_000 })).toBeInTheDocument();
+  }, 15_000);
 });
