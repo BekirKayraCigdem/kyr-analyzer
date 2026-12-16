@@ -131,4 +131,47 @@ describe("AlertsTab", () => {
     expect(await screen.findByRole("tab", { name: "Alerts" })).toBeInTheDocument();
     expect((await screen.findAllByRole("button", { name: "Send test message" })).length).toBe(2);
   });
+
+  describe("arama uyarıları", () => {
+    const rule = { id: "r1", name: "Çok engel", query: "type=utm&type=anomaly&f=action%3Adeny&from=1&to=2", window_min: 60, threshold: 50, enabled: true };
+    function stubRules(rules: unknown, calls: { url: string; init?: RequestInit }[]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          calls.push({ url, init });
+          if (url === "/api/alerts") return ok(rules === undefined ? view : { ...view, search_rules: rules });
+          if (url.startsWith("/api/alerts/search-rules/")) {
+            return init?.method === "DELETE" ? new Response(null, { status: 204 }) : ok({ ...rule });
+          }
+          return ok([]);
+        }),
+      );
+    }
+
+    it("boş durumda yönlendirici metin gösterir (eski yapılandırmada search_rules yok)", async () => {
+      stubRules(undefined, []);
+      wrap(<AlertsTab />);
+      expect(await screen.findByText("Henüz arama uyarısı yok. Log sayfasından oluşturabilirsiniz.")).toBeInTheDocument();
+    });
+
+    it("kuralı listeler, açıp kapatır ve siler", async () => {
+      const calls: { url: string; init?: RequestInit }[] = [];
+      stubRules([rule], calls);
+      wrap(<AlertsTab />);
+      expect(await screen.findByText("Çok engel")).toBeInTheDocument();
+      expect(screen.getByText("1 sa içinde en az 50 log eşleşirse uyar")).toBeInTheDocument();
+      const link = screen.getByRole("link", { name: /Loglarda aç/ });
+      expect(link.getAttribute("href")).toBe("/logs?f=action%3Adeny&tab=security");
+
+      fireEvent.click(screen.getByRole("switch", { name: "Çok engel — etkin" }));
+      await waitFor(() => expect(calls.some((c) => c.init?.method === "PATCH")).toBe(true));
+      const patch = calls.find((c) => c.init?.method === "PATCH")!;
+      expect(patch.url).toBe("/api/alerts/search-rules/r1");
+      expect(JSON.parse(patch.init!.body as string)).toEqual({ enabled: false });
+
+      fireEvent.click(screen.getByRole("button", { name: "Çok engel uyarısını sil" }));
+      await waitFor(() => expect(calls.some((c) => c.init?.method === "DELETE")).toBe(true));
+      await waitFor(() => expect(screen.queryByText("Çok engel")).not.toBeInTheDocument());
+    });
+  });
 });
