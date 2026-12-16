@@ -42,7 +42,7 @@ export function FieldControl({ def, value, onChange, applying, error, onBlur }: 
       break;
     case "enum":
       control = (
-        <NativeSelect id={id} className="w-56" value={String(value)} onChange={(e) => onChange(e.target.value)}>
+        <NativeSelect id={id} className="w-56 max-w-full" value={String(value)} onChange={(e) => onChange(e.target.value)}>
           {def.enum.map((o) => (
             <option key={o.value} value={o.value}>
               {optLabel(t, def, o)}

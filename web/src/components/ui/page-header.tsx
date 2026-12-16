@@ -7,8 +7,8 @@ export function PageHeader({ icon: Icon, title, summary, actions }: { icon: Luci
   return (
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="grid min-w-0 gap-1">
-        <h1 className="m-0 flex items-center gap-2.5 text-2xl font-semibold leading-tight tracking-tight">
-          <Icon size={24} aria-hidden="true" className="shrink-0 text-muted" />
+        <h1 className="m-0 flex items-center gap-2.5 text-[length:var(--fs-h1)] font-semibold leading-tight tracking-tight">
+          <Icon size={24} aria-hidden="true" className="size-5 shrink-0 text-muted sm:size-6" />
           <span>{title}</span>
         </h1>
         {summary && <p className="m-0 text-sm text-muted">{summary}</p>}

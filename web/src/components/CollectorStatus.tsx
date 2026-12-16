@@ -10,14 +10,14 @@ export function CollectorStatus() {
     queryFn: () => apiGet<Envelope<SystemInfo>>("/api/system"),
     refetchInterval: 30_000,
   });
-  if (sys.isError) return <span className="collector muted">{t("collector.unknown")}</span>;
+  if (sys.isError) return <span className="collector muted" title={t("collector.unknown")}><span className="max-sm:sr-only">{t("collector.unknown")}</span></span>;
   if (!sys.data) return null;
   if (!sys.data.data.collector_alive) {
     return (
       <span role="alert" className="collector dead">
-        {t("collector.dead")}
+        <span className="max-sm:sr-only">{t("collector.dead")}</span>
       </span>
     );
   }
-  return <span className="collector ok">{t("collector.ok")}</span>;
+  return <span className="collector ok" title={t("collector.ok")}><span className="max-sm:sr-only">{t("collector.ok")}</span></span>;
 }

@@ -33,7 +33,7 @@ export const DialogContent = forwardRef<ElementRef<typeof D.Content>, ComponentP
         <D.Content
           ref={ref}
           className={cn(
-            "kyr-anim-fade fixed left-1/2 top-1/2 z-50 grid w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 gap-3 rounded-card border border-border bg-surface p-6 text-fg",
+            "kyr-anim-fade fixed left-1/2 top-1/2 z-50 grid w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-y-auto max-h-[calc(100dvh-2rem)] rounded-card border border-border bg-surface p-6 text-fg",
             className,
           )}
           {...p}

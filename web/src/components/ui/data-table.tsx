@@ -6,7 +6,7 @@ import { NativeSelect } from "./native-select";
 
 // Tablo kartı: yuvarlak köşeli tek çerçeve; başlık (isteğe bağlı), gövde ve alt bilgi aynı kartta.
 export function DataTableCard({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex min-w-0 flex-col overflow-hidden rounded-card border border-border bg-surface text-fg", className)} {...props} />;
+  return <div className={cn("@container flex min-w-0 flex-col overflow-hidden rounded-card border border-border bg-surface text-fg", className)} {...props} />;
 }
 
 // Başlık hücresi sınıfı: büyük harf, 11-12 px, soluk, hafif dolgulu.

@@ -31,15 +31,16 @@ export function CommandPalette() {
       <button
         ref={trigger}
         type="button"
-        className="cmdk-trigger inline-flex h-9 items-center gap-2 rounded-control border border-border bg-transparent px-3 text-sm text-muted hover:bg-surface-2"
+        aria-label={t("cmdk.trigger")}
+        className="cmdk-trigger inline-flex h-9 shrink-0 items-center gap-2 rounded-control border border-border bg-transparent px-3 max-md:px-2.5 text-sm text-muted hover:bg-surface-2"
         onClick={() => {
           setLoaded(true);
           setOpen(true);
         }}
       >
         <Search size={14} aria-hidden="true" />
-        <span>{t("cmdk.trigger")}</span>
-        <kbd className="mono rounded border border-border px-1 text-xs">{SHORTCUT}</kbd>
+        <span className="max-md:hidden">{t("cmdk.trigger")}</span>
+        <kbd className="mono rounded max-md:hidden border border-border px-1 text-xs">{SHORTCUT}</kbd>
       </button>
       {loaded && (
         <Suspense fallback={null}>

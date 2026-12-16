@@ -48,7 +48,7 @@ export function NotificationsBell() {
   return (
     <div
       ref={root}
-      className="relative"
+      className="sm:relative"
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
           setOpen(false);
@@ -75,7 +75,7 @@ export function NotificationsBell() {
         <div
           role="dialog"
           aria-label={t("bell.label")}
-          className="absolute right-0 top-full z-20 mt-2 w-80 max-w-[calc(100vw-24px)] rounded-card border border-border bg-surface text-fg shadow-md"
+          className="absolute right-0 top-full z-20 mt-2 w-80 max-w-[calc(100vw-24px)] max-sm:left-3 max-sm:right-3 max-sm:w-auto rounded-card border border-border bg-surface text-fg shadow-md"
         >
           {feed.isLoading ? (
             <LoadingState />

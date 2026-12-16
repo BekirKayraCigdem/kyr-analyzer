@@ -211,7 +211,7 @@ export function UsersPage() {
   const table = useTable({ features, columns, data: list, getRowId: (u) => u.username });
   const rows = table.getRowModel().rows;
 
-  const sortHeader = (id: string, label: string, align?: "right") => {
+  const sortHeader = (id: string, label: string, align?: "right", sticky?: boolean) => {
     const col = table.getColumn(id)!;
     const dir = col.getIsSorted();
     const Icon = dir === "asc" ? ArrowUp : dir === "desc" ? ArrowDown : ChevronsUpDown;
@@ -219,7 +219,7 @@ export function UsersPage() {
       <th
         scope="col"
         aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}
-        className={cn(TH_CLASS, align === "right" ? "text-right" : "text-left")}
+        className={cn(TH_CLASS, align === "right" ? "text-right" : "text-left", sticky && "sticky left-0 z-[1]")}
       >
         <button
           type="button"
@@ -266,7 +266,7 @@ export function UsersPage() {
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr>
-                {sortHeader("username", t("users.colUser"))}
+                {sortHeader("username", t("users.colUser"), undefined, true)}
                 {sortHeader("role", t("users.role"))}
                 {sortHeader("status", t("common.status"))}
                 {sortHeader("last_login", t("users.colLastLogin"))}
@@ -281,7 +281,7 @@ export function UsersPage() {
                 const self = u.username === me?.username;
                 return (
                   <tr key={row.id} className="border-b border-border last:border-b-0 hover:bg-accent-soft">
-                    <td className="px-3 py-3 font-medium">
+                    <td className="sticky left-0 z-[1] bg-surface px-3 py-3 font-medium">
                       <span className="flex items-center gap-2">
                         <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-semibold uppercase text-muted">
                           {u.username.slice(0, 1)}

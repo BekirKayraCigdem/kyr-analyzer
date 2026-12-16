@@ -54,7 +54,7 @@ export function Panel({
       id={id}
       tabIndex={tabIndex}
       data-testid={testId}
-      className={cn("flex min-w-0 flex-col rounded-card border border-border bg-surface text-fg focus-visible:outline-2 focus-visible:outline-accent", className)}
+      className={cn("@container flex min-w-0 flex-col rounded-card border border-border bg-surface text-fg focus-visible:outline-2 focus-visible:outline-accent", className)}
     >
       <CardHeader className="items-start pb-0">
         <div className="grid min-w-0 gap-0.5">

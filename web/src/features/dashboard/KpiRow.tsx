@@ -62,7 +62,7 @@ function KpiCard({ label, tip, tone, children, foot }: { label: string; tip: str
         <TooltipContent>{tip}</TooltipContent>
       </Tooltip>
       <div className="flex items-baseline gap-2">
-        <strong className="num text-[1.75rem] font-semibold leading-none tracking-tight">{children}</strong>
+        <strong className="num text-[length:var(--fs-kpi)] font-semibold leading-none tracking-tight">{children}</strong>
         {foot}
       </div>
     </Card>

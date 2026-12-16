@@ -89,7 +89,9 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
 
   function focusIp() {
     onNavigate?.();
-    document.getElementById("ip-search-input")?.focus();
+    const el = document.getElementById("ip-search-input");
+    if (el) el.focus();
+    else window.dispatchEvent(new Event("kyr-open-more")); // dar ekran: IP arama "Daha fazla" menüsündedir
   }
 
   const label = (text: string) => (collapsed ? null : <span className="nav-label">{text}</span>);

@@ -40,6 +40,14 @@
   --font-mono: var(--mono);
 }
 
+/* Duyarlı yerleşim belirteçleri: içerik üst sınırı ve akışkan yazı boyutları (gövde metni 14 px sabit kalır;
+   yalnız başlık ve KPI sayısı clamp ile akar, rem içerdiğinden %200 yakınlaştırmada bozulmaz). */
+:root {
+  --content-max: 1920px;
+  --fs-h1: clamp(1.25rem, 1rem + 0.8vw, 1.75rem);
+  --fs-kpi: clamp(1.25rem, 0.9rem + 1.2cqi, 2rem);
+}
+
 /* Not: theme.css katmansızdır ve --radius-lg, --shadow-sm, --shadow-md adlarını Tailwind'in varsayılan
    tema değişkenleriyle paylaşır; yeni belirteçler için farklı ad kullanın. */
 .num {

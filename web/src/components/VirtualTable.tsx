@@ -5,6 +5,9 @@ import { formatDateTime, formatValue } from "../lib/format";
 
 export const ROW_HEIGHT = 44;
 const END_THRESHOLD = 20;
+// Dar kartta (@lg altı, 512 px) kalan öncelikli sütunlar; diğerleri gizlenir, ilk sütun yapışkandır.
+const KEEP_NARROW = new Set(["ts", "received_at", "devname", "devid", "action", "srcip", "dstip", "msg", "source_ip", "raw_head"]);
+const cellVis = (c: string) => (KEEP_NARROW.has(c) ? "" : "hidden @lg:table-cell");
 
 type Props = {
   columns: string[];
@@ -60,14 +63,14 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
   const bottom = items.length > 0 ? v.getTotalSize() - items[items.length - 1].end : 0;
 
   return (
-    <div ref={scroller} className="vtable-scroll h-full min-h-0 overflow-auto bg-surface">
+    <div ref={scroller} className="vtable-scroll @container h-full min-h-0 overflow-x-auto overflow-y-auto bg-surface">
       <table className="vtable w-full border-collapse text-sm">
         <thead>
           <tr>
-            {columns.map((c) => (
+            {columns.map((c, i) => (
               <th
                 key={c}
-                className="sticky top-0 z-[1] h-10 whitespace-nowrap border-b border-border bg-surface-2 px-3 text-left text-[0.6875rem] font-semibold uppercase tracking-wider text-muted"
+                className={`sticky top-0 ${i === 0 ? "left-0 z-[2]" : "z-[1]"} h-10 whitespace-nowrap border-b border-border bg-surface-2 px-3 text-left text-[0.6875rem] font-semibold uppercase tracking-wider text-muted ${i === 0 ? "" : cellVis(c)}`}
               >
                 {labelOf ? labelOf(c) : c}
               </th>
@@ -98,8 +101,8 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
                   }
                 }}
               >
-                {columns.map((c) => (
-                  <td key={c} className="max-w-[360px] overflow-hidden text-ellipsis whitespace-nowrap px-3">{renderCell?.(c, row[c], row) ?? cell(c, row[c])}</td>
+                {columns.map((c, i) => (
+                  <td key={c} className={`max-w-[360px] overflow-hidden text-ellipsis whitespace-nowrap px-3 ${i === 0 ? "sticky left-0 z-[1] bg-surface" : cellVis(c)}`}>{renderCell?.(c, row[c], row) ?? cell(c, row[c])}</td>
                 ))}
               </tr>
             );

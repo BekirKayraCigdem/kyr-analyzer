@@ -3,7 +3,7 @@ import { cn } from "../../lib/cn";
 
 export const Table = forwardRef<HTMLTableElement, HTMLAttributes<HTMLTableElement>>(function Table({ className, ...p }, ref) {
   return (
-    <div className="w-full overflow-auto">
+    <div className="w-full overflow-x-auto">
       <table ref={ref} className={cn("w-full border-collapse text-sm", className)} {...p} />
     </div>
   );

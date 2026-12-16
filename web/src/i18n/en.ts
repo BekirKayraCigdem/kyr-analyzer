@@ -84,6 +84,7 @@ export const en: Record<TKey, string> = {
   "nav.logtab.other": "Other",
 
   "topbar.ipSearch": "IP lookup",
+  "topbar.more": "More",
   "topbar.ipInvalid": "Enter a valid IP address",
   "topbar.logoutFailed": "Could not sign out",
   "topbar.changePassword": "Change my password",

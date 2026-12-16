@@ -71,6 +71,7 @@ export function LogDetail({ id, onClose, onAddFilter }: Props) {
               <TabsTrigger value="json">{t("log.tab.json")}</TabsTrigger>
             </TabsList>
             <TabsContent value="table">
+              <div className="overflow-x-auto">
               <table className="w-full border-collapse text-sm">
                 <tbody>
                   {entries.map(([k, v]) => (
@@ -111,6 +112,7 @@ export function LogDetail({ id, onClose, onAddFilter }: Props) {
                   ))}
                 </tbody>
               </table>
+              </div>
               {typeof row.raw === "string" && row.raw !== "" ? (
                 <pre className="mono mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-control border border-border bg-surface-2 p-3 text-xs">{row.raw}</pre>
               ) : (

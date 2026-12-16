@@ -37,7 +37,7 @@ export function Layout() {
       {drawer && <div className="nav-backdrop" data-testid="nav-backdrop" onClick={() => setDrawer(false)} />}
       <div className="main">
         <TopBar onMenu={() => setDrawer((d) => !d)} menuOpen={drawer} />
-        <main className="content">
+        <main className="content mx-auto w-full max-w-[var(--content-max)]">
           <Outlet />
         </main>
       </div>

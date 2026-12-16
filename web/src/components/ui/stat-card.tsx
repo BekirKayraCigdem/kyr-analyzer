@@ -50,16 +50,16 @@ export function StatCard({ id = "", icon: Icon, label, value, delta, deltaLabel,
         )}
       </span>
       <span className="flex items-end justify-between gap-3">
-        <strong className="num text-[1.75rem] font-semibold leading-none tracking-tight">{value}</strong>
+        <strong className="num text-[length:var(--fs-kpi)] font-semibold leading-none tracking-tight">{value}</strong>
         {spark && spark.length > 1 && (
-          <span aria-hidden="true" className="h-8 w-20 shrink-0">
+          <span aria-hidden="true" className="hidden h-8 w-20 shrink-0 @[11rem]:block">
             <SparkArea data={spark} height={32} color={sparkColor} />
           </span>
         )}
       </span>
     </>
   );
-  const base = "flex min-w-0 flex-col gap-3 rounded-card border bg-surface p-4 text-left text-fg transition-colors duration-150 ease-out";
+  const base = "@container flex min-w-0 flex-col gap-3 rounded-card border bg-surface p-4 text-left text-fg transition-colors duration-150 ease-out";
   if (selected === undefined) return <div {...rest} className={cn(base, "border-border", className)}>{body}</div>;
   return (
     <button
@@ -110,7 +110,7 @@ export function StatTabs({ label, children, className }: { label: string; childr
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={cn("grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]", className)}
+      className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3", className)}
     >
       {children}
     </div>

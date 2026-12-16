@@ -69,12 +69,12 @@ export function LoginPage() {
           <p className="m-0 text-sm text-muted">{t("login.taglineBody")}</p>
         </div>
       </aside>
-      <div className="flex flex-col p-6">
+      <div className="flex min-w-0 flex-col p-4 sm:p-6">
         <div className="login-lang flex justify-end">
           <LangSwitch />
         </div>
         <div className="grid flex-1 place-items-center">
-          <form className="login-card grid w-[min(380px,100%)] gap-4 rounded-card border border-border bg-surface p-7" onSubmit={submit}>
+          <form className="login-card grid w-[min(380px,100%)] gap-4 rounded-card border border-border bg-surface p-5 sm:p-7" onSubmit={submit}>
             <div className="grid gap-1">
               <h1 className="m-0 flex items-center gap-2 text-xl font-semibold tracking-tight">
                 <ShieldAlert size={20} aria-hidden="true" className="text-accent lg:hidden" />

@@ -82,6 +82,7 @@ export const tr = {
   "nav.logtab.other": "Diğer",
 
   "topbar.ipSearch": "IP sorgula",
+  "topbar.more": "Daha fazla",
   "topbar.ipInvalid": "Geçerli bir IP adresi girin",
   "topbar.logoutFailed": "Çıkış yapılamadı",
   "topbar.changePassword": "Parolamı değiştir",

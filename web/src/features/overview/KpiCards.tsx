@@ -23,11 +23,11 @@ export function KpiCards() {
           {translateServerMessage(q.error.message, lang)}
         </p>
       )}
-      <div className="kpis grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
+      <div className="kpis grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3">
         {items.map(([label, value, dangerN]) => (
-          <div className="kpi grid gap-1 rounded-card border border-border bg-surface p-4" key={label}>
+          <div className="kpi @container grid min-w-0 gap-1 rounded-card border border-border bg-surface p-4" key={label}>
             <span className="text-xs text-muted">{label}</span>
-            <strong className={cn("num text-2xl font-semibold tracking-tight", dangerN ? "danger text-danger-text" : "text-fg")}>{value}</strong>
+            <strong className={cn("num text-[length:var(--fs-kpi)] font-semibold tracking-tight", dangerN ? "danger text-danger-text" : "text-fg")}>{value}</strong>
           </div>
         ))}
       </div>

@@ -163,7 +163,7 @@ export function MainChart() {
       <CardHeader>
         <CardTitle>{t("dash.chart.title")}</CardTitle>
         <div className="flex items-center gap-3">
-          <ul className="m-0 hidden list-none items-center gap-3 p-0 text-xs text-muted min-[560px]:flex" aria-hidden="true">
+          <ul className="m-0 hidden list-none items-center gap-3 p-0 text-xs text-muted @[34rem]:flex" aria-hidden="true">
             <li className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-accent" />{t("dash.chart.allowed")}</li>
             <li className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-danger" />{t("dash.chart.blocked")}</li>
             <li className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-warning" />{t("dash.chart.threats")}</li>

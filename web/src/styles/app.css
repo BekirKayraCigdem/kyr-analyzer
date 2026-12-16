@@ -84,7 +84,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 .topbar .spacer { flex: 1; }
 .topbar .breadcrumb { margin-right: var(--sp-2); }
 .topbar .cmdk-trigger { font-family: inherit; }
-.content { padding: var(--sp-6) var(--sp-5); max-width: 1600px; width: 100%; }
+.content { padding: var(--sp-6) var(--sp-5); } /* üst genişlik + ortalama: Layout.tsx (max-w-[var(--content-max)]) */
 .page { display: flex; flex-direction: column; gap: var(--sp-4); }
 
 @media (max-width: 900px) {
@@ -98,7 +98,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   .sidebar.drawer-open { visibility: visible; transition: transform var(--ease); }
   .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 25; background: var(--overlay); }
   .collapse-toggle { display: none; }
-  .topbar { padding: var(--sp-2) var(--sp-3); flex-wrap: wrap; }
+  .topbar { padding: var(--sp-2) var(--sp-3); gap: var(--sp-2); }
   .content { padding: var(--sp-4) var(--sp-3); }
 }
 
@@ -132,3 +132,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 
 .user-btn { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 4px; font-size: 0.875rem; box-shadow: none; }
 .user-btn .avatar { width: 24px; height: 24px; font-size: 0.6875rem; }
+
+/* "Daha fazla" panelinde cihaz seçici açılır penceresi akışta durur (panel kaydırılabilir; mutlak konum kırpılırdı). */
+.more-panel .device-picker { width: 100%; }
+.more-panel .device-picker > button { width: 100%; justify-content: flex-start; }
+.more-panel .device-picker .popover { position: static; margin-top: 6px; box-shadow: none; max-height: 200px; }
+.more-panel .ip-search .form-error { position: static; white-space: normal; display: block; margin-top: 4px; }
+@media (max-width: 1023px) {
+  .topbar .breadcrumb { flex: 1 1 0; min-width: 0; }
+  .topbar .spacer { display: none; }
+}

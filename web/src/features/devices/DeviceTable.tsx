@@ -28,6 +28,8 @@ function TrackerCell({ blocks, label }: { blocks: TrackerBlock[]; label: string 
 
 const TH = TH_CLASS;
 const TD = "border-b border-border/60 px-3 py-3";
+// Dar kartta (@lg altı) gizlenen düşük öncelikli sütunlar; ad/durum/son görülme kalır.
+const LOW = "hidden @lg:table-cell";
 
 type SortKey = "name" | "last_seen" | "logs_24h" | "bytes_24h" | "eps_1h" | "status";
 const SORT: Record<SortKey, (d: Device) => string | number> = {
@@ -68,22 +70,22 @@ export function DeviceTable({ rows, now, onSelect, actions, tracker }: { rows: D
     </th>
   );
   return (
-    <div className="overflow-x-auto">
+    <div className="@container overflow-x-auto">
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr>
-            {th("name", t("common.name"))}
-            <th className={TH}>Devid</th>
-            <th className={TH}>{t("devices.colSourceIp")}</th>
-            <th className={TH}>{t("devices.colTransport")}</th>
-            <th className={TH}>{t("devices.colFirstSeen")}</th>
+            {th("name", t("common.name"), "sticky left-0 z-[1]")}
+            <th className={cn(TH, LOW)}>Devid</th>
+            <th className={cn(TH, LOW)}>{t("devices.colSourceIp")}</th>
+            <th className={cn(TH, LOW)}>{t("devices.colTransport")}</th>
+            <th className={cn(TH, LOW)}>{t("devices.colFirstSeen")}</th>
             {th("last_seen", t("devices.colLastSeen"))}
-            {th("logs_24h", t("devices.colLogs24"), "text-right")}
-            {th("bytes_24h", t("devices.colBytes24"), "text-right")}
-            {th("eps_1h", t("devices.colEps"), "text-right")}
+            {th("logs_24h", t("devices.colLogs24"), cn("text-right", LOW))}
+            {th("bytes_24h", t("devices.colBytes24"), cn("text-right", LOW))}
+            {th("eps_1h", t("devices.colEps"), cn("text-right", LOW))}
             {th("status", t("common.status"))}
-            <th className={TH}>{t("devices.colOrigin")}</th>
-            {tracker && <th className={cn(TH, "min-w-48")}>{t("devices.track.col")}</th>}
+            <th className={cn(TH, LOW)}>{t("devices.colOrigin")}</th>
+            {tracker && <th className={cn(TH, "min-w-48", LOW)}>{t("devices.track.col")}</th>}
             {actions && <th className={TH} />}
           </tr>
         </thead>
@@ -102,27 +104,27 @@ export function DeviceTable({ rows, now, onSelect, actions, tracker }: { rows: D
                 }
               }}
             >
-              <td className={TD}><strong className="font-medium">{d.devname || d.devid}</strong></td>
-              <td className={cn(TD, "mono text-xs")}>{d.devid}</td>
-              <td className={cn(TD, "mono text-xs")}>{d.source_ip}</td>
-              <td className={TD}>
+              <td className={cn(TD, "sticky left-0 z-[1] bg-surface")}><strong className="font-medium">{d.devname || d.devid}</strong></td>
+              <td className={cn(TD, "mono text-xs", LOW)}>{d.devid}</td>
+              <td className={cn(TD, "mono text-xs", LOW)}>{d.source_ip}</td>
+              <td className={cn(TD, LOW)}>
                 {d.transport}
                 {d.transport === "udp" && <Badge variant="warning" className="ml-2">UDP</Badge>}
               </td>
-              <td className={cn(TD, "whitespace-nowrap text-muted")} title={formatDateTime(d.first_seen)}>{formatAgo(d.first_seen, now)}</td>
+              <td className={cn(TD, "whitespace-nowrap text-muted", LOW)} title={formatDateTime(d.first_seen)}>{formatAgo(d.first_seen, now)}</td>
               <td className={cn(TD, "whitespace-nowrap")} title={formatDateTime(d.last_seen)}>
                 {formatAgo(d.last_seen, now)}
                 {now - d.last_seen > SILENT_MS && <Badge variant="warning" className="ml-2">{t("devices.silent")}</Badge>}
               </td>
-              <td className={cn(TD, "num text-right")}>{formatCount(d.logs_24h)}</td>
-              <td className={cn(TD, "num text-right")}>{formatBytes(d.bytes_24h)}</td>
-              <td className={cn(TD, "num text-right")}>{formatRate(d.eps_1h)}</td>
+              <td className={cn(TD, "num text-right", LOW)}>{formatCount(d.logs_24h)}</td>
+              <td className={cn(TD, "num text-right", LOW)}>{formatBytes(d.bytes_24h)}</td>
+              <td className={cn(TD, "num text-right", LOW)}>{formatRate(d.eps_1h)}</td>
               <td className={TD}>
                 <Badge variant={d.status === "blocked" ? "danger" : "success"}>{d.status === "blocked" ? t("devices.blocked") : t("dev.active")}</Badge>
               </td>
-              <td className={cn(TD, "text-muted")}>{ORIGIN[d.origin] ? t(ORIGIN[d.origin]) : ""}</td>
+              <td className={cn(TD, "text-muted", LOW)}>{ORIGIN[d.origin] ? t(ORIGIN[d.origin]) : ""}</td>
               {tracker && (
-                <td className={TD}>
+                <td className={cn(TD, LOW)}>
                   {tracker.state === "ready" ? (
                     <TrackerCell blocks={tracker.blocks(d)} label={`${d.devname || d.devid}: ${t("devices.track.col")}`} />
                   ) : tracker.state === "loading" ? (

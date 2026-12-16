@@ -101,7 +101,7 @@ export function FilterBar({ actions, filters, q, error, onAdd, onRemove, onSearc
       </select>
       <Input
         aria-label={t("filter.value")}
-        className="w-44"
+        className="w-44 max-w-full"
         value={value}
         placeholder={t("filter.value")}
         onChange={(e) => setValue(e.target.value)}
