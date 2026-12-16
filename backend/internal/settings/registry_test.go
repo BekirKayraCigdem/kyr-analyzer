@@ -64,7 +64,7 @@ func TestNormalize_OK(t *testing.T) {
 }
 
 func TestDefs(t *testing.T) {
-	want := []string{"retention.raw_days", "retention.disk_cap_gb", "profile", "compression.level",
+	want := []string{"retention.raw_days", "retention.archive", "retention.archive_days", "retention.disk_cap_gb", "profile", "compression.level",
 		"ingest.store_raw", "retention.minute_days", "retention.hour_days", "filters.rules", "devices.accept_mode", "geoip.auto_update"}
 	ds := Defs()
 	if len(ds) != len(want) {

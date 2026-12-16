@@ -209,15 +209,13 @@ func asDays(v any, minDays int64) (int64, error) {
 // DDLHooks ClickHouse şemasını değiştiren kancalardır (yalnız collector çalıştırır).
 func DDLHooks(conn driver.Conn) []Hook {
 	return []Hook{
-		// Local: migration 0015 tablo TTL'ini (yalnız RECOMPRESS) kurar; kullanıcının
-		// DELETE süresi her süreçte yeniden eklenir. TTL her zaman RECOMPRESS
-		// maddesini içerir (soğuk veri ZSTD(19)); raw_days = 0 yalnız DELETE'i kaldırır.
+		// Local: tablo TTL'i her süreçte yalnız RECOMPRESS olarak (yeniden) kurulur.
+		// raw_days'i janitor uygular (silmeden önce arşivler); TTL DELETE arşivsiz silerdi.
 		{Key: "retention.raw_days", Local: true, Apply: func(ctx context.Context, v any) error {
-			n, err := asDays(v, 0)
-			if err != nil {
+			if _, err := asDays(v, 0); err != nil {
 				return err
 			}
-			return conn.Exec(ctx, "ALTER TABLE logs MODIFY TTL "+logsTTL(n)+" SETTINGS materialize_ttl_after_modify = 0")
+			return conn.Exec(ctx, "ALTER TABLE logs MODIFY TTL "+logsTTL()+" SETTINGS materialize_ttl_after_modify = 0")
 		}},
 		{Key: "retention.minute_days", Apply: func(ctx context.Context, v any) error {
 			n, err := asDays(v, 1)
@@ -291,14 +289,12 @@ func tableTTLDays(ctx context.Context, conn driver.Conn) (map[string]string, err
 
 var zstdLevel = regexp.MustCompile(`^([1-9]|1[0-9]|2[0-2])$`) // ZSTD 1..22
 
-// logsTTL logs tablo TTL ifadesidir: soğuk veri (coldDays günden eski) ZSTD(19) ile
-// yeniden sıkıştırılır; rawDays > 0 ise ek olarak o günden eski veri silinir.
-func logsTTL(rawDays int64) string {
-	t := fmt.Sprintf("toDateTime(ts) + INTERVAL %d DAY RECOMPRESS CODEC(ZSTD(%d))", coldRecompressDays, coldRecompressLevel)
-	if rawDays > 0 {
-		t += fmt.Sprintf(", toDateTime(ts) + INTERVAL %d DAY DELETE", rawDays)
-	}
-	return t
+// logsTTL logs tablo TTL ifadesidir: yalnız soğuk veri (coldDays günden eski) ZSTD(19)
+// ile yeniden sıkıştırılır. DELETE maddesi bilinçli olarak yoktur: tablo TTL'i
+// partition'ı arşivlemeden silerdi; retention.raw_days'i janitor uygular (önce
+// arşivler, sonra düşürür). Eski sürümlerden kalan DELETE maddesi de bununla kalkar.
+func logsTTL() string {
+	return fmt.Sprintf("toDateTime(ts) + INTERVAL %d DAY RECOMPRESS CODEC(ZSTD(%d))", coldRecompressDays, coldRecompressLevel)
 }
 
 const (

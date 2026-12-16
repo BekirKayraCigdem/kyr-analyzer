@@ -20,6 +20,7 @@ import (
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
+	"kyr-analyzer/backend/internal/retention"
 	"kyr-analyzer/backend/internal/store"
 )
 
@@ -62,6 +63,7 @@ type Options struct {
 	Prefs        PrefsStore
 	Agent        AgentClient
 	GeoIP        GeoUpdater
+	Archives     retention.Archiver // nil ise /api/archives 503 verir
 	Alerts       *alerts.FileStore  // nil ise /api/alerts 503 verir
 	AlertSender  AlertSenderFunc    // test mesajı bildiricisi
 	AlertFeed    func() alerts.Feed // nil ise akış boş döner
@@ -163,6 +165,10 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/backups", hf(s.backupsList), adminOnly)
 	route("POST", "/api/backups", s.requestJob("backup"), adminOnly)
 	route("GET", "/api/backups/{name}", hf(s.backupDownload), adminOnly)
+	route("GET", "/api/archives", hf(s.archivesList), adminOnly)
+	route("POST", "/api/archives/{id}/restore", hf(s.archiveRestore), adminOnly)
+	route("POST", "/api/archives/{id}/release", hf(s.archiveRelease), adminOnly)
+	route("DELETE", "/api/archives/{id}", hf(s.archiveDelete), adminOnly)
 	route("GET", "/api/alerts/feed", hf(s.alertsFeed), authed)
 	route("GET", "/api/alerts", hf(s.alertsGet), adminOnly)
 	route("PUT", "/api/alerts", hf(s.alertsPut), adminOnly)

@@ -18,7 +18,8 @@ import (
 // Interval janitor'ın çalışma aralığıdır.
 const Interval = 5 * time.Minute
 
-const runTimeout = 2 * time.Minute
+// Arşivleme (BACKUP) büyük bir günlük partition için dakikalar sürebilir.
+const runTimeout = 30 * time.Minute
 
 // DB janitor'ın veritabanı işlemleridir.
 type DB interface {
@@ -38,12 +39,22 @@ type Janitor struct {
 	now   func() time.Time
 	log   *slog.Logger
 	drops atomic.Uint64
+	// archiveFailures disk sınırı baskısında arşivlenemeden düşürülen partition sayısıdır.
+	archiveFailures atomic.Uint64
 
 	// RawDays retention.raw_days değerini verir (nil = saklama geçişi yok).
 	// N > 0 iken today−N gününden eski logs partition'ları düşürülür; TTL
 	// (materialize_ttl_after_modify = 0) mevcut parçalara uygulanmadığı için
 	// var olan veriyi bu geçiş temizler.
 	RawDays func(ctx context.Context) (int64, error)
+
+	// Archiver nil ise arşivleme yoktur. ArchiveOn retention.archive'i,
+	// ArchiveDays retention.archive_days'i (0 = sonsuz) verir; ArchiveOn nil = kapalı.
+	Archiver    Archiver
+	ArchiveOn   func(ctx context.Context) (bool, error)
+	ArchiveDays func(ctx context.Context) (int64, error)
+	// Pinned geri yüklenip sabitlenmiş partition'ları (id -> keep_until) verir.
+	Pinned func(ctx context.Context) (map[string]time.Time, error)
 }
 
 // NewJanitor bir janitor oluşturur. spool nil olabilir.
@@ -56,6 +67,9 @@ func NewJanitor(db DB, capFn func(ctx context.Context) (uint64, error), spool fu
 	}
 	return &Janitor{db: db, cap: capFn, spool: spool, now: time.Now, log: log}
 }
+
+// ArchiveFailures disk sınırı yüzünden arşivsiz düşürülen partition sayısıdır (archive_failures).
+func (j *Janitor) ArchiveFailures() uint64 { return j.archiveFailures.Load() }
 
 // Drops şimdiye dek düşürülen partition sayısıdır (janitor_drops).
 func (j *Janitor) Drops() uint64 { return j.drops.Load() }
@@ -90,6 +104,9 @@ func (j *Janitor) RunOnce(ctx context.Context) ([]string, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	if err := j.prunePass(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	return append(dropped, more...), errors.Join(errs...)
 }
 
@@ -117,6 +134,13 @@ func (j *Janitor) retentionPass(ctx context.Context) ([]string, error) {
 	for _, id := range parts {
 		if id >= cutoff || id >= today {
 			break // artan sıralı
+		}
+		skip, err := j.prepare(ctx, id, true)
+		if err != nil {
+			return dropped, err
+		}
+		if skip {
+			continue
 		}
 		if err := j.drop(ctx, id); err != nil {
 			return dropped, err
@@ -148,6 +172,7 @@ func (j *Janitor) capPass(ctx context.Context) ([]string, error) {
 	}
 	today := j.now().UTC().Format("20060102")
 	var dropped []string
+	skipped := map[string]bool{}
 	for {
 		used, err := j.db.UsedBytes(ctx)
 		if err != nil {
@@ -166,7 +191,31 @@ func (j *Janitor) capPass(ctx context.Context) ([]string, error) {
 				"used", total, "cap", limit, "today", today)
 			return dropped, nil
 		}
-		id := parts[0]
+		// En eski, bugünden eski ve sabitlenmemiş (ya da sabiti dolmuş) partition.
+		id, found := "", false
+		for _, p := range parts {
+			if p >= today {
+				break
+			}
+			if skipped[p] {
+				continue
+			}
+			skip, err := j.prepare(ctx, p, false)
+			if err != nil {
+				return dropped, err
+			}
+			if skip {
+				skipped[p] = true
+				continue
+			}
+			id, found = p, true
+			break
+		}
+		if !found {
+			j.log.Warn("disk sınırı aşıldı ama düşürülebilir partition yok (kalanlar bugünün verisi ya da geri yüklenip sabitlenmiş)",
+				"used", total, "cap", limit)
+			return dropped, nil
+		}
 		if len(dropped) > 0 && dropped[len(dropped)-1] == id {
 			// Düşürülen partition hâlâ listede: döngüye girmemek için dur.
 			return dropped, fmt.Errorf("partition %s düşürüldükten sonra hâlâ görünüyor", id)
@@ -178,6 +227,87 @@ func (j *Janitor) capPass(ctx context.Context) ([]string, error) {
 		j.log.Warn("disk sınırı aşıldı, en eski günlük partition silindi",
 			"reason", "disk sınırı", "partition", id, "used", total, "cap", limit, "janitor_drops", j.drops.Load())
 	}
+}
+
+// prepare bir partition'ı düşürmeden önce çalışır. skip true ise partition düşürülmez.
+// Sabitlenmiş ve keep_until'i gelmemişse atlanır; sabiti dolmuşsa arşiv zaten var
+// olduğundan arşivlenmeden düşer. Aksi halde arşivleme açıksa arşivlenir: saklama
+// geçişinde (strict) hata düşürmeyi engeller ve döner; disk sınırında (güvenlik
+// supabı) hata ERROR olarak loglanır, sayılır ve düşürme sürer.
+func (j *Janitor) prepare(ctx context.Context, id string, strict bool) (skip bool, err error) {
+	if j.Pinned != nil {
+		pins, perr := j.Pinned(ctx)
+		if perr != nil {
+			if strict {
+				return false, fmt.Errorf("pinned partitions could not be read: %w", perr)
+			}
+			j.log.Error("pinned partitions could not be read; continuing under disk cap pressure", "err", perr)
+		} else if until, ok := pins[id]; ok {
+			if j.now().Before(until) {
+				return true, nil
+			}
+			return false, nil // sabit doldu; arşiv zaten var
+		}
+	}
+	if j.Archiver == nil || j.ArchiveOn == nil {
+		return false, nil
+	}
+	on, oerr := j.ArchiveOn(ctx)
+	if oerr != nil {
+		if strict {
+			return false, fmt.Errorf("retention.archive could not be read: %w", oerr)
+		}
+		on = true // güvenli taraf: arşivlemeyi dene
+	}
+	if !on {
+		return false, nil
+	}
+	if aerr := j.Archiver.Archive(ctx, id); aerr != nil {
+		if strict {
+			return false, fmt.Errorf("partition %s could not be archived; not dropped: %w", id, aerr)
+		}
+		j.archiveFailures.Add(1)
+		j.log.Error("archive failed; dropping partition anyway because of disk cap pressure",
+			"partition", id, "err", aerr, "archive_failures", j.archiveFailures.Load())
+	}
+	return false, nil
+}
+
+// prunePass retention.archive_days'ten eski arşivleri siler (sabitlenmişler atlanır).
+// Silme desteklenmiyorsa (ErrUnsupported) uyarı loglanır ve geçiş biter.
+func (j *Janitor) prunePass(ctx context.Context) error {
+	if j.Archiver == nil || j.ArchiveDays == nil {
+		return nil
+	}
+	n, err := j.ArchiveDays(ctx)
+	if err != nil {
+		return fmt.Errorf("retention.archive_days could not be read: %w", err)
+	}
+	if n <= 0 {
+		return nil
+	}
+	list, err := j.Archiver.List(ctx)
+	if err != nil {
+		return err
+	}
+	cutoff := j.now().UTC().AddDate(0, 0, -int(n)).Format("20060102")
+	for i := len(list) - 1; i >= 0; i-- { // en eskiden başla
+		a := list[i]
+		if a.ID >= cutoff || a.Restored {
+			continue
+		}
+		switch err := j.Archiver.Delete(ctx, a.ID); {
+		case err == nil:
+			j.log.Warn("archive expired and deleted", "partition", a.ID, "archive_days", n)
+		case errors.Is(err, ErrPinned), errors.Is(err, ErrNotFound):
+		case errors.Is(err, ErrUnsupported):
+			j.log.Warn("archive_days is set but archive files cannot be deleted from here", "err", err)
+			return nil
+		default:
+			return fmt.Errorf("archive %s could not be deleted: %w", a.ID, err)
+		}
+	}
+	return nil
 }
 
 // CHStore DB'nin ClickHouse uygulamasıdır (bağlantının veritabanı üzerinde).
@@ -247,6 +377,34 @@ func SettingsRawDays(l interface {
 			return 0, err
 		}
 		n, _ := v["retention.raw_days"].(int64)
+		return n, nil
+	}
+}
+
+// SettingsArchive retention.archive ayarını okuyan işlevi döner.
+func SettingsArchive(l interface {
+	Load(ctx context.Context) (settings.Values, error)
+}) func(ctx context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) {
+		v, err := l.Load(ctx)
+		if err != nil {
+			return false, err
+		}
+		b, ok := v["retention.archive"].(bool)
+		return b || !ok, nil // tanımsızsa varsayılan: açık
+	}
+}
+
+// SettingsArchiveDays retention.archive_days ayarını okuyan işlevi döner.
+func SettingsArchiveDays(l interface {
+	Load(ctx context.Context) (settings.Values, error)
+}) func(ctx context.Context) (int64, error) {
+	return func(ctx context.Context) (int64, error) {
+		v, err := l.Load(ctx)
+		if err != nil {
+			return 0, err
+		}
+		n, _ := v["retention.archive_days"].(int64)
 		return n, nil
 	}
 }

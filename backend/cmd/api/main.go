@@ -22,6 +22,7 @@ import (
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/config"
 	"kyr-analyzer/backend/internal/geoip"
+	"kyr-analyzer/backend/internal/retention"
 	"kyr-analyzer/backend/internal/settings"
 	"kyr-analyzer/backend/internal/store"
 	"kyr-analyzer/backend/migrations"
@@ -97,6 +98,16 @@ func run(log *slog.Logger) error {
 	}
 	defer wconn.Close()
 
+	// Arşiv geri yükleme (RESTORE) uzun sürebilir: wconn'un 5 sn / 64 MiB sınırları uygun değil.
+	aconn, err := connect(sigCtx, log, store.Options{
+		Addr: cfg.ClickHouseAddr, Database: cfg.ClickHouseDB, User: cfg.ClickHouseUser, Password: cfg.ClickHousePassword,
+		Settings: archiveSettings(),
+	})
+	if err != nil {
+		return err
+	}
+	defer aconn.Close()
+
 	users := store.NewUserStore(wconn)
 	a := auth.New(auth.Config{SessionTTL: cfg.SessionTTL, Secure: cfg.CookieSecure}, users, time.Now)
 
@@ -152,7 +163,7 @@ func run(log *slog.Logger) error {
 
 	handler := api.NewRouter(api.Options{
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
-		Prefs: store.NewPrefStore(wconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed,
+		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed,
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})
@@ -201,6 +212,12 @@ func writerSettings() clickhouse.Settings {
 		"max_execution_time": 5,
 		"max_memory_usage":   64 << 20,
 	}
+}
+
+// archiveSettings arşiv geri yükleme bağlantısının sunucu ayarlarıdır: süre sınırı
+// API'nin restore zaman aşımıyla (10 dk) uyumludur.
+func archiveSettings() clickhouse.Settings {
+	return clickhouse.Settings{"max_execution_time": 660}
 }
 
 // connect ClickHouse hazır olana dek 60 sn'ye kadar 2 sn aralıkla dener.

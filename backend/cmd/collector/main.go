@@ -131,6 +131,10 @@ func run(log *slog.Logger) error {
 		diskUsage(chStore, settings.DiskFreeFunc(conn), spool.Size), log)
 	janitor := retention.NewJanitor(chStore, retention.SettingsCap(setStore), spool.Size, log)
 	janitor.RawDays = retention.SettingsRawDays(setStore)
+	archiver := retention.NewCHArchiver(conn)
+	janitor.Archiver, janitor.Pinned = archiver, archiver.Pinned
+	janitor.ArchiveOn = retention.SettingsArchive(setStore)
+	janitor.ArchiveDays = retention.SettingsArchiveDays(setStore)
 	go func() { defer func() { bgDone <- struct{}{} }(); applier.Run(bgCtx) }()
 	regDone := make(chan struct{})
 	go func() { defer close(regDone); registryLoop(bgCtx, log, writer, pipe) }()

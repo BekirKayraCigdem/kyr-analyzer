@@ -24,6 +24,7 @@ import (
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
+	"kyr-analyzer/backend/internal/retention"
 	"kyr-analyzer/backend/internal/store"
 )
 
@@ -113,6 +114,7 @@ type env struct {
 	users *fakeUsers
 	dev   *fakeDevices
 	prefs *fakePrefs
+	arch  *fakeArchives
 	auth  *auth.Auth
 	ready bool
 
@@ -134,7 +136,7 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers(), dev: newFakeDevices(), prefs: newFakePrefs()}
+	e := &env{fs: &fakeStore{logFound: true, diskTotal: 10}, set: &fakeSettings{}, ready: true, users: newFakeUsers(), dev: newFakeDevices(), prefs: newFakePrefs(), arch: &fakeArchives{}}
 	e.clock = fixedNow
 	now := func() time.Time { return e.clock }
 	e.agentDir = t.TempDir()
@@ -163,6 +165,10 @@ func newEnvTimeout(t *testing.T, qt time.Duration) *env {
 // rebuild yönlendiriciyi e'nin güncel bağımlılıklarıyla yeniden kurar.
 func (e *env) rebuild() {
 	now, qt := e.nowFn, e.qt
+	var ar retention.Archiver
+	if e.arch != nil {
+		ar = e.arch
+	}
 	e.h = NewRouter(Options{
 		Store:        e.fs,
 		Settings:     e.set,
@@ -170,6 +176,7 @@ func (e *env) rebuild() {
 		Users:        e.users,
 		Devices:      e.dev,
 		Prefs:        e.prefs,
+		Archives:     ar,
 		Agent:        &agent.Client{Dir: e.agentDir, Now: now},
 		GeoIP:        e.geo,
 		Alerts:       e.alerts,

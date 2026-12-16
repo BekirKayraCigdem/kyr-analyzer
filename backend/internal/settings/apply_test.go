@@ -323,11 +323,8 @@ func TestColumnLevel(t *testing.T) {
 }
 
 func TestLogsTTL(t *testing.T) {
-	if got := logsTTL(0); got != "toDateTime(ts) + INTERVAL 2 DAY RECOMPRESS CODEC(ZSTD(19))" {
-		t.Errorf("raw_days=0: %q", got)
-	}
-	want := "toDateTime(ts) + INTERVAL 2 DAY RECOMPRESS CODEC(ZSTD(19)), toDateTime(ts) + INTERVAL 30 DAY DELETE"
-	if got := logsTTL(30); got != want {
-		t.Errorf("raw_days=30: %q", got)
+	// DELETE maddesi yok: raw_days'i janitor uygular (önce arşivler).
+	if got := logsTTL(); got != "toDateTime(ts) + INTERVAL 2 DAY RECOMPRESS CODEC(ZSTD(19))" {
+		t.Errorf("logsTTL: %q", got)
 	}
 }

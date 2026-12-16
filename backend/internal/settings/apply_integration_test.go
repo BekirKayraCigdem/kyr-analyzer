@@ -36,24 +36,22 @@ func TestHooks_RawDaysTTL(t *testing.T) {
 	if err := h.Apply(ctx, int64(0)); err != nil {
 		t.Fatalf("raw_days=0: %v", err)
 	}
+	// Eski sürümden kalan DELETE maddesi hook ile kalkmalı.
+	if err := conn.Exec(ctx, "ALTER TABLE logs MODIFY TTL toDateTime(ts) + INTERVAL 2 DAY RECOMPRESS CODEC(ZSTD(19)), toDateTime(ts) + INTERVAL 30 DAY DELETE SETTINGS materialize_ttl_after_modify = 0"); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.Apply(ctx, int64(30)); err != nil {
 		t.Fatal(err)
 	}
 	s := showCreate(t, conn, "logs")
-	if !strings.Contains(s, "toIntervalDay(30)") || !strings.Contains(s, "RECOMPRESS CODEC(ZSTD(19))") {
-		t.Fatalf("DELETE + RECOMPRESS TTL yok: %s", s)
+	if strings.Contains(s, "DELETE") || strings.Contains(s, "toIntervalDay(30)") || !strings.Contains(s, "RECOMPRESS CODEC(ZSTD(19))") {
+		t.Fatalf("raw_days>0 tablo TTL'ine DELETE eklememeli (arşivsiz silme), RECOMPRESS kalmalı: %s", s)
 	}
 	if !strings.Contains(s, "ttl_only_drop_parts = 1") {
 		t.Fatalf("0008 ttl_only_drop_parts yok: %s", s)
 	}
 	if err := h.Apply(ctx, int64(30)); err != nil {
 		t.Fatalf("tekrar: %v", err)
-	}
-	if err := h.Apply(ctx, int64(0)); err != nil {
-		t.Fatal(err)
-	}
-	if s := showCreate(t, conn, "logs"); !strings.Contains(s, "RECOMPRESS CODEC(ZSTD(19))") || strings.Contains(s, "toIntervalDay(30)") {
-		t.Fatalf("raw_days=0 yalnız DELETE'i kaldırmalı, RECOMPRESS kalmalı: %s", s)
 	}
 	if err := h.Apply(ctx, int64(0)); err != nil {
 		t.Fatalf("ikinci 0: %v", err)
@@ -267,8 +265,9 @@ func TestApplier_Integration(t *testing.T) {
 	if err := a.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(showCreate(t, conn, "logs"), "toIntervalDay(14)") {
-		t.Fatal("raw_days uygulanmadı")
+	// raw_days'i janitor uygular; tablo TTL'inde DELETE olmamalı (arşivsiz silme olurdu).
+	if s := showCreate(t, conn, "logs"); strings.Contains(s, "DELETE") || !strings.Contains(s, "RECOMPRESS") {
+		t.Fatalf("logs TTL yalnız RECOMPRESS olmalı: %s", s)
 	}
 	ap, err := s.Applied(ctx)
 	if err != nil {
