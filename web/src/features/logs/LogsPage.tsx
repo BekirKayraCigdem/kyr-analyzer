@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
-import { ScrollText } from "lucide-react";
-import { useT } from "../../i18n";
+import { PanelLeftClose, PanelLeftOpen, RefreshCw, ScrollText, SearchX } from "lucide-react";
+import { useT, type Lang } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { PageTitle } from "../../components/PageTitle";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -10,7 +10,16 @@ import type { LogPage } from "../../api/types";
 import { VirtualTable } from "../../components/VirtualTable";
 import { filterToApiParams, parseFilter } from "../../lib/filter";
 import { columnLabel, logQueryToApiParams, logQueryToSearch, parseLogQuery, type FieldFilter, type LogQueryState } from "../../lib/logQuery";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Card } from "../../components/ui/card";
+import { EmptyState, LoadingState } from "../../components/ui/states";
+import { SeverityBadge } from "../../components/SeverityBadge";
+import { formatDateTime, formatInt, formatValue } from "../../lib/format";
+import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { renderLogCell, DBIP_COLUMNS } from "../ip/cells";
+import { Facets } from "./Facets";
+import { Histogram } from "./Histogram";
 import { ColumnPicker } from "./ColumnPicker";
 import { FilterBar } from "./FilterBar";
 import { LogDetail } from "./LogDetail";
@@ -18,6 +27,30 @@ import { LogTabs } from "./LogTabs";
 import { parseSub, tabById, tabFields } from "./tabs";
 
 const LIMIT = "200";
+const MONO_COLS = new Set([
+  "ts", "received_at", "srcport", "dstport", "trans_port", "proto", "sessionid", "policyid", "logid", "devid",
+  "duration", "sentbyte", "rcvdbyte", "sentpkt", "rcvdpkt", "crscore", "src_asn", "dst_asn",
+]);
+const OK_ACTIONS = new Set(["accept", "allow", "pass", "close", "permit", "start", "tunnel-up", "login"]);
+const BAD_ACTIONS = new Set(["deny", "blocked", "block", "dropped", "drop", "reset", "reject", "timeout"]);
+
+// Eylem rozeti; ciddiyet/seviye SeverityBadge; sayısal/zaman sütunları mono. null = varsayılan metin.
+function styledCell(col: string, v: unknown, lang: Lang) {
+  const base = renderLogCell(col, v, lang);
+  if (base !== null) return base;
+  if (typeof v === "string" && v !== "") {
+    if (col === "action") {
+      const l = v.toLowerCase();
+      return <Badge variant={OK_ACTIONS.has(l) ? "success" : BAD_ACTIONS.has(l) ? "danger" : "neutral"}>{v}</Badge>;
+    }
+    if (col === "severity" || col === "level") return <span title={v}><SeverityBadge level={v} /></span>;
+  }
+  if (MONO_COLS.has(col) && v !== null && v !== undefined && v !== "") {
+    return <span className="mono">{(col === "ts" || col === "received_at") && typeof v === "number" ? formatDateTime(v) : formatValue(v)}</span>;
+  }
+  return null;
+}
+
 const rowKey = (r: Record<string, unknown>) => String(r.id);
 
 export function LogsPage() {
@@ -62,6 +95,13 @@ export function LogsPage() {
     return p;
   }, [state, searchKey, now, tab, sub]);
   const key = params.toString();
+  const { setCustomRange, setDevids } = useGlobalFilter();
+  const [facetsOpen, setFacetsOpen] = useState(true);
+  const facetInclude = useCallback(
+    (field: string, value: string) => (field === "devid" ? setDevids([value]) : addFilter({ field, op: "eq", value })),
+    [addFilter, setDevids],
+  );
+  const facetExclude = useCallback((field: string, value: string) => addFilter({ field, op: "ne", value }), [addFilter]);
   const query = useInfiniteQuery({
     queryKey: ["logs", key],
     initialPageParam: "",
@@ -86,7 +126,7 @@ export function LogsPage() {
   const columns = state.cols.length > 0 ? state.cols : tab.columns;
 
   return (
-    <section className="page logs">
+    <section className="page logs flex min-w-0 flex-col gap-3">
       <PageTitle icon={ScrollText}>{t("log.title")}</PageTitle>
       <LogTabs
         active={tab.id}
@@ -118,38 +158,90 @@ export function LogsPage() {
         onRemove={(i) => update((s) => ({ ...s, filters: s.filters.filter((_, j) => j !== i) }))}
         onSearch={(q) => update((s) => ({ ...s, q }))}
       />
-      <div className="logs-tools">
-        <ColumnPicker cols={state.cols} defaultCols={tab.columns} onChange={(cols) => update((s) => ({ ...s, cols }))} />
-        <button type="button" onClick={() => setRefreshTick((n) => n + 1)}>
-          {t("common.refresh")}
-        </button>
+      <Histogram params={params} onBrush={setCustomRange} />
+      <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start">
+        {facetsOpen && (
+          <Card className="max-h-72 w-full shrink-0 overflow-y-auto lg:max-h-[calc(100vh-14rem)] lg:w-[260px]">
+            <Facets params={params} rows={rows} onInclude={facetInclude} onExclude={facetExclude} />
+          </Card>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              aria-expanded={facetsOpen}
+              aria-label={t("facet.toggle")}
+              title={t("facet.toggle")}
+              onClick={() => setFacetsOpen((o) => !o)}
+            >
+              {facetsOpen ? <PanelLeftClose size={14} aria-hidden="true" /> : <PanelLeftOpen size={14} aria-hidden="true" />}
+              {t("facet.title")}
+            </Button>
+            <span aria-live="polite" className="num text-xs text-muted">
+              {hasRows ? t("log.results", { n: formatInt(rows.length) }) : ""}
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              <ColumnPicker cols={state.cols} defaultCols={tab.columns} onChange={(cols) => update((s) => ({ ...s, cols }))} />
+              <Button variant="outline" size="sm" onClick={() => setRefreshTick((n) => n + 1)}>
+                <RefreshCw size={14} aria-hidden="true" />
+                {t("common.refresh")}
+              </Button>
+            </div>
+          </div>
+          {query.isLoading ? (
+            <Card>
+              <LoadingState rows={8} />
+            </Card>
+          ) : !hasRows ? (
+            !error && (
+              <Card>
+                <EmptyState
+                  icon={<SearchX size={24} />}
+                  title={t(tab.emptyKey ?? "log.empty")}
+                  body={t("log.emptyHint")}
+                  action={
+                    state.filters.length > 0 || state.q !== "" ? (
+                      <Button variant="outline" size="sm" onClick={() => update((s) => ({ ...s, filters: [], q: "" }))}>
+                        {t("log.clearFilters")}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </Card>
+            )
+          ) : (
+            <div className="h-[calc(100vh-22rem)] min-h-[360px]">
+              <VirtualTable
+                columns={columns}
+                labelOf={(c) => columnLabel(c, t)}
+                renderCell={(c, v) => styledCell(c, v, lang)}
+                rows={rows}
+                rowKey={rowKey}
+                onRowClick={(r) => setSelected(rowKey(r))}
+                onEndReached={onEnd}
+                loading={isFetching}
+                resetKey={key}
+              />
+            </div>
+          )}
+          {hasRows && columns.some((c) => DBIP_COLUMNS.has(c)) && (
+            <p className="m-0 text-xs text-muted">
+              <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">
+                {t("log.dbipCredit")}
+              </a>
+            </p>
+          )}
+          {hasRows && error && (
+            <p role="alert" className="m-0 flex items-center gap-2 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger-text">
+              {error}
+              <Button variant="outline" size="sm" onClick={() => void fetchNextPage()}>
+                {t("common.retry")}
+              </Button>
+            </p>
+          )}
+        </div>
       </div>
-      {query.isLoading ? (
-        <p className="muted">{t("common.loading")}</p>
-      ) : !hasRows ? (
-        !error && <p className="muted">{t(tab.emptyKey ?? "log.empty")}</p>
-      ) : (
-        <VirtualTable
-          columns={columns}
-          labelOf={(c) => columnLabel(c, t)}
-          renderCell={(c, v) => renderLogCell(c, v, lang)}
-          rows={rows}
-          rowKey={rowKey}
-          onRowClick={(r) => setSelected(rowKey(r))}
-          onEndReached={onEnd}
-          loading={isFetching}
-          resetKey={key}
-        />
-      )}
-      {hasRows && columns.some((c) => DBIP_COLUMNS.has(c)) && <p className="muted db-attrib"><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">{t("log.dbipCredit")}</a></p>}
-      {hasRows && error && (
-        <p className="box-error" role="alert">
-          {error}{" "}
-          <button type="button" onClick={() => void fetchNextPage()}>
-            {t("common.retry")}
-          </button>
-        </p>
-      )}
       {selected && (
         <LogDetail
           id={selected}

@@ -78,7 +78,20 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
           {items.map((it) => {
             const row = rows[it.index];
             return (
-              <tr key={rowKey(row)} data-row style={{ height: ROW_HEIGHT }} onClick={() => onRowClick(row)}>
+              <tr
+                key={rowKey(row)}
+                data-row
+                data-row-key={rowKey(row)}
+                tabIndex={0}
+                style={{ height: ROW_HEIGHT }}
+                onClick={() => onRowClick(row)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    onRowClick(row);
+                  }
+                }}
+              >
                 {columns.map((c) => (
                   <td key={c}>{renderCell?.(c, row[c]) ?? cell(c, row[c])}</td>
                 ))}

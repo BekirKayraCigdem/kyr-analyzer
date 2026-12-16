@@ -165,9 +165,11 @@ describe("Log Gezgini", () => {
     const pending: Record<string, (r: Response) => void> = {};
     setup(
       (u) =>
-        new Promise<Response>((res) => {
-          pending[u.includes("srcip") ? "new" : "old"] = res;
-        }) as unknown as Response,
+        u.startsWith("/api/logs?")
+          ? (new Promise<Response>((res) => {
+              pending[u.includes("srcip") ? "new" : "old"] = res;
+            }) as unknown as Response)
+          : ok([]),
     );
     await waitFor(() => expect(pending.old).toBeDefined());
     fireEvent.change(screen.getByLabelText("Alan"), { target: { value: "srcip" } });
@@ -347,5 +349,66 @@ describe("Log sekmeleri", () => {
     expect(tabCount(tabOf("user"), COUNTS)).toBe(2);
     expect(tabCount(tabOf("vpn"), COUNTS)).toBe(0);
     expect(tabCount(tabOf("security"), COUNTS)).toBe(0);
+  });
+});
+
+describe("Discover düzeni", () => {
+  const TOP = [
+    { key: "deny", logs: 7, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+    { key: "accept", logs: 3, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
+  ];
+  const discover = (u: string) => {
+    if (u.startsWith("/api/stats/top")) return ok(TOP);
+    if (u.startsWith("/api/stats/timeseries")) {
+      const step = 60_000;
+      const from = 1_000_000 * step;
+      const data = Array.from({ length: 10 }, (_, i) => ({ t: from + i * step, key: "accept", logs: i + 1, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 }));
+      return new Response(JSON.stringify({ meta: { from, to: from + 10 * step, step }, data }), { status: 200 });
+    }
+    return ok({ rows: mk(["1-a"]), next: "" });
+  };
+
+  it("alan paneli yalnız açılan alan için değerleri çeker; tıklama = filtre, Alt+tıklama = hariç tut", async () => {
+    const { fetchMock } = setup(discover);
+    await screen.findByText("ip-1-a");
+    const tops = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/stats/top"));
+    expect(tops()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Aksiyon$/ }));
+    const deny = await screen.findByRole("button", { name: /^deny/ });
+    expect(tops()).toHaveLength(1);
+    expect(tops()[0]).toContain("dim=action");
+    fireEvent.click(deny);
+    expect(screen.getByTestId("loc").textContent).toContain("f=action%3Adeny");
+    fireEvent.click(await screen.findByRole("button", { name: /^accept/ }), { altKey: true });
+    expect(screen.getByTestId("loc").textContent).toContain("f=action%21%3Aaccept");
+    expect(screen.getByText("Aksiyon ≠ accept")).toBeInTheDocument();
+  });
+
+  it("histogramı sürükleyip bırakmak from/to'yu seçilen kovalara ayarlar", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 1000, bottom: 100, width: 1000, height: 100, x: 0, y: 0, toJSON: () => ({}) });
+    setup(discover);
+    const hist = await screen.findByTestId("histogram");
+    await waitFor(() => expect(hist.getAttribute("data-buckets")).toBe("10"));
+    fireEvent.mouseDown(hist, { clientX: 250, button: 0 });
+    fireEvent.mouseMove(hist, { clientX: 450 });
+    fireEvent.mouseUp(hist, { clientX: 450 });
+    const loc = new URLSearchParams(screen.getByTestId("loc").textContent!);
+    const from = 1_000_000 * 60_000;
+    expect(loc.get("from")).toBe(String(from + 2 * 60_000));
+    expect(loc.get("to")).toBe(String(from + 5 * 60_000));
+    expect(loc.get("range")).toBeNull();
+  });
+
+  it("detay panelinde JSON sekmesi ham alanları gösterir, Hariç tut ≠ çipi ekler", async () => {
+    setup((u) => (u.startsWith("/api/logs/") ? ok({ id: "1-a", ts, srcip: "10.1.1.1", action: "deny" }) : discover(u)));
+    fireEvent.click(await screen.findByText("ip-1-a"));
+    const dlg = await screen.findByRole("dialog");
+    fireEvent.mouseDown(await within(dlg).findByRole("tab", { name: "JSON" }), { button: 0 });
+    const pre = await within(dlg).findByText(/"srcip": "10\.1\.1\.1"/);
+    expect(pre.tagName).toBe("PRE");
+    fireEvent.mouseDown(within(dlg).getByRole("tab", { name: "Tablo" }), { button: 0 });
+    fireEvent.click(await within(dlg).findByRole("button", { name: "Hariç tut (≠) srcip" }));
+    expect(screen.getByText("Kaynak IP ≠ 10.1.1.1")).toBeInTheDocument();
+    expect(screen.getByTestId("loc").textContent).toContain("f=srcip%21%3A10.1.1.1");
   });
 });
