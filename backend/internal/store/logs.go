@@ -2,11 +2,14 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"kyr-analyzer/backend/internal/query"
 )
@@ -261,6 +264,24 @@ func (r *Reader) queryRows(ctx context.Context, sql string, args []any, cols []s
 		return nil, fmt.Errorf("log sorgusu: %w", err)
 	}
 	return out, nil
+}
+
+// CountLogs süzgece uyan satır sayısını verir (SearchLogs ile aynı WHERE). 5 sn sınırı aşılırsa
+// (ClickHouse 159 TIMEOUT_EXCEEDED) ok=false ve hata nil döner.
+func (r *Reader) CountLogs(ctx context.Context, f query.Filter) (uint64, bool, error) {
+	where, args, err := buildWhere(f, query.Raw, false)
+	if err != nil {
+		return 0, false, err
+	}
+	var n uint64
+	if err := r.conn.QueryRow(ctx, "SELECT count() FROM logs WHERE "+where+" SETTINGS max_execution_time = 5", args...).Scan(&n); err != nil {
+		var ex *clickhouse.Exception
+		if errors.As(err, &ex) && ex.Code == 159 {
+			return 0, false, nil
+		}
+		return 0, false, fmt.Errorf("log sayımı: %w", err)
+	}
+	return n, true, nil
 }
 
 // GetLog tek satırı tüm kolonlar, extra ve raw ile döndürür.

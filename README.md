@@ -45,7 +45,8 @@ Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${
 | `GET /api/logs/counts` | Son 24 saatte `type`/`subtype` başına kayıt sayıları (`[{"type","subtype","count"}]`); yanıt 60 sn önbelleğe alınır, sekme rozetlerini besler. Herkes |
 | `GET /api/ip/{ip}` | IP bilgi kartı verisi: kapsam (`public`/`private`/`reserved`), ülke, ASN ve kurum, şehir/bölge, FortiGate ülkesi, bizde görülme, en çok portlar ve karşı IP'ler, tehdit sayısı, `geo.loaded`/`geo.version`. Geçersiz IP için `400` ("Geçersiz IP adresi"). Herkes |
 | `GET /api/devices`, `GET /api/system` | Cihazlar ve sistem durumu |
-| `GET /api/storage` | Depolama özeti (her rol): `groups` (logs, rollups, geo, archive, system, other bayt), `logs`, `rate` (son 7 tam gün), `disk`, `estimate` (veri < 1 gün ise `null`) |
+| `GET /api/logs/count` | `/api/logs` ile aynı süzgeç parametreleriyle toplam satır sayısı: `{"data":{"total":N}}`; ClickHouse 5 sn sınırını aşarsa `total` = `null`. Herkes |
+| `GET /api/storage` | Depolama özeti (her rol): `groups` (logs, rollups, geo, archive, system, other bayt), `logs`, `rate` (son 7 tam gün), `disk`, `estimate` (veri < 1 gün ise `null`), `archive_failures_24h` (son 24 saatte janitor arşiv hatası sayısı) |
 | `GET /api/devices/unknown` | Kayıtsız (reddedilen) göndericiler (herkes): `source_ip`, `devid`, `devname`, `count`, `first_seen`, `last_seen`, `sample` |
 | `POST /api/devices` | Cihaz ekler (`devid` veya `source_ip`, `devname`, `note`, `status`); `201`, aynı anahtar varsa `409`. Yalnız `yonetici` |
 | `PATCH /api/devices/{devid}` | Ad, not ve durum (`active`/`blocked`) değiştirir; `204`, yoksa `404`. Yalnız `yonetici` |
@@ -520,6 +521,7 @@ Her satır `KYR_STATS_INTERVAL` penceresinin deltasıdır (`host` = konteyner ho
 - `spooled`: ClickHouse yazılamadığı için diske alınan satırlar. `spool_replayed`: spool'dan ClickHouse'a geri yazılan satırlar (`written` içinde de sayılır).
 - `dropped`: kaybolan satırlar: spool dolu/yazılamaz, `.failed` olarak ayrılan zehirli spool dosyaları (bunlar önce `spooled`'a sayılmıştır) ve kapanışta dinleyicinin pipeline'a iletemediği mesajlar (bunlar `received`'a sayılmaz).
 - `truncated`: 64 KiB'ı aşıp kesilen çerçeveler. `udp_kernel_drops`: çekirdeğin UDP soketinde düşürdüğü paketler (`/proc/net/udp`).
+- `archive_failures`: janitor'ün arşivleyemediği için düşüremediği partition denemeleri (migration 0019; Ayarlar › Depolama son 24 saati uyarı olarak gösterir).
 - Canlı akış her satırda: `received = (written - spool_replayed) + spooled + dropped_canlı`.
 - Kararlı durum denklemi (pencerenin başında ve sonunda spool boşken): `written + dropped = received` (+ varsa dinleyici kapanış kayıpları, onlar yalnızca `dropped`'dadır). Kesinti sırasında `written` düşer, `spooled` artar; spool boşalırken `written` > `received` olabilir.
 - ClickHouse kesintisinde sayaç satırı yazılamazsa deltalar bellekte birikir ve ilk başarılı yazımda tek satır gider; collector kesinti sırasında kapanırsa birikim `data/spool/stats-pending.json`'a yazılır ve sonraki açılışta katılır.

@@ -334,10 +334,26 @@ function ArchiveCard({ onOpenRetention }: { onOpenRetention: () => void }) {
   );
 }
 
+function ArchiveFailuresBanner({ q }: { q: ReturnType<typeof useStorageQuery> }) {
+  const { t } = useT();
+  const n = q.data?.data.archive_failures_24h;
+  if (typeof n !== "number" || !(n > 0)) return null;
+  return (
+    <p
+      role="alert"
+      data-testid="archive-failures"
+      className="m-0 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-warning-text"
+    >
+      {t("storage.archiveFailures", { n: formatInt(n) })}
+    </p>
+  );
+}
+
 export function StorageTab({ onOpenRetention }: { onOpenRetention: () => void }) {
   const q = useStorageQuery();
   return (
     <div className="storage grid min-w-0 gap-4">
+      <ArchiveFailuresBanner q={q} />
       <StatsSection q={q} />
       <UsageCard q={q} />
       <AdminOnly>

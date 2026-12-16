@@ -239,6 +239,29 @@ func (s *server) logs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, envelope{Data: logsJSON{Rows: page.Rows, Next: page.Next}})
 }
 
+// logCount süzgece uyan toplam satır sayısını verir; zaman aşımında total null döner.
+func (s *server) logCount(w http.ResponseWriter, r *http.Request) {
+	f, err := query.Parse(r.URL.Query(), s.Now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	ctx, cancel := s.ctx(r)
+	defer cancel()
+	n, ok, err := s.Store.CountLogs(ctx, f)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var total *uint64
+	if ok {
+		total = &n
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: struct {
+		Total *uint64 `json:"total"`
+	}{total}})
+}
+
 func (s *server) logByID(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.ctx(r)
 	defer cancel()

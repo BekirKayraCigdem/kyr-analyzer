@@ -24,6 +24,7 @@ const storage = (over: Record<string, unknown> = {}) => ({
   rate: { days: 7, logs_per_day: 250_000, bytes_per_day: 3e7 },
   disk: { free: 1e11, total: 2e11, cap: 0 },
   estimate: { raw_days_fit: 120, logs_fit: 3e7, archive_bytes_per_day: 5e5 },
+  archive_failures_24h: 0,
   ...over,
 });
 const archives = [
@@ -74,6 +75,27 @@ afterEach(() => {
 });
 
 const row = (day: string) => document.querySelector(`[data-archive="${day}"]`) as HTMLElement;
+
+describe("StorageTab arşivleme uyarısı", () => {
+  it("archive_failures_24h > 0 ise uyarı bandı sayıyla görünür", async () => {
+    setup({ storage: storage({ archive_failures_24h: 3 }) });
+    const b = await screen.findByTestId("archive-failures");
+    expect(b).toHaveAttribute("role", "alert");
+    expect(b.textContent).toContain("Son 24 saatte arşivleme 3 kez başarısız oldu.");
+  });
+
+  it("0 ise ve alan yoksa (eski sunucu) bant yok", async () => {
+    setup();
+    await screen.findByTestId("storage-summary");
+    expect(screen.queryByTestId("archive-failures")).toBeNull();
+    cleanup();
+    const s = storage() as Record<string, unknown>;
+    delete s.archive_failures_24h;
+    setup({ storage: s });
+    await screen.findByTestId("storage-summary");
+    expect(screen.queryByTestId("archive-failures")).toBeNull();
+  });
+});
 
 describe("StorageTab istatistikleri", () => {
   it("yükleniyor, sonra özet cümlesi, kartlar ve disk dökümü gösterilir", async () => {

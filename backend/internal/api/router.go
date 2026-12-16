@@ -32,6 +32,7 @@ type Store interface {
 	Top(ctx context.Context, f query.Filter, src query.Source, dim, metric string, limit int) ([]store.TopRow, error)
 	ThreatTop(ctx context.Context, f query.Filter, src query.Source, dim string, limit int) ([]store.TopRow, error)
 	SearchLogs(ctx context.Context, q store.LogQuery) (store.LogPage, error)
+	CountLogs(ctx context.Context, f query.Filter) (uint64, bool, error)
 	GetLog(ctx context.Context, id string) (map[string]any, bool, error)
 	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
 	System(ctx context.Context, now time.Time) (store.SystemInfo, error)
@@ -139,6 +140,7 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/threats/top", hf(s.threatsTop), authed)
 	route("GET", "/api/logs", hf(s.logs), authed)
 	route("GET", "/api/logs/counts", hf(s.logCounts), authed)
+	route("GET", "/api/logs/count", hf(s.logCount), authed)
 	route("GET", "/api/ip/{ip}", hf(s.ipInfo), authed)
 	route("GET", "/api/logs/{id}", hf(s.logByID), authed)
 	route("GET", "/api/devices", hf(s.devices), authed)
@@ -184,7 +186,7 @@ func NewRouter(o Options) http.Handler {
 			w.Header().Set("Allow", allow)
 			writeJSON(w, http.StatusMethodNotAllowed, errBody{"yöntem desteklenmiyor"})
 		}
-		if !strings.HasSuffix(path, "/unknown") && path != "/api/logs/counts" {
+		if !strings.HasSuffix(path, "/unknown") && path != "/api/logs/counts" && path != "/api/logs/count" {
 			mux.HandleFunc(path, notAllowed)
 			continue
 		}

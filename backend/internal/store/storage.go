@@ -22,6 +22,8 @@ type StorageRaw struct {
 	WindowDays                   int
 	WindowRows, WindowBytes      uint64
 	DiskFree, DiskTotal, DiskCap uint64
+	// ArchiveFailures24h son 24 saatteki collector_stats.archive_failures toplamıdır.
+	ArchiveFailures24h uint64
 }
 
 // isRollup tablo adının rollup ( _1m, _1h, _1d ) olup olmadığını söyler.
@@ -111,6 +113,11 @@ FROM system.parts WHERE active AND (database = currentDatabase() OR database = '
 	}
 	if newest != nil {
 		s.Newest = newest.UTC()
+	}
+
+	if err := r.conn.QueryRow(ctx, "SELECT sum(archive_failures) FROM collector_stats WHERE ts > fromUnixTimestamp64Milli(?, 'UTC')",
+		now.Add(-24*time.Hour).UnixMilli()).Scan(&s.ArchiveFailures24h); err != nil {
+		return s, fmt.Errorf("archive failures: %w", err)
 	}
 
 	s.WindowDays = windowDays(now, s.Oldest)

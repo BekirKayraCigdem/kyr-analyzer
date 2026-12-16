@@ -130,20 +130,21 @@ type tableJSON struct {
 }
 
 type countersJSON struct {
-	Received       uint64 `json:"received"`
-	Parsed         uint64 `json:"parsed"`
-	ParseErrors    uint64 `json:"parse_errors"`
-	Truncated      uint64 `json:"truncated"`
-	Written        uint64 `json:"written"`
-	Spooled        uint64 `json:"spooled"`
-	SpoolReplayed  uint64 `json:"spool_replayed"`
-	Dropped        uint64 `json:"dropped"`
-	UDPKernelDrops uint64 `json:"udp_kernel_drops"`
+	Received        uint64 `json:"received"`
+	Parsed          uint64 `json:"parsed"`
+	ParseErrors     uint64 `json:"parse_errors"`
+	Truncated       uint64 `json:"truncated"`
+	Written         uint64 `json:"written"`
+	Spooled         uint64 `json:"spooled"`
+	SpoolReplayed   uint64 `json:"spool_replayed"`
+	Dropped         uint64 `json:"dropped"`
+	UDPKernelDrops  uint64 `json:"udp_kernel_drops"`
+	ArchiveFailures uint64 `json:"archive_failures"`
 }
 
 func toCounters(c store.Counters) countersJSON {
 	return countersJSON{c.Received, c.Parsed, c.ParseErrors, c.Truncated, c.Written,
-		c.Spooled, c.SpoolReplayed, c.Dropped, c.UDPKernelDrops}
+		c.Spooled, c.SpoolReplayed, c.Dropped, c.UDPKernelDrops, c.ArchiveFailures}
 }
 
 type systemJSON struct {

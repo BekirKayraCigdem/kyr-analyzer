@@ -45,6 +45,10 @@ type fakeStore struct {
 	diskTotal uint64
 	storage   store.StorageRaw
 
+	countTotal   uint64
+	countOK      bool
+	countCalledF *query.Filter
+
 	ipCalls, countCalls int
 	ipInfo              store.IPInfo
 }
@@ -87,6 +91,10 @@ func (f *fakeStore) SearchLogs(ctx context.Context, q store.LogQuery) (store.Log
 		}
 	}
 	return store.LogPage{Rows: []map[string]any{{"id": "1-a"}}, Next: "1-a"}, f.wait(ctx)
+}
+func (f *fakeStore) CountLogs(ctx context.Context, fl query.Filter) (uint64, bool, error) {
+	f.countCalledF = &fl
+	return f.countTotal, f.countOK, f.wait(ctx)
 }
 func (f *fakeStore) GetLog(ctx context.Context, id string) (map[string]any, bool, error) {
 	if !f.logFound {
