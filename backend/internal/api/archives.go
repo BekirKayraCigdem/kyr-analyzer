@@ -13,7 +13,7 @@ import (
 const (
 	defaultKeepDays = 7
 	maxKeepDays     = 30
-	// Restore büyük bir günlük partition için uzun sürebilir.
+	// Restore büyük bir günlük partition için uzun sürebilir (arşivleyici bağlamı istekten ayırır).
 	restoreTimeout = 10 * time.Minute
 )
 
@@ -56,7 +56,9 @@ func (s *server) archiveFail(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, retention.ErrNotFound):
 		writeError(w, http.StatusNotFound, "archive not found")
 	case errors.Is(err, retention.ErrActive):
-		writeError(w, http.StatusConflict, "partition is already active in logs; nothing to restore")
+		writeError(w, http.StatusConflict, "partition is active in logs")
+	case errors.Is(err, retention.ErrRestoring):
+		writeError(w, http.StatusConflict, "a restore of this day is already in progress")
 	case errors.Is(err, retention.ErrPinned):
 		writeError(w, http.StatusConflict, "archive is restored and pinned; release it first")
 	default:

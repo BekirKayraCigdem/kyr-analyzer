@@ -6,7 +6,6 @@
     <part_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></part_log>
     <metric_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></metric_log>
     <asynchronous_metric_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></asynchronous_metric_log>
-    <trace_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></trace_log>
     <text_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></text_log>
     <asynchronous_insert_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></asynchronous_insert_log>
     <error_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></error_log>
@@ -19,4 +18,5 @@
     <opentelemetry_span_log remove="1"/>
     <session_log remove="1"/>
     <query_thread_log remove="1"/>
+    <trace_log remove="1"/>
 </clickhouse>

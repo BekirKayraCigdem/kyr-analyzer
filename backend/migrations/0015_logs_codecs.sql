@@ -3,7 +3,8 @@
 -- Yeni parçalara uygulanır; mevcut parçalar birleşmelerle dönüşür. Tüm ifadeler
 -- yeniden çalıştırılabilir (MODIFY COLUMN CODEC / MODIFY TTL idempotenttir).
 -- Tablo TTL'i: 2 günden eski parçalar arka planda ZSTD(19) ile yeniden sıkıştırılır
--- (retention.raw_days kancası DELETE maddesini bunun yanına ekler, RECOMPRESS'i korur).
+-- Tablo TTL'inde DELETE maddesi yoktur: retention.raw_days'i janitor uygular (silmeden önce arşivler).
+-- compression.level kancası (Local) bu migration'dan sonra her süreçte codec seviyesini yeniden uygular.
 
 ALTER TABLE logs MODIFY COLUMN ts DateTime64(3, 'UTC') CODEC(Delta, ZSTD(3));
 

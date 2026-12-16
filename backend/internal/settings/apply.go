@@ -254,7 +254,10 @@ func DDLHooks(conn driver.Conn) []Hook {
 			}
 			return errors.Join(errs...)
 		}},
-		{Key: "compression.level", Apply: func(ctx context.Context, v any) error {
+		// Local: migration 0015 (ve gelecek migration'lar) kolon codec'lerini varsayılana sıfırlar;
+		// _applied eşit olsa da süreç başına bir kez çalışır. applyCodec idempotenttir (zaten eşleşen
+		// kolonlara dokunmaz), maliyeti süreç başlangıcında bir system.columns sorgusudur.
+		{Key: "compression.level", Local: true, Apply: func(ctx context.Context, v any) error {
 			level, ok := v.(string)
 			if !ok || !zstdLevel.MatchString(level) {
 				return fmt.Errorf("geçersiz sıkıştırma seviyesi: %v", v)

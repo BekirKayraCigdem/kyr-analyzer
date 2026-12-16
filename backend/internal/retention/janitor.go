@@ -39,7 +39,7 @@ type Janitor struct {
 	now   func() time.Time
 	log   *slog.Logger
 	drops atomic.Uint64
-	// archiveFailures disk sınırı baskısında arşivlenemeden düşürülen partition sayısıdır.
+	// archiveFailures düşürmeyi engelleyen (raw_days) arşiv hatalarının sayısıdır.
 	archiveFailures atomic.Uint64
 
 	// RawDays retention.raw_days değerini verir (nil = saklama geçişi yok).
@@ -53,8 +53,9 @@ type Janitor struct {
 	Archiver    Archiver
 	ArchiveOn   func(ctx context.Context) (bool, error)
 	ArchiveDays func(ctx context.Context) (int64, error)
-	// PruneNotify arşivler silinmiş işaretlendikten sonra, geçiş başına en çok bir kez çağrılır
-	// (host ajanına archive-prune işi verir). nil ise çağrılmaz; hata yalnız loglanır.
+	// PruneNotify silinmiş işaretli ama dosyası kaldırılmamış arşiv varken, geçiş başına en çok bir kez
+	// çağrılır (host ajanına archive-prune işi verir). Ajan meşgulse sonraki turda yeniden denenir.
+	// nil ise çağrılmaz; hata yalnız loglanır.
 	PruneNotify func(ctx context.Context) error
 	// Pinned geri yüklenip sabitlenmiş partition'ları (id -> keep_until) verir.
 	Pinned func(ctx context.Context) (map[string]time.Time, error)
@@ -71,7 +72,7 @@ func NewJanitor(db DB, capFn func(ctx context.Context) (uint64, error), spool fu
 	return &Janitor{db: db, cap: capFn, spool: spool, now: time.Now, log: log}
 }
 
-// ArchiveFailures disk sınırı yüzünden arşivsiz düşürülen partition sayısıdır (archive_failures).
+// ArchiveFailures arşivlenemediği için düşürülemeyen partition denemelerinin sayısıdır (archive_failures).
 func (j *Janitor) ArchiveFailures() uint64 { return j.archiveFailures.Load() }
 
 // Drops şimdiye dek düşürülen partition sayısıdır (janitor_drops).
@@ -138,7 +139,7 @@ func (j *Janitor) retentionPass(ctx context.Context) ([]string, error) {
 		if id >= cutoff || id >= today {
 			break // artan sıralı
 		}
-		skip, err := j.prepare(ctx, id, true)
+		skip, err := j.prepare(ctx, id)
 		if err != nil {
 			return dropped, err
 		}
@@ -148,6 +149,7 @@ func (j *Janitor) retentionPass(ctx context.Context) ([]string, error) {
 		if err := j.drop(ctx, id); err != nil {
 			return dropped, err
 		}
+		j.unpinDropped(ctx, id)
 		dropped = append(dropped, id)
 		j.log.Warn("saklama süresi doldu, günlük partition silindi",
 			"reason", "saklama süresi", "partition", id, "raw_days", n, "janitor_drops", j.drops.Load())
@@ -163,8 +165,27 @@ func (j *Janitor) drop(ctx context.Context, id string) error {
 	return nil
 }
 
-// capPass kullanım sınırın altına inene ya da bugünden eski partition
-// kalmayana dek en eski partition'ı düşürür.
+// archiveBytes silinmemiş arşivlerin toplam boyutudur ve arşivlerin adlarını eskiden yeniye döner.
+// Arşivler veritabanıyla aynı diskte durur: disk sınırı bunları da kapsar.
+func (j *Janitor) archiveState(ctx context.Context) (total uint64, oldestFirst []ArchiveInfo, err error) {
+	if j.Archiver == nil {
+		return 0, nil, nil
+	}
+	list, err := j.Archiver.List(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("arşivler listelenemedi: %w", err)
+	}
+	for i := len(list) - 1; i >= 0; i-- { // List en yeniden eskiye
+		total += uint64(max(list[i].Bytes, 0))
+		oldestFirst = append(oldestFirst, list[i])
+	}
+	return total, oldestFirst, nil
+}
+
+// capPass kullanım (veritabanı + spool + arşivler) sınırın altına inene dek yer açar. Önce en eski
+// arşivi siler (silinmiş işaretler; boyutu hemen düşülmüş sayılır, dosyayı host ajanı kaldırır).
+// Silinebilir arşiv kalmadıysa en eski canlı partition'ı arşivlemeden düşürür: sınır baskısında
+// arşivlemek baytları taşır, yer açmaz. Bugünün partition'ı hiçbir koşulda düşmez.
 func (j *Janitor) capPass(ctx context.Context) ([]string, error) {
 	limit, err := j.cap(ctx)
 	if err != nil {
@@ -175,16 +196,44 @@ func (j *Janitor) capPass(ctx context.Context) ([]string, error) {
 	}
 	today := j.now().UTC().Format("20060102")
 	var dropped []string
-	skipped := map[string]bool{}
+	skipped := map[string]bool{}  // düşürülemeyen canlı partition'lar
+	keptArch := map[string]bool{} // silinemeyen arşivler (sabitli ya da hâlâ logs'ta)
 	for {
 		used, err := j.db.UsedBytes(ctx)
 		if err != nil {
 			return dropped, err
 		}
-		total := used + uint64(max(j.spool(), 0))
+		arch, archList, err := j.archiveState(ctx)
+		if err != nil {
+			return dropped, err
+		}
+		total := used + uint64(max(j.spool(), 0)) + arch
 		if total <= limit {
 			return dropped, nil
 		}
+		// 1) En eski silinebilir arşivi sil.
+		deleted := false
+		for _, a := range archList {
+			if keptArch[a.ID] {
+				continue
+			}
+			switch derr := j.Archiver.Delete(ctx, a.ID); {
+			case derr == nil:
+				deleted = true
+				j.log.Warn("disk sınırı aşıldı, en eski arşiv silinmiş işaretlendi",
+					"reason", "disk sınırı", "archive", a.ID, "used", total, "cap", limit)
+			case errors.Is(derr, ErrPinned), errors.Is(derr, ErrActive), errors.Is(derr, ErrNotFound):
+				keptArch[a.ID] = true
+				continue
+			default:
+				return dropped, fmt.Errorf("arşiv %s silinemedi: %w", a.ID, derr)
+			}
+			break
+		}
+		if deleted {
+			continue // List silineni göstermez; kullanım yeniden hesaplanır
+		}
+		// 2) Silinecek arşiv yok: en eski canlı partition'ı arşivlemeden düşür.
 		parts, err := j.db.Partitions(ctx)
 		if err != nil {
 			return dropped, err
@@ -194,7 +243,15 @@ func (j *Janitor) capPass(ctx context.Context) ([]string, error) {
 				"used", total, "cap", limit, "today", today)
 			return dropped, nil
 		}
-		// En eski, bugünden eski ve sabitlenmemiş (ya da sabiti dolmuş) partition.
+		pins := map[string]time.Time{}
+		if j.Pinned != nil {
+			p, perr := j.Pinned(ctx)
+			if perr != nil {
+				j.log.Error("pinned partitions could not be read; continuing under disk cap pressure", "err", perr)
+			} else {
+				pins = p
+			}
+		}
 		id, found := "", false
 		for _, p := range parts {
 			if p >= today {
@@ -203,12 +260,8 @@ func (j *Janitor) capPass(ctx context.Context) ([]string, error) {
 			if skipped[p] {
 				continue
 			}
-			skip, err := j.prepare(ctx, p, false)
-			if err != nil {
-				return dropped, err
-			}
-			if skip {
-				skipped[p] = true
+			if until, ok := pins[p]; ok && j.now().Before(until) {
+				skipped[p] = true // geri yüklenip sabitlenmiş
 				continue
 			}
 			id, found = p, true
@@ -226,30 +279,37 @@ func (j *Janitor) capPass(ctx context.Context) ([]string, error) {
 		if err := j.drop(ctx, id); err != nil {
 			return dropped, err
 		}
+		j.unpinDropped(ctx, id)
 		dropped = append(dropped, id)
-		j.log.Warn("disk sınırı aşıldı, en eski günlük partition silindi",
+		j.log.Error("disk sınırı aşıldı ve silinecek arşiv kalmadı: en eski günlük partition ARŞİVLENMEDEN silindi",
 			"reason", "disk sınırı", "partition", id, "used", total, "cap", limit, "janitor_drops", j.drops.Load())
 	}
 }
 
+// unpinDropped düşürülen partition için (varsa) sabitleme kaydını kaldırır.
+func (j *Janitor) unpinDropped(ctx context.Context, id string) {
+	if j.Archiver == nil {
+		return
+	}
+	if err := j.Archiver.Unpin(ctx, id); err != nil {
+		j.log.Warn("sabitleme kaydı kaldırılamadı", "partition", id, "err", err)
+	}
+}
+
 // prepare bir partition'ı düşürmeden önce çalışır. skip true ise partition düşürülmez.
-// Sabitlenmiş ve keep_until'i gelmemişse atlanır; sabiti dolmuşsa arşiv zaten var
-// olduğundan arşivlenmeden düşer. Aksi halde arşivleme açıksa arşivlenir: saklama
-// geçişinde (strict) hata düşürmeyi engeller ve döner; disk sınırında (güvenlik
-// supabı) hata ERROR olarak loglanır, sayılır ve düşürme sürer.
-func (j *Janitor) prepare(ctx context.Context, id string, strict bool) (skip bool, err error) {
+// Sabitlenmiş ve keep_until'i gelmemişse atlanır. Aksi halde (sabiti dolmuş olsa da) arşivleme
+// açıksa arşivlenir; arşiv zaten varsa bu işlem yapmaz. Saklama geçişinde (strict) arşiv hatası
+// düşürmeyi engeller ve ERROR olarak loglanır, sayılır. Disk sınırı geçişi prepare kullanmaz.
+func (j *Janitor) prepare(ctx context.Context, id string) (skip bool, err error) {
 	if j.Pinned != nil {
 		pins, perr := j.Pinned(ctx)
 		if perr != nil {
-			if strict {
-				return false, fmt.Errorf("pinned partitions could not be read: %w", perr)
-			}
-			j.log.Error("pinned partitions could not be read; continuing under disk cap pressure", "err", perr)
-		} else if until, ok := pins[id]; ok {
-			if j.now().Before(until) {
-				return true, nil
-			}
-			return false, nil // sabit doldu; arşiv zaten var
+			return false, fmt.Errorf("pinned partitions could not be read: %w", perr)
+		}
+		// Sabit dolduysa: arşiv silinmiş olabilir (archive_days, elle silme) ya da gün sonradan yeni
+		// satır almış olabilir; normal arşiv yoluna düşülür (Archive var olan arşivde işlem yapmaz).
+		if until, ok := pins[id]; ok && j.now().Before(until) {
+			return true, nil
 		}
 	}
 	if j.Archiver == nil || j.ArchiveOn == nil {
@@ -257,32 +317,47 @@ func (j *Janitor) prepare(ctx context.Context, id string, strict bool) (skip boo
 	}
 	on, oerr := j.ArchiveOn(ctx)
 	if oerr != nil {
-		if strict {
-			return false, fmt.Errorf("retention.archive could not be read: %w", oerr)
-		}
-		on = true // güvenli taraf: arşivlemeyi dene
+		return false, fmt.Errorf("retention.archive could not be read: %w", oerr)
 	}
 	if !on {
 		return false, nil
 	}
 	if aerr := j.Archiver.Archive(ctx, id); aerr != nil {
-		if strict {
-			return false, fmt.Errorf("partition %s could not be archived; not dropped: %w", id, aerr)
-		}
 		j.archiveFailures.Add(1)
-		j.log.Error("archive failed; dropping partition anyway because of disk cap pressure",
+		j.log.Error("partition could not be archived; not dropped (retention.raw_days)",
 			"partition", id, "err", aerr, "archive_failures", j.archiveFailures.Load())
+		return false, fmt.Errorf("partition %s could not be archived; not dropped: %w", id, aerr)
 	}
 	return false, nil
 }
 
-// prunePass retention.archive_days'ten eski arşivleri siler (sabitlenmişler atlanır).
-// Arşivler silinmiş işaretlenir (dosyaları host ajanı kaldırır); bir şey işaretlendiyse
-// PruneNotify geçiş sonunda bir kez çağrılır.
+// prunePass retention.archive_days'ten eski arşivleri siler (sabitlenmişler ve hâlâ logs'ta olanlar
+// atlanır; "eski" hem gün hem arşivin oluşturulma zamanı için geçerlidir, böylece yeni alınmış arşiv
+// aynı turda silinmez). Arşivler silinmiş işaretlenir; dosyalarını host ajanı kaldırır. Silinmiş
+// işaretli ama dosyası kalkmamış arşiv varsa (ajan meşgul/kapalıydı) PruneNotify her turda yeniden denenir.
 func (j *Janitor) prunePass(ctx context.Context) error {
-	if j.Archiver == nil || j.ArchiveDays == nil {
+	if j.Archiver == nil {
 		return nil
 	}
+	var perr error
+	if j.ArchiveDays != nil {
+		perr = j.expireArchives(ctx)
+	}
+	if j.PruneNotify != nil {
+		n, err := j.Archiver.PendingPrune(ctx)
+		if err != nil {
+			return errors.Join(perr, fmt.Errorf("bekleyen arşiv silmeleri okunamadı: %w", err))
+		}
+		if n > 0 {
+			if nerr := j.PruneNotify(ctx); nerr != nil {
+				j.log.Warn("archive-prune job could not be requested; retrying next pass", "pending", n, "err", nerr)
+			}
+		}
+	}
+	return perr
+}
+
+func (j *Janitor) expireArchives(ctx context.Context) error {
 	n, err := j.ArchiveDays(ctx)
 	if err != nil {
 		return fmt.Errorf("retention.archive_days could not be read: %w", err)
@@ -294,26 +369,18 @@ func (j *Janitor) prunePass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cutoff := j.now().UTC().AddDate(0, 0, -int(n)).Format("20060102")
-	marked := 0
-	defer func() {
-		if marked == 0 || j.PruneNotify == nil {
-			return
-		}
-		if nerr := j.PruneNotify(ctx); nerr != nil {
-			j.log.Warn("archive-prune job could not be requested; files are removed on the next prune run", "err", nerr)
-		}
-	}()
+	now := j.now().UTC()
+	cutoff := now.AddDate(0, 0, -int(n)).Format("20060102")
+	cutoffT := now.AddDate(0, 0, -int(n))
 	for i := len(list) - 1; i >= 0; i-- { // en eskiden başla
 		a := list[i]
-		if a.ID >= cutoff || a.Restored {
+		if a.ID >= cutoff || a.Restored || a.CreatedAt.After(cutoffT) {
 			continue
 		}
 		switch err := j.Archiver.Delete(ctx, a.ID); {
 		case err == nil:
-			marked++
 			j.log.Warn("archive expired and marked deleted", "partition", a.ID, "archive_days", n)
-		case errors.Is(err, ErrPinned), errors.Is(err, ErrNotFound):
+		case errors.Is(err, ErrPinned), errors.Is(err, ErrActive), errors.Is(err, ErrNotFound):
 		default:
 			return fmt.Errorf("archive %s could not be deleted: %w", a.ID, err)
 		}

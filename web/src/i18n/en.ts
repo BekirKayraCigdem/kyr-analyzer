@@ -745,7 +745,7 @@ export const en: Record<TKey, string> = {
   "storage.restore.pending": "Restoring…",
   "storage.restore.done": "{day} restored; it will be kept until {date}.",
   "storage.release": "Send back to archive",
-  "storage.release.done": "{day} sent back to the archive.",
+  "storage.release.done": "{day} was removed from the database and stays in the archive. You can restore it again if needed.",
   "storage.delete": "Delete",
   "storage.delete.title": "Delete archive {day}",
   "storage.delete.body": "The archive of {day} is permanently deleted. This cannot be undone.",
@@ -753,6 +753,8 @@ export const en: Record<TKey, string> = {
   "storage.delete.done": "Archive {day} deleted.",
   "storage.delete.queued": "Archive deletion queued",
   "storage.err.exists": "This day is already in the database",
+  "storage.err.restoring": "A restore of this day is already in progress",
+  "storage.err.deleteBlocked": "This archive cannot be deleted while its day is restored or still in the database. Send it back to the archive first.",
   "storage.err.generic": "The action could not be completed: {msg}",
   "storage.rowActions": "Actions for {day}",
 };

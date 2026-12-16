@@ -231,4 +231,54 @@ describe("StorageTab arşiv kartı", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Arşivi sil" }));
     await waitFor(() => expect(toastFn.success).toHaveBeenCalledWith("Arşiv silme sıraya alındı"));
   });
+
+  it("release toast'ı günün veritabanından kaldırıldığını söyler (TR)", async () => {
+    setup({ onPost: () => new Response(null, { status: 204 }) });
+    await screen.findByText("2026-12-07");
+    fireEvent.click(within(row("20261207")).getByRole("button", { name: "Arşive geri gönder" }));
+    await waitFor(() => expect(toastFn.success).toHaveBeenCalledWith("2026-12-07 günü veritabanından kaldırıldı; arşivde duruyor. Gerekirse yeniden geri yükleyebilirsiniz."));
+  });
+
+  it("EN: release toast'ı", async () => {
+    localStorage.setItem("kyr.lang", "en");
+    setup({ onPost: () => new Response(null, { status: 204 }) });
+    await screen.findByText("2026-12-07");
+    fireEvent.click(within(row("20261207")).getByRole("button", { name: "Send back to archive" }));
+    await waitFor(() => expect(toastFn.success).toHaveBeenCalledWith("2026-12-07 was removed from the database and stays in the archive. You can restore it again if needed."));
+  });
+
+  it("restore 409 'in progress' ayrı mesaj gösterir (TR/EN)", async () => {
+    setup({ onPost: () => err(409, "a restore of this day is already in progress") });
+    await screen.findByText("2026-12-08");
+    fireEvent.click(within(row("20261208")).getByRole("button", { name: "Geri yükle" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Günü geri yükle" }));
+    await waitFor(() => expect(toastFn.error).toHaveBeenCalledWith("Bu günün geri yüklemesi zaten sürüyor"));
+  });
+
+  it("EN: restore 409 'in progress'", async () => {
+    localStorage.setItem("kyr.lang", "en");
+    setup({ onPost: () => err(409, "a restore of this day is already in progress") });
+    await screen.findByText("2026-12-08");
+    fireEvent.click(within(row("20261208")).getByRole("button", { name: "Restore" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Restore day" }));
+    await waitFor(() => expect(toastFn.error).toHaveBeenCalledWith("A restore of this day is already in progress"));
+  });
+
+  it("silme 409'u 'zaten veritabanında' yerine silinemez mesajını gösterir", async () => {
+    setup({ onDelete: () => err(409, "partition is active in logs") });
+    await screen.findByText("2026-12-08");
+    fireEvent.click(within(row("20261208")).getByRole("button", { name: "Sil" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Arşivi sil" }));
+    await waitFor(() => expect(toastFn.error).toHaveBeenCalledWith(expect.stringContaining("arşivi silinemez")));
+    expect(toastFn.error).not.toHaveBeenCalledWith("Bu gün zaten veritabanında");
+  });
+
+  it("EN: silme 409 mesajı", async () => {
+    localStorage.setItem("kyr.lang", "en");
+    setup({ onDelete: () => err(409, "partition is active in logs") });
+    await screen.findByText("2026-12-08");
+    fireEvent.click(within(row("20261208")).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete archive" }));
+    await waitFor(() => expect(toastFn.error).toHaveBeenCalledWith(expect.stringContaining("cannot be deleted")));
+  });
 });

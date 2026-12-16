@@ -130,6 +130,10 @@ func TestHooks_CompressionLevel(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
 	h := hookByKey(t, DDLHooks(conn), "compression.level")
+	// Migration 0015 codec'leri varsayılana sıfırlar; _applied eşit olsa da yeniden uygulanmalı.
+	if !h.Local {
+		t.Fatal("compression.level Local olmalı (migration 0015 seviye 9'u sessizce geri alırdı)")
+	}
 	if err := h.Apply(ctx, "9"); err != nil {
 		t.Fatal(err)
 	}

@@ -147,17 +147,25 @@ backup:
 	$(COMPOSE) exec -T clickhouse sh -c 'ls -1 $(BACKUP_DIR)/kyr-*.zip 2>/dev/null | sort -r | tail -n +$$(($$1+1)) | xargs -r rm --' sh "$$KEEP"
 
 # Silinmiş (archives.deleted=1) logs arşivlerinin dosyalarını kaldırır. Yalnız ^[0-9]{8}$ kimlikleri için
-# data/clickhouse/backups/archive/logs-<id>.zip silinir; symlink ve başka hiçbir yol izlenmez/silinmez.
-# Idempotent: dosya yoksa sessizce geçer. Host ajanı `archive-prune` işiyle root olarak çalıştırır.
+# data/clickhouse/backups/archive/logs-<id>.zip silinir; symlink ve başka hiçbir yol izlenmez/silinmez
+# (data/clickhouse/backups'ın gerçek yolu beklenen yola eşit olmalı). Idempotent: dosya yoksa sessizce geçer.
+# Dosyası kalkan (ya da zaten olmayan) kimlikler archives'te deleted=2 (temizlendi) işaretlenir; janitor
+# deleted=1 satır kaldığı sürece bu işi yeniden ister. Host ajanı `archive-prune` işiyle root olarak çalıştırır.
+# Sorgular kyr veritabanını açıkça belirtir (kyr kullanıcısının varsayılan veritabanı default'tur).
 archive-prune:
-	@ids=$$($(CH_CLI) -q "SELECT partition FROM archives FINAL WHERE deleted = 1 ORDER BY partition") || exit 1; \
-	dir=data/clickhouse/backups/archive; rc=0; \
-	[ -d "$$dir" ] && [ ! -L "$$dir" ] || { echo "arşiv dizini yok, silinecek bir şey yok"; exit 0; }; \
+	@ids=$$($(CH_CLI) -q "SELECT partition FROM kyr.archives FINAL WHERE deleted = 1 ORDER BY partition") || exit 1; \
+	dir=data/clickhouse/backups/archive; rc=0; have=0; \
+	if [ -d data/clickhouse/backups ]; then \
+		[ "$$(cd data/clickhouse/backups && pwd -P)" = "$$(pwd -P)/data/clickhouse/backups" ] || { echo "data/clickhouse/backups gerçek yol değil (symlink?); işlem iptal" >&2; exit 1; }; \
+		if [ -d "$$dir" ] && [ ! -L "$$dir" ]; then have=1; \
+		elif [ -e "$$dir" ] || [ -L "$$dir" ]; then echo "arşiv dizini güvenli değil; işlem iptal" >&2; exit 1; fi; \
+	fi; \
 	for id in $$ids; do \
 		printf '%s' "$$id" | grep -Eq '^[0-9]{8}$$' || { echo "geçersiz kimlik atlandı: $$id" >&2; continue; }; \
 		f="$$dir/logs-$$id.zip"; \
 		if [ -L "$$f" ]; then echo "symlink atlandı: $$f" >&2; rc=1; continue; fi; \
-		if [ -f "$$f" ]; then unlink "$$f" && echo "arşiv silindi: logs-$$id.zip" || rc=1; fi; \
+		if [ "$$have" = 1 ] && [ -f "$$f" ]; then unlink "$$f" && echo "arşiv silindi: logs-$$id.zip" || { rc=1; continue; }; fi; \
+		$(CH_CLI) -q "INSERT INTO kyr.archives (partition, created_at, bytes, deleted) VALUES ('$$id', now64(3), 0, 2)" || rc=1; \
 	done; exit $$rc
 
 # Mevcut yedekleri listeler (en yeni en altta).

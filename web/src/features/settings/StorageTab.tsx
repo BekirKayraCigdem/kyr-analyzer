@@ -104,9 +104,14 @@ function useStorageQuery() {
 
 function useActionError() {
   const { t, lang } = useT();
-  return (e: unknown) => {
-    if (e instanceof ApiError && e.status === 409) toast.error(t("storage.err.exists"));
-    else toast.error(t("storage.err.generic", { msg: e instanceof ApiError ? translateServerMessage(e.message, lang) : String(e) }));
+  // 409'un anlamı uç noktaya göre değişir (restore: gün zaten veritabanında / geri yükleme sürüyor;
+  // release: geri yükleme sürüyor; delete: gün sabitli ya da hâlâ veritabanında).
+  return (e: unknown, kind: "restore" | "release" | "delete") => {
+    if (e instanceof ApiError && e.status === 409) {
+      if (/in progress/i.test(e.message)) toast.error(t("storage.err.restoring"));
+      else if (kind === "delete") toast.error(t("storage.err.deleteBlocked"));
+      else toast.error(t("storage.err.exists"));
+    } else toast.error(t("storage.err.generic", { msg: e instanceof ApiError ? translateServerMessage(e.message, lang) : String(e) }));
   };
 }
 
@@ -141,7 +146,7 @@ function RestoreDialog({ row, onClose, onDone }: { row: ArchiveRow | null; onClo
       onDone();
       onClose();
     } catch (err) {
-      fail(err);
+      fail(err, "restore");
       onDone();
       if (err instanceof ApiError && err.status === 409) onClose();
     } finally {
@@ -189,7 +194,7 @@ function DeleteDialog({ row, onClose, onDone }: { row: ArchiveRow | null; onClos
       onDone();
       onClose();
     } catch (err) {
-      fail(err);
+      fail(err, "delete");
       onDone();
     } finally {
       setBusy(false);
@@ -239,7 +244,7 @@ function ArchiveCard({ onOpenRetention }: { onOpenRetention: () => void }) {
       await apiPost(`/api/archives/${r.id}/release`);
       toast.success(t("storage.release.done", { day: r.day }));
     } catch (e) {
-      fail(e);
+      fail(e, "release");
     } finally {
       setReleasing(null);
       refresh();

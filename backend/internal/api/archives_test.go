@@ -31,7 +31,15 @@ func (f *fakeArchives) RestorePinned(_ context.Context, id string, until time.Ti
 	f.restored, f.until = id, until
 	return nil
 }
-func (f *fakeArchives) Release(_ context.Context, id string) error { f.released = id; return nil }
+func (f *fakeArchives) Release(_ context.Context, id string) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.released = id
+	return nil
+}
+func (f *fakeArchives) Unpin(context.Context, string) error       { return nil }
+func (f *fakeArchives) PendingPrune(context.Context) (int, error) { return 0, nil }
 func (f *fakeArchives) Pinned(context.Context) (map[string]time.Time, error) {
 	return nil, nil
 }
@@ -102,7 +110,7 @@ func TestArchivesAPI_Restore(t *testing.T) {
 			t.Errorf("%s %s = %d", c.id, c.body, w.Code)
 		}
 	}
-	for err, code := range map[error]int{retention.ErrActive: 409, retention.ErrNotFound: 404} {
+	for err, code := range map[error]int{retention.ErrActive: 409, retention.ErrRestoring: 409, retention.ErrNotFound: 404} {
 		e.arch.err = err
 		if w := e.do("POST", "/api/archives/20261208/restore", jsonCT, `{"keep_days":3}`, ck); w.Code != code {
 			t.Errorf("%v = %d", err, w.Code)
@@ -116,12 +124,18 @@ func TestArchivesAPI_ReleaseDeleteAndIDValidation(t *testing.T) {
 	if w := e.do("POST", "/api/archives/20261208/release", "", "", ck); w.Code != 204 || e.arch.released != "20261208" {
 		t.Fatalf("release = %d", w.Code)
 	}
+	// Release hataları: kilit (restore sürüyor) 409.
+	e.arch.err = retention.ErrRestoring
+	if w := e.do("POST", "/api/archives/20261208/release", "", "", ck); w.Code != 409 {
+		t.Fatalf("release restoring = %d", w.Code)
+	}
+	e.arch.err = nil
 	// Ajan yok (status.json yok): satır işaretlenir, 202 pending:true.
 	w := e.do("DELETE", "/api/archives/20261208", "", "", ck)
 	if w.Code != 202 || e.arch.deleted != "20261208" || !strings.Contains(w.Body.String(), `{"data":{"pending":true}}`) {
 		t.Fatalf("delete (ajan yok) = %d %s", w.Code, w.Body)
 	}
-	for err, code := range map[error]int{retention.ErrPinned: 409, retention.ErrNotFound: 404} {
+	for err, code := range map[error]int{retention.ErrPinned: 409, retention.ErrActive: 409, retention.ErrNotFound: 404} {
 		e.arch.err = err
 		if w := e.do("DELETE", "/api/archives/20261208", "", "", ck); w.Code != code {
 			t.Errorf("%v = %d", err, w.Code)

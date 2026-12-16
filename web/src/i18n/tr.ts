@@ -743,7 +743,7 @@ export const tr = {
   "storage.restore.pending": "Geri yükleniyor…",
   "storage.restore.done": "{day} günü geri yüklendi; {date}'e kadar tutulacak.",
   "storage.release": "Arşive geri gönder",
-  "storage.release.done": "{day} günü arşive geri gönderildi.",
+  "storage.release.done": "{day} günü veritabanından kaldırıldı; arşivde duruyor. Gerekirse yeniden geri yükleyebilirsiniz.",
   "storage.delete": "Sil",
   "storage.delete.title": "{day} arşivini sil",
   "storage.delete.body": "{day} günü arşivi kalıcı olarak silinir. Bu işlem geri alınamaz.",
@@ -751,6 +751,8 @@ export const tr = {
   "storage.delete.done": "{day} arşivi silindi.",
   "storage.delete.queued": "Arşiv silme sıraya alındı",
   "storage.err.exists": "Bu gün zaten veritabanında",
+  "storage.err.restoring": "Bu günün geri yüklemesi zaten sürüyor",
+  "storage.err.deleteBlocked": "Gün geri yüklenip sabitlendiği ya da hâlâ veritabanında olduğu için arşivi silinemez. Önce arşive geri gönderin.",
   "storage.err.generic": "İşlem tamamlanamadı: {msg}",
   "storage.rowActions": "{day} için işlemler",
 } as const;

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -20,14 +21,20 @@ type Archiver interface {
 	Restore(ctx context.Context, id string) error
 	// RestorePinned partition'ı önce sabitler, sonra geri yükler; başarısızlıkta sabitlemeyi kaldırır.
 	RestorePinned(ctx context.Context, id string, keepUntil time.Time) error
-	// Release sabitlemeyi hemen kaldırır (arşiv durur).
+	// Release sabitlemeyi kaldırır ve partition'ı hemen düşürür (arşiv durur). Arşiv kaydı yoksa
+	// ya da gün bugün/sonrasıysa veri düşürülmez, yalnız sabitleme kalkar.
 	Release(ctx context.Context, id string) error
+	// Unpin yalnız sabitlemeyi kaldırır (partition zaten düşürüldükten sonra janitor çağırır).
+	Unpin(ctx context.Context, id string) error
+	// PendingPrune silinmiş işaretli ama dosyası henüz kaldırılmamış arşiv sayısıdır.
+	PendingPrune(ctx context.Context) (int, error)
 	// Pinned etkin sabitlemeleri (partition -> keep_until) döner; süresi geçmiş olanlar dahildir.
 	Pinned(ctx context.Context) (map[string]time.Time, error)
 	// List arşivleri en yeniden eskiye döner.
 	List(ctx context.Context) ([]ArchiveInfo, error)
 	// Delete arşivi silinmiş olarak işaretler (listeden hemen kalkar); dosyayı host ajanının
-	// archive-prune işi kaldırır. Sabitlenmiş arşiv için ErrPinned.
+	// archive-prune işi kaldırır. Sabitlenmiş arşiv için ErrPinned, partition hâlâ logs'ta
+	// etkinse ErrActive (arşivi silmek veriyi arşivsiz bırakırdı).
 	Delete(ctx context.Context, id string) error
 }
 
@@ -42,11 +49,44 @@ type ArchiveInfo struct {
 }
 
 var (
-	ErrBadID    = errors.New("invalid archive id")
-	ErrNotFound = errors.New("archive not found")
-	ErrActive   = errors.New("partition is active in logs")
-	ErrPinned   = errors.New("archive is restored and pinned")
+	ErrBadID     = errors.New("invalid archive id")
+	ErrNotFound  = errors.New("archive not found")
+	ErrActive    = errors.New("partition is active in logs")
+	ErrPinned    = errors.New("archive is restored and pinned")
+	ErrRestoring = errors.New("a restore of this day is already in progress")
+	// ErrExists arşiv dosyası var ama kaydı yok; tamamlanmış olduğu doğrulanamaz.
+	ErrExists = errors.New("archive file already exists but is not recorded")
 )
+
+// restoreTimeout bir restore'un üst süresidir; istek iptal edilse de (istemci/proxy kopması)
+// sunucu tarafındaki RESTORE sürebileceğinden bağlam isteğe bağlı değildir.
+const restoreTimeout = 10 * time.Minute
+
+// idLock kimlik başına süreç içi karşılıklı dışlama sağlar.
+type idLock struct {
+	mu sync.Mutex
+	m  map[string]struct{}
+}
+
+// tryLock id kilitliyse false döner; aksi halde kilitler.
+func (l *idLock) tryLock(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, busy := l.m[id]; busy {
+		return false
+	}
+	if l.m == nil {
+		l.m = map[string]struct{}{}
+	}
+	l.m[id] = struct{}{}
+	return true
+}
+
+func (l *idLock) unlock(id string) {
+	l.mu.Lock()
+	delete(l.m, id)
+	l.mu.Unlock()
+}
 
 var idRe = regexp.MustCompile(`^\d{8}$`)
 
@@ -74,8 +114,9 @@ func isCHCode(err error, code int32) bool {
 
 // CHArchiver Archiver'ın ClickHouse uygulamasıdır.
 type CHArchiver struct {
-	conn driver.Conn
-	now  func() time.Time
+	conn  driver.Conn
+	now   func() time.Time
+	locks idLock // eşzamanlı restore/release'e karşı
 }
 
 func NewCHArchiver(conn driver.Conn) *CHArchiver {
@@ -131,8 +172,13 @@ func (a *CHArchiver) Archive(ctx context.Context, id string) error {
 		_ = a.conn.QueryRow(ctx, "SELECT compressed_size FROM system.backups WHERE id = ?", bid).Scan(&size)
 		return a.record(ctx, id, size)
 	case isCHCode(err, codeBackupAlreadyExists):
-		// Dosya var ama kayıt yok (ör. kayıt yazılamadan çökme): kaydı onar.
-		return a.record(ctx, id, 0)
+		// Dosya var ama kayıt yok: yarım kalmış (ör. OOM/yeniden başlatma) bir zip olabilir, sağlam
+		// olduğu doğrulanamaz. Kayıt yazılmaz ve partition düşürülmez; operatör dosyayı kaldırmalı
+		// (silinmiş işaretli arşivlerin dosyası archive-prune ile kalkar).
+		if ok, herr := a.has(ctx, id); herr == nil && ok {
+			return nil
+		}
+		return fmt.Errorf("archive %s: %w: %s", id, ErrExists, archivePath(id))
 	default:
 		return fmt.Errorf("archive %s: %w", id, err)
 	}
@@ -163,7 +209,7 @@ func (a *CHArchiver) Restore(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	q := fmt.Sprintf("RESTORE TABLE `%s`.logs PARTITIONS '%s' FROM Disk('backups','%s') SETTINGS allow_non_empty_tables=1", db, id, archivePath(id))
+	q := fmt.Sprintf("RESTORE TABLE `%s`.logs PARTITIONS '%s' FROM Disk('backups','%s') SETTINGS allow_non_empty_tables=1, allow_different_table_def=1", db, id, archivePath(id))
 	var bid, status string
 	if err := a.conn.QueryRow(ctx, q).Scan(&bid, &status); err != nil {
 		if isCHCode(err, codeBackupNotFound) {
@@ -181,6 +227,14 @@ func (a *CHArchiver) RestorePinned(ctx context.Context, id string, keepUntil tim
 	if !ValidID(id) {
 		return ErrBadID
 	}
+	if !a.locks.tryLock(id) {
+		return ErrRestoring
+	}
+	defer a.locks.unlock(id)
+	// İstemci kopsa da sunucudaki RESTORE sürer: bağlamı isteğe bağlamayız. Kilit RESTORE bitene
+	// dek tutulur, tekrar deneme ErrRestoring alır.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
+	defer cancel()
 	if ok, err := a.has(ctx, id); err != nil {
 		return err
 	} else if !ok {
@@ -196,7 +250,7 @@ func (a *CHArchiver) RestorePinned(ctx context.Context, id string, keepUntil tim
 		return err
 	}
 	if err := a.Restore(ctx, id); err != nil {
-		_ = a.pin(context.WithoutCancel(ctx), id, keepUntil, 1)
+		_ = a.pin(ctx, id, keepUntil, 1)
 		return err
 	}
 	return nil
@@ -207,11 +261,52 @@ func (a *CHArchiver) pin(ctx context.Context, id string, keepUntil time.Time, de
 		id, a.now().UTC(), keepUntil.UTC(), deleted)
 }
 
-func (a *CHArchiver) Release(ctx context.Context, id string) error {
+func (a *CHArchiver) Unpin(ctx context.Context, id string) error {
 	if !ValidID(id) {
 		return ErrBadID
 	}
 	return a.pin(ctx, id, a.now().UTC(), 1)
+}
+
+// Release partition'ı hemen düşürür (raw_days=0 ya da sınır altında janitor ona hiç ulaşmazdı), sonra
+// sabitlemeyi kaldırır. Düşürme yalnız arşiv kaydı varsa ve gün bugünden eskiyse yapılır.
+func (a *CHArchiver) Release(ctx context.Context, id string) error {
+	if !ValidID(id) {
+		return ErrBadID
+	}
+	if !a.locks.tryLock(id) {
+		return ErrRestoring
+	}
+	defer a.locks.unlock(id)
+	if id < a.now().UTC().Format("20060102") {
+		if ok, err := a.has(ctx, id); err != nil {
+			return err
+		} else if ok {
+			act, err := a.active(ctx, id)
+			if err != nil {
+				return err
+			}
+			if act {
+				db, err := a.db(ctx)
+				if err != nil {
+					return err
+				}
+				// id doğrulandı (8 rakam); db ClickHouse'tan gelir.
+				if err := a.conn.Exec(ctx, fmt.Sprintf("ALTER TABLE `%s`.logs DROP PARTITION ID '%s'", db, id)); err != nil {
+					return fmt.Errorf("release %s: partition could not be dropped: %w", id, err)
+				}
+			}
+		}
+	}
+	return a.pin(ctx, id, a.now().UTC(), 1)
+}
+
+// PendingPrune silinmiş işaretli (deleted=1) arşiv sayısıdır; dosya kaldırılınca archive-prune
+// satırı deleted=2 (temizlendi) yapar.
+func (a *CHArchiver) PendingPrune(ctx context.Context) (int, error) {
+	var n uint64
+	err := a.conn.QueryRow(ctx, "SELECT count() FROM archives FINAL WHERE deleted = 1").Scan(&n)
+	return int(n), err
 }
 
 func (a *CHArchiver) Pinned(ctx context.Context) (map[string]time.Time, error) {
@@ -285,6 +380,12 @@ func (a *CHArchiver) Delete(ctx context.Context, id string) error {
 	}
 	if until, ok := pins[id]; ok && a.now().Before(until) {
 		return ErrPinned
+	}
+	// Partition hâlâ logs'taysa (ör. sabiti dolmuş geri yükleme) arşivi silmek veriyi arşivsiz bırakır.
+	if act, err := a.active(ctx, id); err != nil {
+		return err
+	} else if act {
+		return ErrActive
 	}
 	// Daha yeni created_at önceki satırın yerine geçer (ReplacingMergeTree sürümü).
 	return a.conn.Exec(ctx, "INSERT INTO archives (partition, created_at, bytes, deleted) VALUES (?, ?, 0, 1)", id, a.now().UTC())
