@@ -102,6 +102,40 @@ func (e *Evaluator) Feed() Feed {
 	return f
 }
 
+func (e *Evaluator) feedHas(key string) bool {
+	e.feedMu.Lock()
+	defer e.feedMu.Unlock()
+	_, ok := e.feedActive[key]
+	return ok
+}
+
+func (e *Evaluator) feedTitle(key string) string {
+	e.feedMu.Lock()
+	defer e.feedMu.Unlock()
+	return e.feedActive[key].Title
+}
+
+// resolvable kuralın durumdaki ve akışta etkin anahtarlarını sıralı verir.
+func (e *Evaluator) resolvable(id string) []string {
+	set := map[string]bool{}
+	for _, k := range e.ruleKeys(id) {
+		set[k] = true
+	}
+	e.feedMu.Lock()
+	for k := range e.feedActive {
+		if k == id || strings.HasPrefix(k, id+":") {
+			set[k] = true
+		}
+	}
+	e.feedMu.Unlock()
+	ks := make([]string, 0, len(set))
+	for k := range set {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
+}
+
 // record gönderilmiş bir FIRING/RESOLVED kararını akışa yazar.
 // track true ise anahtar etkin listesine girer (firing) veya çıkar (resolved).
 func (e *Evaluator) record(ev FeedEvent, track bool) {
@@ -260,16 +294,29 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		if firing {
 			title = st.title // çözüldü mesajı için ilk başlık korunur
 		}
-		if e.send(ctx, ns, "🔴 FIRING · "+a.title+"\n"+a.detail) {
-			e.state[key] = alertState{title: title, lastSent: now}
+		// Akış: bölüm başına bir kez, gönderim sonucundan bağımsız kaydedilir.
+		// Yeniden denenen (gönderilemeyen) anahtar zaten etkindir; tekrar yazılmaz.
+		if !firing && !e.feedHas(key) {
 			e.record(FeedEvent{Key: key, Rule: id, Title: a.title, State: "firing", At: now}, true)
 		}
+		sent := e.send(ctx, ns, "🔴 FIRING · "+a.title+"\n"+a.detail)
+		if sent || len(ns) == 0 { // bildirici yoksa yeniden deneme fırtınası olmasın
+			e.state[key] = alertState{title: title, lastSent: now}
+			if firing {
+				e.record(FeedEvent{Key: key, Rule: id, Title: a.title, State: "firing", At: now}, true)
+			}
+		}
 	}
-	for _, key := range e.ruleKeys(id) {
+	for _, key := range e.resolvable(id) {
 		if _, still := act[key]; still {
 			continue
 		}
-		st := e.state[key]
+		st, sentFiring := e.state[key]
+		if !sentFiring {
+			// Hiç gönderilemeden kapanan bölüm: yalnız akışta kapanır.
+			e.record(FeedEvent{Key: key, Rule: id, Title: e.feedTitle(key), State: "resolved", At: now}, true)
+			continue
+		}
 		delete(e.state, key)
 		e.lastResolved[key] = now
 		e.send(ctx, ns, "🟢 RESOLVED · "+st.title)

@@ -347,3 +347,41 @@ func TestEval_FeedCap(t *testing.T) {
 		t.Fatalf("events = %d, want 100", n)
 	}
 }
+
+func TestEval_FeedNoNotifiersRecordsOnce(t *testing.T) {
+	h := newHarness(t)
+	h.ev = NewEvaluator(h.src, func() Config { return h.cfg }, func(Config) []Notifier { return nil },
+		func() time.Time { return h.now }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.only(RuleDeviceSilent)
+	h.src.devs = []store.DeviceRow{{Devid: "A", Devname: "FG100", LastSeen: h.now.Add(-12 * time.Minute), Status: "active"}}
+	for i := 0; i < 3; i++ {
+		h.tick()
+		h.now = h.now.Add(time.Minute)
+		h.src.devs[0].LastSeen = h.now.Add(-12 * time.Minute)
+	}
+	f := h.ev.Feed()
+	if len(f.Active) != 1 || len(f.Events) != 1 || f.Events[0].State != "firing" || f.Active[0].Key != "device_silent:A" {
+		t.Fatalf("feed = %+v", f)
+	}
+}
+
+func TestEval_FeedAllNotifiersFailRecordsOnceRetriesSend(t *testing.T) {
+	h := newHarness(t)
+	cnt := &countNotifier{}
+	h.ev = NewEvaluator(h.src, func() Config { return h.cfg }, func(Config) []Notifier { return []Notifier{cnt} },
+		func() time.Time { return h.now }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.only(RuleCollectorDown)
+	h.src.sys.CollectorAlive = false
+	for i := 0; i < 3; i++ {
+		h.tick()
+		h.now = h.now.Add(time.Minute)
+	}
+	f := h.ev.Feed()
+	if cnt.n != 3 || len(f.Events) != 1 || len(f.Active) != 1 {
+		t.Fatalf("sends=%d feed=%+v", cnt.n, f)
+	}
+}
+
+type countNotifier struct{ n int }
+
+func (c *countNotifier) Send(context.Context, string) error { c.n++; return errors.New("down") }
