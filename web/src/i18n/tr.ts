@@ -708,6 +708,7 @@ export const tr = {
   "settings.def.retention.archive_days.help": "Bu süreden eski arşivler kalıcı olarak silinir. 0 sınırsız demektir.",
   "storage.summary": "Ortalama günde {logs} log geliyor ve {bytes} yer kaplıyor; mevcut sınırla yaklaşık {days} gün ham log saklanabilir.",
   "storage.summaryNone": "Tahmin için en az bir günlük veri gerekiyor.",
+  "storage.archiveFailures": "Son 24 saatte arşivleme {n} kez başarısız oldu. Arşivleme başarılı olana kadar eski bölümler silinmez; collector günlüğünü kontrol edin.",
   "storage.stat.ratio": "Sıkıştırma oranı",
   "storage.stat.perLog": "Log başına",
   "storage.stat.perDay": "Günlük log",

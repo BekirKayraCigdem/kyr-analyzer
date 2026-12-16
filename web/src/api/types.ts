@@ -100,6 +100,8 @@ export type SystemInfo = {
 
 export type LogRow = Record<string, unknown>;
 
+export type LogCount = { total: number | null };
+
 export type LogPage = { rows: LogRow[]; next: string };
 
 export type SettingKind = "int" | "bool" | "enum" | "rules";
@@ -163,6 +165,7 @@ export type StorageInfo = {
   rate: { days: number; logs_per_day: number; bytes_per_day: number };
   disk: { free: number; total: number; cap: number };
   estimate: { raw_days_fit: number | null; logs_fit: number | null; archive_bytes_per_day: number | null };
+  archive_failures_24h: number;
 };
 
 export type TypeCount = { type: string; subtype: string; count: number };

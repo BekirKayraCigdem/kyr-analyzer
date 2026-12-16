@@ -710,6 +710,7 @@ export const en: Record<TKey, string> = {
   "settings.def.retention.archive_days.help": "Archives older than this are permanently deleted. 0 means unlimited.",
   "storage.summary": "On average {logs} logs arrive per day and take {bytes}; with the current limit about {days} days of raw logs can be kept.",
   "storage.summaryNone": "At least one day of data is needed for an estimate.",
+  "storage.archiveFailures": "Archiving failed {n} times in the last 24 hours. Old partitions are kept until archiving succeeds; check the collector log.",
   "storage.stat.ratio": "Compression ratio",
   "storage.stat.perLog": "Per log",
   "storage.stat.perDay": "Logs per day",

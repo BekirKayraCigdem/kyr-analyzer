@@ -5,7 +5,7 @@ import { translateServerMessage } from "../../i18n/serverMessages";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { apiGet, ApiError } from "../../api/client";
-import type { LogPage } from "../../api/types";
+import type { LogCount, LogPage } from "../../api/types";
 import { VirtualTable } from "../../components/VirtualTable";
 import { filterToApiParams, parseFilter } from "../../lib/filter";
 import { columnLabel, logQueryToApiParams, logQueryToSearch, parseLogQuery, type FieldFilter, type LogQueryState } from "../../lib/logQuery";
@@ -28,11 +28,17 @@ import { ColumnPicker } from "./ColumnPicker";
 import { FilterBar } from "./FilterBar";
 import { LogDetail } from "./LogDetail";
 import { LogTabs } from "./LogTabs";
-import { parseSub, tabById, tabCount, tabFields } from "./tabs";
-import { useLogCounts } from "./useLogCounts";
+import { parseSub, tabById, tabFields } from "./tabs";
 
 const PAGE_SIZES = [25, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
+
+// URL'deki ps yalnız izin verilen boyutlardan biriyse geçerlidir; aksi halde varsayılan.
+function parsePageSize(raw: string | null): number {
+  const n = Number(raw);
+  if (String(n) !== raw) return DEFAULT_PAGE_SIZE;
+  return PAGE_SIZES.includes(n) ? n : DEFAULT_PAGE_SIZE;
+}
 const MONO_COLS = new Set([
   "ts", "received_at", "srcport", "dstport", "trans_port", "proto", "sessionid", "policyid", "logid", "devid",
   "duration", "sentbyte", "rcvdbyte", "sentpkt", "rcvdpkt", "crscore", "src_asn", "dst_asn",
@@ -73,8 +79,18 @@ const rowKey = (r: Record<string, unknown>) => String(r.id);
 
 export function LogsPage() {
   const { t, lang } = useT();
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useSearchParams();
+  const pageSize = parsePageSize(search.get("ps"));
+  const setPageSize = useCallback(
+    (n: number) =>
+      setSearch((prev) => {
+        const p = new URLSearchParams(prev);
+        if (n === DEFAULT_PAGE_SIZE) p.delete("ps");
+        else p.set("ps", String(n));
+        return p;
+      }),
+    [setSearch],
+  );
   const state = useMemo(() => parseLogQuery(search), [search]);
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -100,6 +116,7 @@ export function LogsPage() {
   const searchKey = useMemo(() => {
     const p = new URLSearchParams(search);
     p.delete("ip");
+    p.delete("ps");
     return p.toString();
   }, [search]);
   const now = useMemo(() => Date.now(), [searchKey, refreshTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -115,7 +132,6 @@ export function LogsPage() {
   }, [state, searchKey, now, tab, sub]);
   const key = `${params.toString()}|${pageSize}`;
   const { filter, setCustomRange, setDevids } = useGlobalFilter();
-  const counts = useLogCounts();
   const [facetsOpen, setFacetsOpen] = useState(true);
   const facetInclude = useCallback(
     (field: string, value: string) => (field === "devid" ? setDevids([value]) : addFilter({ field, op: "eq", value })),
@@ -148,13 +164,17 @@ export function LogsPage() {
   const goNext = () => setPg({ key, stack: [...stack, next] });
   const goPrev = () => setPg({ key, stack: stack.slice(0, -1) });
 
-  // Toplam yalnız sekme sayımlarıyla (son 24 sa, tüm cihazlar) örtüşen görünümde dürüsttür: süzgeç/arama/alt grup/özel aralık yok.
-  const totalGuess =
-    filter.range === "24h" && filter.devids.length === 0 && state.filters.length === 0 && state.q === "" && sub === "all" && Array.isArray(counts.data)
-      ? tabCount(tab, counts.data)
-      : undefined;
-  // Sayım (60 sn önbellek) görünen aralığın gerisinde kalmışsa toplam göstermek yanıltır.
-  const total = totalGuess !== undefined && totalGuess >= rangeFrom + rows.length - 1 && rows.length > 0 ? totalGuess : undefined;
+  // Toplam, sayfa sorgusuyla aynı süzgeçle /api/logs/count'tan gelir; zaman aşımında null döner (toplam gizlenir).
+  const countQuery = useQuery({
+    queryKey: ["logs-count", params.toString()],
+    queryFn: () => apiGet<{ data: LogCount }>("/api/logs/count", params).then((r) => r.data),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const countTotal = countQuery.data?.total;
+  // Sayım görünen aralığın gerisinde kalmışsa toplam göstermek yanıltır.
+  const total =
+    typeof countTotal === "number" && rows.length > 0 && countTotal >= rangeFrom + rows.length - 1 ? countTotal : undefined;
 
   const [exporting, setExporting] = useState(false);
   const exportCtl = useRef<AbortController | null>(null);

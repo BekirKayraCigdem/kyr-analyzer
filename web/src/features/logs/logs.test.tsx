@@ -342,7 +342,7 @@ const COUNTS = [
   { type: "event", subtype: "vpn", count: 0 },
 ];
 const withCounts = (rows: ReturnType<typeof mk> = mk(["1-a"])) => (u: string) =>
-  u.startsWith("/api/logs/counts") ? ok(COUNTS) : ok({ rows, next: "" });
+  u.startsWith("/api/logs/counts") ? ok(COUNTS) : u.startsWith("/api/logs/count?") ? ok({ total: 3460 }) : ok({ rows, next: "" });
 const tabOf = (id: string) => LOG_TABS.find((t) => t.id === id)!;
 
 describe("Log sekmeleri", () => {
@@ -514,7 +514,7 @@ describe("Discover düzeni", () => {
 });
 
 describe("Tutarlı düzen: alt bilgi, sayfa boyutu, dışa aktarma", () => {
-  it("alt bilgi aralığı ve sayfa boyutu seçimini gösterir; süzgeçsiz 24 sa görünümde toplam bilinir", async () => {
+  it("alt bilgi aralığı ve sayfa boyutu seçimini gösterir; toplam /api/logs/count'tan gelir", async () => {
     const { logCalls } = setup(withCounts(mk(["1-a", "2-b"])));
     expect(await screen.findByText("1–2 / 3.460 log gösteriliyor")).toBeInTheDocument();
     const sel = screen.getByRole("combobox", { name: "Sayfa boyutu" });
@@ -524,16 +524,15 @@ describe("Tutarlı düzen: alt bilgi, sayfa boyutu, dışa aktarma", () => {
     await waitFor(() => expect(logCalls().some((u) => u.includes("limit=25"))).toBe(true));
   });
 
-  it("süzgeç varsa toplam dürüstçe bilinmez: yalnız aralık yazar", async () => {
+  it("süzgeçli görünümde de toplam sayım uç noktasından gelir", async () => {
     setup(withCounts(mk(["1-a", "2-b"])), "/logs?range=24h&f=srcip:10.0.0.1");
-    expect(await screen.findByText("1–2 log gösteriliyor")).toBeInTheDocument();
-    expect(screen.queryByText(/\/ 3\.460/)).toBeNull();
+    expect(await screen.findByText("1–2 / 3.460 log gösteriliyor")).toBeInTheDocument();
   });
 
   it("Dışa Aktar: geçerli süzgeçle sayfalar ve başlık + satırlarla CSV indirir", async () => {
     const dl = vi.spyOn(csv, "downloadText").mockImplementation(() => {});
     const { logCalls } = setup(withCounts(mk(["1-a", "2-b"])), "/logs?range=24h&f=srcip:10.0.0.1");
-    await screen.findByText("1–2 log gösteriliyor");
+    await screen.findByText("1–2 / 3.460 log gösteriliyor");
     fireEvent.click(screen.getByRole("button", { name: "Dışa Aktar" }));
     await waitFor(() => expect(dl).toHaveBeenCalledTimes(1));
     const [name, text] = dl.mock.calls[0] as [string, string];
@@ -581,5 +580,69 @@ describe("Tutarlı düzen: alt bilgi, sayfa boyutu, dışa aktarma", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(dl).not.toHaveBeenCalled();
     expect(calls.filter((u) => u.includes("limit=500"))).toHaveLength(2);
+  });
+});
+
+describe("Sayfa boyutu (ps) ve süzgeçli toplam", () => {
+  const withCount = (total: number | null, rows = mk(["1-a", "2-b"])) => (u: string) =>
+    u.startsWith("/api/logs/count?") ? ok({ total }) : u.startsWith("/api/logs/counts") ? ok(COUNTS) : ok({ rows, next: "" });
+  const countCalls = (fetchMock: ReturnType<typeof setup>["fetchMock"]) =>
+    fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/logs/count?"));
+
+  it("ps=100 URL'den okunur ve limit=100 gönderilir", async () => {
+    const { logCalls } = setup(withCount(null), "/logs?range=24h&ps=100");
+    await screen.findByText("ip-1-a");
+    expect(logCalls()[0]).toContain("limit=100");
+    expect(logCalls()[0]).not.toContain("ps=");
+    expect(screen.getByLabelText("Sayfa boyutu")).toHaveValue("100");
+  });
+
+  it.each(["7", "abc", "1e2", "0100"])("geçersiz ps=%s varsayılana düşer ve API'ye iletilmez", async (bad) => {
+    const { logCalls, fetchMock } = setup(withCount(null), `/logs?range=24h&ps=${bad}`);
+    await screen.findByText("ip-1-a");
+    expect(logCalls()[0]).toContain("limit=50");
+    expect(fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.includes("ps="))).toHaveLength(0);
+  });
+
+  it("boyut değişince ps yazılır, varsayılana dönünce silinir; diğer parametreler korunur; 1. sayfaya döner", async () => {
+    const { logCalls } = setup(
+      (u) =>
+        !u.startsWith("/api/logs?")
+          ? withCount(null)(u)
+          : u.includes("cursor=2-b")
+            ? ok({ rows: mk(["3-c"]), next: "" })
+            : ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }),
+      "/logs?range=24h&tab=traffic",
+    );
+    await screen.findByText("ip-1-a");
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    await screen.findByText("ip-3-c");
+    fireEvent.change(screen.getByLabelText("Sayfa boyutu"), { target: { value: "25" } });
+    await waitFor(() => expect(screen.getByTestId("loc").textContent).toContain("ps=25"));
+    expect(screen.getByTestId("loc").textContent).toContain("tab=traffic");
+    await waitFor(() => expect(logCalls().at(-1)).toContain("limit=25"));
+    expect(logCalls().at(-1)).not.toContain("cursor=");
+    fireEvent.change(screen.getByLabelText("Sayfa boyutu"), { target: { value: "50" } });
+    await waitFor(() => expect(screen.getByTestId("loc").textContent).not.toContain("ps="));
+    expect(screen.getByTestId("loc").textContent).toContain("tab=traffic");
+  });
+
+  it("toplam /api/logs/count'tan gelir ve sayfa ile aynı süzgeci kullanır", async () => {
+    const { fetchMock, logCalls } = setup(withCount(1234), "/logs?range=24h&tab=traffic&f=srcip:10.0.0.1&q=x&ps=25");
+    expect(await screen.findByText("1–2 / 1.234 log gösteriliyor")).toBeInTheDocument();
+    await waitFor(() => expect(countCalls(fetchMock)).toHaveLength(1));
+    const c = new URLSearchParams(countCalls(fetchMock)[0].split("?")[1]);
+    const l = new URLSearchParams(logCalls()[0].split("?")[1]);
+    l.delete("limit");
+    expect(c.toString()).toBe(l.toString());
+    expect(c.has("limit")).toBe(false);
+    expect(c.has("cursor")).toBe(false);
+  });
+
+  it("total null ise toplam gizlenir", async () => {
+    const { fetchMock } = setup(withCount(null), "/logs?range=24h&q=x");
+    expect(await screen.findByText("1–2 log gösteriliyor")).toBeInTheDocument();
+    await waitFor(() => expect(countCalls(fetchMock)).toHaveLength(1));
+    expect(screen.queryByText(/ \/ .* log gösteriliyor/)).toBeNull();
   });
 });
