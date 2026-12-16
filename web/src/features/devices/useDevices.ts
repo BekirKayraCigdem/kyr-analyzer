@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiGet } from "../../api/client";
-import type { Device, SettingsState, UnknownSender } from "../../api/types";
+import type { Device, Envelope, SeriesPoint, SettingsState, UnknownSender } from "../../api/types";
+import { HOURS, hourStartOf } from "./activity";
 
 // Cihaz listesi küresel filtreden bağımsızdır; aralık ne olursa olsun 60 sn'de bir yenilenir.
 // Aynı sorgu anahtarı Cihazlar ve Genel Bakış sayfalarında önbelleği paylaşır.
@@ -39,4 +40,17 @@ export function useSettingsState() {
 export function useAcceptMode(): string {
   const q = useSettingsState();
   return String(q.data?.data?.values["devices.accept_mode"] ?? "auto");
+}
+
+// Son 24 saatin cihaz başına etkinliği. Küresel zaman/cihaz filtresinden bağımsızdır; saat sınırına
+// hizalı `from` ile 24 kova tam olur, `to` dakikaya yuvarlanır (anahtar dakikada bir değişir).
+export function useDeviceActivity(now: number) {
+  const from = hourStartOf(now) - (HOURS - 1) * 3_600_000;
+  const to = Math.floor(now / 60_000) * 60_000;
+  return useQuery({
+    queryKey: ["devices-activity", from, to],
+    queryFn: () => apiGet<Envelope<SeriesPoint[]>>("/api/stats/timeseries", new URLSearchParams({ from: String(from), to: String(to), group: "devid" })),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
 }

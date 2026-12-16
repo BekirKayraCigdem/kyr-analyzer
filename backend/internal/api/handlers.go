@@ -125,6 +125,9 @@ func (s *server) timeseries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	src := query.ChooseSeries(f, now)
+	if store.NeedsRawSeries(q.Get("group")) {
+		src = query.Raw
+	}
 	f = query.Snap(f, src)
 	step := query.Step(f, src)
 	ctx, cancel := s.ctx(r)

@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiDelete, apiPatch } from "../../api/client";
 import type { Device } from "../../api/types";
-import { Modal } from "../../components/Modal";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { devicePath } from "./useDevices";
@@ -39,56 +41,59 @@ export function DeleteDeviceDialog({ device, acceptMode, onClose }: { device: De
   const block = () => run(() => apiPatch(devicePath(device.devid), { status: "blocked" }));
 
   return (
-    <Modal title={t("devices.deleteTitle")} onClose={onClose}>
-      <form
-        className="modal-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!purge || confirm === device.devid) void del();
-        }}
-      >
-        <p>
-          <strong>{device.devname || device.devid}</strong> ({device.devid})
-        </p>
-        <label className="radio-row">
-          <input type="radio" name="purge" checked={!purge} onChange={() => setPurge(false)} />
-          {t("devices.del.recordOnly")}
-        </label>
-        <label className="radio-row">
-          <input type="radio" name="purge" checked={purge} onChange={() => setPurge(true)} />
-          {t("devices.del.all")}
-        </label>
-        {purge && (
-          <>
-            {device.key_type === "ip" && <p className="field-warn">{t("devices.del.ipNote")}</p>}
-            <label>
-              {t("devices.del.confirmId")}
-              <input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
-            </label>
-          </>
-        )}
-        {acceptMode === "auto" && (
-          <p className="field-warn">
-            {t("devices.del.reRegister")}{" "}
-            <button type="button" disabled={busy} onClick={() => void block()}>
-              {t("devices.block")}
-            </button>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>{t("devices.deleteTitle")}</DialogTitle>
+        <form
+          className="grid gap-3 text-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!purge || confirm === device.devid) void del();
+          }}
+        >
+          <p className="m-0">
+            <strong>{device.devname || device.devid}</strong> ({device.devid})
           </p>
-        )}
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        )}
-        <div className="modal-actions">
-          <button type="submit" disabled={busy || (purge && confirm !== device.devid)}>
-            {t("common.delete")}
-          </button>
-          <button type="button" onClick={onClose}>
-            {t("common.dismiss")}
-          </button>
-        </div>
-      </form>
-    </Modal>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="purge" checked={!purge} onChange={() => setPurge(false)} className="m-0 h-4 w-4" />
+            {t("devices.del.recordOnly")}
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="purge" checked={purge} onChange={() => setPurge(true)} className="m-0 h-4 w-4" />
+            {t("devices.del.all")}
+          </label>
+          {purge && (
+            <>
+              {device.key_type === "ip" && <p className="m-0 text-warning-text">{t("devices.del.ipNote")}</p>}
+              <label className="grid gap-1 font-medium">
+                {t("devices.del.confirmId")}
+                <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
+              </label>
+            </>
+          )}
+          {acceptMode === "auto" && (
+            <p className="m-0 text-warning-text">
+              {t("devices.del.reRegister")}{" "}
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void block()}>
+                {t("devices.block")}
+              </Button>
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="form-error m-0">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              {t("common.dismiss")}
+            </Button>
+            <Button type="submit" variant="destructive" disabled={busy || (purge && confirm !== device.devid)}>
+              {t("common.delete")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

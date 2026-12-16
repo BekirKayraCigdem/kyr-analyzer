@@ -377,3 +377,25 @@ func TestThreatTop(t *testing.T) {
 		t.Errorf("limit 0: %v", err)
 	}
 }
+
+// severity group'u yalnız ham logs'ta vardır; Minute/Hour istense de ham kaynaktan okunur.
+func TestTimeseries_GroupSeverity(t *testing.T) {
+	r, base, ctx := statsDB(t)
+	f := query.Filter{From: base, To: base.Add(3 * time.Hour), Types: []string{"utm"}}
+	for _, src := range []query.Source{query.Raw, query.Minute, query.Hour} {
+		pts, err := r.Timeseries(ctx, f, src, time.Hour, "severity")
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		got := map[string]uint64{}
+		for _, p := range pts {
+			got[p.Key] += p.Logs
+		}
+		if got["high"] != 2 || got[""] != 1 || len(got) != 2 {
+			t.Errorf("%s: %v, beklenen high=2 (boş)=1", src, got)
+		}
+	}
+	if !NeedsRawSeries("severity") || NeedsRawSeries("devid") {
+		t.Error("NeedsRawSeries yanlış")
+	}
+}

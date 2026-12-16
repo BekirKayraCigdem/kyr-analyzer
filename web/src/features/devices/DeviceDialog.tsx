@@ -2,10 +2,15 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiPatch, apiPost } from "../../api/client";
 import type { Device } from "../../api/types";
-import { Modal } from "../../components/Modal";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/textarea";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { devicePath } from "./useDevices";
+
+const LABEL = "grid gap-1 text-sm font-medium";
 
 // Ekleme (device verilmez) ve düzenleme (yalnız ad ve not) için ortak iletişim kutusu.
 export function DeviceDialog({ device, onClose }: { device?: Device; onClose: () => void }) {
@@ -32,50 +37,53 @@ export function DeviceDialog({ device, onClose }: { device?: Device; onClose: ()
     onError: (e) => setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("common.saveFailed")),
   });
   return (
-    <Modal title={device ? t("devices.edit") : t("devices.add")} onClose={onClose}>
-      <form
-        className="modal-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setError("");
-          if (!device && !devid.trim() && !ip.trim()) return setError(t("devices.dlg.needId"));
-          save.mutate();
-        }}
-      >
-        {!device && (
-          <>
-            <label>
-              {t("devices.dlg.devid")}
-              <input value={devid} onChange={(e) => setDevid(e.target.value)} autoComplete="off" />
-            </label>
-            <label>
-              {t("devices.colSourceIp")}
-              <input value={ip} onChange={(e) => setIp(e.target.value)} autoComplete="off" />
-            </label>
-          </>
-        )}
-        <label>
-          {t("common.name")}
-          <input value={devname} onChange={(e) => setDevname(e.target.value)} autoComplete="off" />
-        </label>
-        <label>
-          {t("devices.dlg.note")}
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
-        </label>
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        )}
-        <div className="modal-actions">
-          <button type="submit" disabled={save.isPending}>
-            {t("common.save")}
-          </button>
-          <button type="button" onClick={onClose}>
-            {t("common.dismiss")}
-          </button>
-        </div>
-      </form>
-    </Modal>
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>{device ? t("devices.edit") : t("devices.add")}</DialogTitle>
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setError("");
+            if (!device && !devid.trim() && !ip.trim()) return setError(t("devices.dlg.needId"));
+            save.mutate();
+          }}
+        >
+          {!device && (
+            <>
+              <label className={LABEL}>
+                {t("devices.dlg.devid")}
+                <Input value={devid} onChange={(e) => setDevid(e.target.value)} autoComplete="off" />
+              </label>
+              <label className={LABEL}>
+                {t("devices.colSourceIp")}
+                <Input value={ip} onChange={(e) => setIp(e.target.value)} autoComplete="off" />
+              </label>
+            </>
+          )}
+          <label className={LABEL}>
+            {t("common.name")}
+            <Input value={devname} onChange={(e) => setDevname(e.target.value)} autoComplete="off" />
+          </label>
+          <label className={LABEL}>
+            {t("devices.dlg.note")}
+            <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
+          </label>
+          {error && (
+            <p role="alert" className="form-error m-0">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              {t("common.dismiss")}
+            </Button>
+            <Button type="submit" disabled={save.isPending}>
+              {t("common.save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

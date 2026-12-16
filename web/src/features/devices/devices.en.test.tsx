@@ -6,8 +6,6 @@ import { I18nProvider } from "../../i18n";
 import { setFormatLang } from "../../lib/format";
 import { DevicesPage } from "./DevicesPage";
 
-vi.mock("../../components/Chart", () => ({ Chart: () => <div data-testid="chart" /> }));
-
 const meta = { from: 0, to: 1, source: "hour", step: 3600000 };
 const env = (data: unknown) => new Response(JSON.stringify({ meta, data }), { status: 200 });
 const dev = {
@@ -53,7 +51,8 @@ describe("Devices (EN)", () => {
     expect(screen.getByRole("columnheader", { name: "Last seen" })).toBeInTheDocument();
     expect(screen.getByText("A device is sending over UDP")).toBeInTheDocument();
     expect(await screen.findByText("No unregistered senders")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Events per device" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Status summary" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Last 24 hours" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Add device" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add device" }));
     expect(screen.getByRole("dialog", { name: "Add device" })).toBeInTheDocument();

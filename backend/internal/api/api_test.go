@@ -589,3 +589,23 @@ func (f *fakeStore) TypeCounts(ctx context.Context, now time.Time) ([]store.Type
 	f.countCalls++
 	return []store.TypeCount{{Type: "traffic", Subtype: "forward", Count: uint64(f.countCalls)}}, f.wait(ctx)
 }
+
+// group=severity yalnız ham logs'ta vardır: 24 saatlik aralık normalde Minute seçerdi, ham kaynak zorlanır.
+func TestTimeseries_SeverityForcesRaw(t *testing.T) {
+	e := newEnv(t)
+	ck := e.login(t)
+	w := e.do("GET", "/api/stats/timeseries?group=severity&"+rangeQ(24*time.Hour), "", "", ck)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if e.fs.gotSrc != query.Raw {
+		t.Fatalf("src = %v, Raw bekleniyordu", e.fs.gotSrc)
+	}
+	if got := decode(t, w)["meta"].(map[string]any)["source"]; got != "raw" {
+		t.Fatalf("meta.source = %v", got)
+	}
+	e.do("GET", "/api/stats/timeseries?group=devid&"+rangeQ(24*time.Hour), "", "", ck)
+	if e.fs.gotSrc == query.Raw {
+		t.Fatal("devid group ham kaynağı zorlamamalı")
+	}
+}

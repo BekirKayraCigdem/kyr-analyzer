@@ -1,33 +1,77 @@
 import { useMemo, useState } from "react";
-import { Router } from "lucide-react";
-import { PageTitle } from "../../components/PageTitle";
-import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, apiPatch } from "../../api/client";
+import { Plus, Router } from "lucide-react";
+import { useNavigate } from "react-router";
+import type { Device } from "../../api/types";
 import { AdminOnly } from "../../app/AdminOnly";
 import { useMe } from "../../app/useMe";
-import { useT } from "../../i18n";
+import { PageTitle } from "../../components/PageTitle";
+import { Button } from "../../components/ui/button";
+import { Card, CardHeader, CardTitle } from "../../components/ui/card";
+import { Skeleton } from "../../components/ui/skeleton";
+import { EmptyState, ErrorState } from "../../components/ui/states";
+import { CategoryBar } from "../../components/ui/viz/CategoryBar";
+import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
-import { useNavigate } from "react-router";
-import type { Device, SeriesPoint } from "../../api/types";
-import { Box } from "../../components/Box";
-import type { ChartColors } from "../../components/Chart";
-import { Chart } from "../../components/Chart";
-import { useOverviewQuery } from "../../components/useOverviewQuery";
+import { cn } from "../../lib/cn";
 import { filterToSearch } from "../../lib/filter";
-import { formatTime } from "../../lib/format";
-import { useNow } from "../../lib/useNow";
+import { formatCount, formatTime } from "../../lib/format";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
-import { buildSeries } from "../../lib/series";
+import { useNow } from "../../lib/useNow";
+import { statusOf, type DevStatus } from "../dashboard/deviceStatus";
+import { useBlockDevices } from "../dashboard/useBlockDevices";
 import { AcceptModeControl } from "./AcceptModeControl";
+import { bucketActivity, hourStartOf, trackerBlocks } from "./activity";
 import { DeleteDeviceDialog } from "./DeleteDeviceDialog";
 import { DeviceDialog } from "./DeviceDialog";
-import { DeviceTable } from "./DeviceTable";
-import { UnknownSenders } from "./UnknownSenders";
+import { DeviceTable, type TrackerSource } from "./DeviceTable";
 import { UdpWarning } from "./UdpWarning";
-import { devicePath, useAcceptMode, useDevices } from "./useDevices";
+import { UnknownSenders } from "./UnknownSenders";
+import { useAcceptMode, useDeviceActivity, useDevices } from "./useDevices";
 
-const NO_POINTS: SeriesPoint[] = [];
 const NO_DEVICES: Device[] = [];
+const DAY_MS = 86_400_000;
+
+// Özet çubuğu: durum, etiket anahtarı ve Tailwind arka plan sınıfı (CategoryBar + gösterge aynı rengi paylaşır).
+const SUMMARY: { status: DevStatus; label: TKey; bg: string }[] = [
+  { status: "online", label: "dash.dev.online", bg: "bg-success" },
+  { status: "silent", label: "dash.dev.silent", bg: "bg-warning" },
+  { status: "blocked", label: "dash.dev.blocked", bg: "bg-danger" },
+];
+
+function StatusSummary({ rows, now, loading }: { rows: Device[]; now: number; loading: boolean }) {
+  const { t } = useT();
+  const counts = useMemo(() => {
+    const c: Record<DevStatus, number> = { online: 0, silent: 0, blocked: 0 };
+    for (const d of rows) c[statusOf(d, now)]++;
+    return c;
+  }, [rows, now]);
+  return (
+    <Card data-testid="device-summary" className="min-w-0 overflow-hidden">
+      <CardHeader>
+        <CardTitle>{t("devices.sum.title")}</CardTitle>
+        {rows.length > 0 && <span className="num text-xs text-muted">{t("devices.sum.total", { n: formatCount(rows.length) })}</span>}
+      </CardHeader>
+      <div className="grid gap-3 p-4">
+        {loading ? (
+          <Skeleton className="h-2 w-full" />
+        ) : (
+          <div role="img" aria-label={t("devices.sum.bar")}>
+            <CategoryBar values={SUMMARY.map((s) => counts[s.status])} colors={SUMMARY.map((s) => s.bg)} labels={SUMMARY.map((s) => `${t(s.label)}: ${counts[s.status]}`)} />
+          </div>
+        )}
+        <ul className="m-0 flex list-none flex-wrap gap-x-6 gap-y-2 p-0">
+          {SUMMARY.map((s) => (
+            <li key={s.status} className="flex items-center gap-2 text-sm">
+              <span aria-hidden="true" className={cn("h-2.5 w-2.5 rounded-full", s.bg)} />
+              <span className="text-muted">{t(s.label)}</span>
+              <span className="num font-semibold">{loading ? "–" : formatCount(counts[s.status])}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
+  );
+}
 
 export function DevicesPage() {
   const { t, lang } = useT();
@@ -35,36 +79,25 @@ export function DevicesPage() {
   const navigate = useNavigate();
   const now = useNow(30_000);
   const devs = useDevices();
-  const qc = useQueryClient();
+  const activity = useDeviceActivity(now);
+  const runBlock = useBlockDevices();
   const { isAdmin } = useMe();
   const [dialog, setDialog] = useState<{ kind: "add" } | { kind: "edit" | "delete"; device: Device } | null>(null);
-  const [actionError, setActionError] = useState("");
   const acceptMode = useAcceptMode();
   const rows = devs.data?.data ?? NO_DEVICES;
 
-  const ts = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { group: "devid" });
-  const points = ts.data?.data ?? NO_POINTS;
-  const meta = ts.data?.meta;
-  const step = meta?.step;
-  const span = meta ? meta.to - meta.from : undefined;
-  const names = useMemo(() => new Map(rows.map((d) => [d.devid, d.devname || d.devid])), [rows]);
-  const option = useMemo(() => {
-    const { times, series } = buildSeries(points, meta);
-    return (c: ChartColors) => ({
-      animation: false,
-      grid: { left: 48, right: 16, top: 32, bottom: 28 },
-      legend: { top: 0, textStyle: { color: c.muted } },
-      tooltip: { trigger: "axis" },
-      xAxis: {
-        type: "category",
-        data: times.map((t) => formatTime(t, step, span)),
-        axisLabel: { color: c.muted },
-        axisLine: { lineStyle: { color: c.border } },
-      },
-      yAxis: { type: "value", axisLabel: { color: c.muted }, splitLine: { lineStyle: { color: c.border } } },
-      series: series.map((s) => ({ ...s, name: names.get(s.name) ?? s.name, type: "line", showSymbol: false, lineStyle: { width: 1.5 } })),
-    });
-  }, [points, meta, step, span, names, lang]);
+  const endHour = hourStartOf(now);
+  const buckets = useMemo(() => bucketActivity(activity.data?.data ?? [], endHour), [activity.data, endHour]);
+  const tracker = useMemo<TrackerSource>(
+    () => ({
+      state: activity.data ? "ready" : activity.isError ? "error" : "loading",
+      blocks: (d) =>
+        d.key_type === "ip"
+          ? []
+          : trackerBlocks(d, buckets.get(d.devid), endHour, (s) => formatTime(s, 3_600_000, 2 * DAY_MS), (key, vars) => t(key, vars), formatCount),
+    }),
+    [activity.data, activity.isError, buckets, endHour, t],
+  );
 
   const select = (devid: string) => {
     const p = filterToSearch(filter);
@@ -73,45 +106,68 @@ export function DevicesPage() {
     navigate({ pathname: "/", search: `?${p.toString()}` });
   };
 
-  const toggleBlock = async (d: Device) => {
-    setActionError("");
-    try {
-      await apiPatch(devicePath(d.devid), { status: d.status === "blocked" ? "active" : "blocked" });
-      await qc.invalidateQueries({ queryKey: ["devices"] });
-    } catch (e) {
-      setActionError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("common.opFailed"));
-    }
-  };
-
-  return (
-    <section className="page overview">
-      <PageTitle icon={Router}>{t("nav.devices")}</PageTitle>
-      <UdpWarning devices={rows} />
-      <div className="devices-toolbar">
-        <AcceptModeControl devices={rows} />
-        <AdminOnly>
-          <button type="button" onClick={() => setDialog({ kind: "add" })}>
-            {t("devices.add")}
-          </button>
-        </AdminOnly>
+  let body;
+  if (devs.error && !devs.data) body = <ErrorState message={translateServerMessage(devs.error.message, lang)} onRetry={() => void devs.refetch()} />;
+  else if (devs.isLoading) {
+    body = (
+      <div role="status" className="grid gap-2 p-4">
+        <span className="sr-only">{t("common.loading")}</span>
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-9 w-full" />
+        ))}
       </div>
-      {actionError && (
-        <p role="alert" className="form-error">
-          {actionError}
-        </p>
-      )}
-      <Box title={t("nav.devices")} testId="devices" isLoading={devs.isLoading} error={devs.error} empty={rows.length === 0} emptyText={t("dev.none")}>
+    );
+  } else if (rows.length === 0) body = <EmptyState icon={<Router size={24} />} title={t("dev.none")} />;
+  else
+    body = (
+      <>
+        {activity.isError && !activity.data && (
+          <p role="status" className="m-0 flex items-center gap-2 px-4 pb-2 text-xs text-muted">
+            <span>{t("devices.track.error")}</span>
+            <Button variant="ghost" size="sm" className="h-6 px-2" onClick={() => void activity.refetch()}>
+              {t("common.retryShort")}
+            </Button>
+          </p>
+        )}
         <DeviceTable
           rows={rows}
           now={now}
           onSelect={select}
-          actions={isAdmin ? { onEdit: (device) => setDialog({ kind: "edit", device }), onToggleBlock: (d) => void toggleBlock(d), onDelete: (device) => setDialog({ kind: "delete", device }) } : undefined}
+          tracker={tracker}
+          actions={
+            isAdmin
+              ? {
+                  onEdit: (device) => setDialog({ kind: "edit", device }),
+                  onToggleBlock: (d) => void runBlock([d], d.status === "blocked" ? "active" : "blocked"),
+                  onDelete: (device) => setDialog({ kind: "delete", device }),
+                }
+              : undefined
+          }
         />
-      </Box>
+      </>
+    );
+
+  return (
+    <section className="page overview grid gap-4">
+      <PageTitle icon={Router}>{t("nav.devices")}</PageTitle>
+      <UdpWarning devices={rows} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AcceptModeControl devices={rows} />
+        <AdminOnly>
+          <Button onClick={() => setDialog({ kind: "add" })}>
+            <Plus size={16} aria-hidden="true" />
+            {t("devices.add")}
+          </Button>
+        </AdminOnly>
+      </div>
+      <StatusSummary rows={rows} now={now} loading={devs.isLoading} />
+      <Card data-testid="devices" className="min-w-0 overflow-hidden">
+        <CardHeader className="pb-3">
+          <CardTitle>{t("nav.devices")}</CardTitle>
+        </CardHeader>
+        {body}
+      </Card>
       <UnknownSenders />
-      <Box title={t("devices.eventsPer")} testId="device-series" isLoading={ts.isLoading} error={ts.error} empty={points.length === 0}>
-        <Chart option={option} />
-      </Box>
       {dialog?.kind === "add" && <DeviceDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === "edit" && <DeviceDialog device={dialog.device} onClose={() => setDialog(null)} />}
       {dialog?.kind === "delete" && <DeleteDeviceDialog device={dialog.device} acceptMode={acceptMode} onClose={() => setDialog(null)} />}

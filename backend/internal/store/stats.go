@@ -79,13 +79,22 @@ type SeriesPoint struct {
 }
 
 // groupCols izinli group değerleri → kolon adı.
-var groupCols = map[string]string{"": "", "action": "action", "type": "type", "devid": "devid"}
+var groupCols = map[string]string{"": "", "action": "action", "type": "type", "devid": "devid", "severity": "severity"}
+
+// rawOnlyGroups rollup tablolarında (events_1m/1h) bulunmayan, yalnız ham logs'ta olan group değerleri.
+func rawOnlyGroup(group string) bool { return group == "severity" }
+
+// NeedsRawSeries group değeri ham kaynağı zorunlu kılıyorsa true döner.
+func NeedsRawSeries(group string) bool { return rawOnlyGroup(group) }
 
 // Timeseries verisi olan kovaları T artan sırada döndürür.
 func (r *Reader) Timeseries(ctx context.Context, f query.Filter, src query.Source, step time.Duration, group string) ([]SeriesPoint, error) {
 	gcol, ok := groupCols[group]
 	if !ok {
 		return nil, &query.Error{Msg: "geçersiz group değeri"}
+	}
+	if rawOnlyGroup(group) {
+		src = query.Raw // severity events_* rollup'larında yok
 	}
 	secs := int64(step / time.Second)
 	if secs < 1 {

@@ -7,8 +7,6 @@ import { DeviceTable } from "./DeviceTable";
 import { UdpWarning } from "./UdpWarning";
 import type { Device } from "../../api/types";
 
-vi.mock("../../components/Chart", () => ({ Chart: () => <div data-testid="chart" /> }));
-
 const meta = { from: 0, to: 1, source: "hour", step: 3600000 };
 const env = (data: unknown) => new Response(JSON.stringify({ meta, data }), { status: 200 });
 const dev = (devid: string, agoMs: number) => ({
