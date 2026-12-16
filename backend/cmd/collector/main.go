@@ -154,7 +154,7 @@ func run(log *slog.Logger) error {
 	statsDone := make(chan struct{})
 	go func() {
 		defer close(statsDone)
-		statsLoop(statsCtx, log, cfg, writer, counters, srv, pipe)
+		statsLoop(statsCtx, log, cfg, writer, counters, srv, pipe, janitor.ArchiveFailures)
 	}()
 
 	<-sigCtx.Done()
@@ -363,14 +363,14 @@ func udpPort(addr string) (int, bool) {
 	return n, err == nil && n > 0
 }
 
-func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *store.Writer, c *ingest.Counters, srv *syslog.Server, pipe *ingest.Pipeline) {
+func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *store.Writer, c *ingest.Counters, srv *syslog.Server, pipe *ingest.Pipeline, archiveFailures func() uint64) {
 	host, _ := os.Hostname()
 	port, havePort := udpPort(cfg.UDPAddr)
 	if cfg.UDPAddr == "" {
 		havePort = false
 	}
 	prev := c.Snapshot()
-	var prevTrunc, prevDrops, prevSrvDropped uint64
+	var prevTrunc, prevDrops, prevSrvDropped, prevArchFail uint64
 	pend := pendingStats{path: filepath.Join(cfg.SpoolDir, pendingStatsFile)}
 	// Önceki süreç kapanışta yazamadığı sayaçları diske bıraktıysa birikime kat.
 	if ok, err := pend.restore(); err != nil {
@@ -397,6 +397,11 @@ func statsLoop(ctx context.Context, log *slog.Logger, cfg config.Config, w *stor
 		sd := srv.Dropped()
 		d.Dropped += sd - prevSrvDropped
 		prevSrvDropped = sd
+		af := archiveFailures()
+		if af >= prevArchFail {
+			d.ArchiveFailures = af - prevArchFail
+		}
+		prevArchFail = af
 		if havePort {
 			if dr, err := syslog.UDPDrops("/proc/net", port); err != nil {
 				log.Warn("udp drop sayacı okunamadı", "err", err)

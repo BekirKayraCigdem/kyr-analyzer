@@ -31,6 +31,17 @@ func TestStorage_Integration(t *testing.T) {
 	if err := conn.Exec(ctx, "INSERT INTO archives (partition, created_at, bytes, deleted) VALUES ('20260103', now64(3) + 1, 0, 1)"); err != nil {
 		t.Fatal(err)
 	}
+	w := NewWriter(conn)
+	for _, st := range []model.Stats{
+		{Ts: now.Add(-time.Hour), Host: "h", ArchiveFailures: 3},
+		{Ts: now.Add(-2 * time.Hour), Host: "h", ArchiveFailures: 4},
+		{Ts: now.Add(-25 * time.Hour), Host: "h", ArchiveFailures: 100}, // pencere dışı
+		{Ts: now.Add(-30 * time.Minute), Host: "h"},                     // eski satır gibi 0
+	} {
+		if err := w.InsertStats(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s, err := NewReader(conn).Storage(ctx, now)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +51,9 @@ func TestStorage_Integration(t *testing.T) {
 	}
 	if s.Archive != 1500 || s.ArchiveCount != 2 {
 		t.Errorf("archive = %d/%d, want 1500/2 (silinmiş sayılmaz)", s.Archive, s.ArchiveCount)
+	}
+	if s.ArchiveFailures24h != 7 {
+		t.Errorf("archive_failures_24h = %d, want 7", s.ArchiveFailures24h)
 	}
 	if s.System == 0 || s.DiskTotal == 0 || s.DiskFree == 0 {
 		t.Errorf("system/disk: %+v", s)

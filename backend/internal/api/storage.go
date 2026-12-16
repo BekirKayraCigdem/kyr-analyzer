@@ -47,6 +47,8 @@ type storageJSON struct {
 	Rate     storageRateJSON     `json:"rate"`
 	Disk     storageDiskJSON     `json:"disk"`
 	Estimate storageEstimateJSON `json:"estimate"`
+	// ArchiveFailures24h son 24 saatte arşivlenemeyen partition denemeleridir.
+	ArchiveFailures24h uint64 `json:"archive_failures_24h"`
 }
 
 // finite NaN/Inf ve negatif değerleri 0'a indirir; JSON'a asla NaN/Inf girmez.
@@ -78,7 +80,8 @@ func toStorage(r store.StorageRaw) storageJSON {
 			Rows: r.LogsRows, Compressed: r.LogsCompressed, Uncompressed: r.LogsUncompressed,
 			Oldest: rfc3339(r.Oldest), Newest: rfc3339(r.Newest),
 		},
-		Disk: storageDiskJSON{Free: r.DiskFree, Total: r.DiskTotal, Cap: r.DiskCap},
+		Disk:               storageDiskJSON{Free: r.DiskFree, Total: r.DiskTotal, Cap: r.DiskCap},
+		ArchiveFailures24h: r.ArchiveFailures24h,
 	}
 	if r.LogsCompressed > 0 {
 		out.Logs.Ratio = finite(float64(r.LogsUncompressed) / float64(r.LogsCompressed))
