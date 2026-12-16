@@ -352,7 +352,14 @@ ALTER TABLE system.asynchronous_insert_log MODIFY TTL event_date + INTERVAL 3 DA
 ALTER TABLE system.error_log MODIFY TTL event_date + INTERVAL 3 DAY DELETE;
 ```
 
-(Tablo yoksa ilgili satır hata verir; atlanabilir. ClickHouse yeniden başlatılınca config.d değişikliği için eski tablolar `_0` adıyla kenara alınabilir; gerekirse `DROP TABLE system.<ad>_0`.)
+(Tablo yoksa ilgili satır hata verir; atlanabilir.) ClickHouse yeni config ile yeniden başlatılınca eski sistem tabloları `<ad>_0` adıyla kenara alınır ve yer kaplamaya devam eder; bunları silin:
+
+```sql
+SELECT name FROM system.tables WHERE database='system' AND match(name,'_log_[0-9]+$');  -- her biri için:
+DROP TABLE system.<ad>_0 SYNC;
+```
+
+`kyr.xml` `old_parts_lifetime`'ı 60 sn yapar: bugünün partition'ı birkaç saniyede bir küçük insert alıp sürekli birleştiğinden birleşmiş eski parçalar varsayılan 8 dk tutulunca ~180 MB geçici alan kaplıyordu. Canlı ölçüm (2026-12-16, ~25 bin log/gün): ClickHouse veri dizini 2,0 GB → 133 MB; `logs` 214 bin satır 7,1 MiB (21× sıkıştırma, log başına ~35 B).
 
 ### Yedekleme
 

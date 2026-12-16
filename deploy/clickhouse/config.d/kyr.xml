@@ -9,4 +9,9 @@
         <count>3</count>
     </logger>
     <!-- Sistem log tablolari: system_logs.xml -->
+    <!-- Bugunun partition'i ~3 sn'de bir kucuk insert alip surekli birlesir; eski (birlesmis)
+         parcalar varsayilan 8 dk tutulunca ~180 MB gecici alan kaplar. 60 sn yeterli. -->
+    <merge_tree>
+        <old_parts_lifetime>60</old_parts_lifetime>
+    </merge_tree>
 </clickhouse>
