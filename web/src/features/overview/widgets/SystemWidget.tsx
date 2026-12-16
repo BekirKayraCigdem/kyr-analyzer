@@ -1,6 +1,7 @@
 import { useT } from "../../../i18n";
 import type { SystemInfo } from "../../../api/types";
-import { Box } from "../../../components/Box";
+import { Panel } from "../../../components/Panel";
+import { StatList } from "../StatList";
 import { useOverviewQuery } from "../../../components/useOverviewQuery";
 import { formatCount, formatFixed1, formatGB } from "../../../lib/format";
 
@@ -22,15 +23,8 @@ export function SystemWidget({ title }: { title?: string }) {
       ]
     : [];
   return (
-    <Box title={title ?? t("ov.cat.system")} testId="widget-system" isLoading={q.isLoading} error={q.error} empty={!s}>
-      <dl className="stat-list">
-        {rows.map(([k, v, danger]) => (
-          <div key={k} className="stat-pair">
-            <dt>{k}</dt>
-            <dd className={danger ? "danger" : undefined}>{v}</dd>
-          </div>
-        ))}
-      </dl>
-    </Box>
+    <Panel title={title ?? t("ov.cat.system")} testId="widget-system" isLoading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty={!s}>
+      <StatList rows={rows.map(([k, v, danger]) => [k, v, danger])} />
+    </Panel>
   );
 }

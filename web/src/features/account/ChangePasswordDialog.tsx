@@ -1,6 +1,10 @@
 import { useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { ApiError, apiPost } from "../../api/client";
-import { Modal } from "../../components/Modal";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../components/ui/dialog";
+import { Field, FormError } from "../../components/ui/field";
+import { Input } from "../../components/ui/input";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 
@@ -27,39 +31,34 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal title={t("topbar.changePassword")} onClose={onClose}>
-      {done ? (
-        <>
-          <p>{t("account.done")}</p>
-          <button type="button" onClick={onClose}>
-            {t("common.close")}
-          </button>
-        </>
-      ) : (
-        <form className="modal-form" onSubmit={submit}>
-          <label>
-            {t("account.old")}
-            <input type="password" autoComplete="current-password" value={oldPw} onChange={(e) => setOld(e.target.value)} />
-          </label>
-          <label>
-            {t("account.new")}
-            <input type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNew(e.target.value)} />
-          </label>
-          {error && (
-            <p role="alert" className="form-error">
-              {error}
-            </p>
-          )}
-          <div className="modal-actions">
-            <button type="submit" disabled={busy}>
-              {t("account.change")}
-            </button>
-            <button type="button" onClick={onClose}>
-              {t("common.dismiss")}
-            </button>
-          </div>
-        </form>
-      )}
-    </Modal>
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>{t("topbar.changePassword")}</DialogTitle>
+        {done ? (
+          <p role="status" className="m-0 flex items-center gap-2 text-sm">
+            <CheckCircle2 size={16} aria-hidden="true" className="text-success" />
+            {t("account.done")}
+          </p>
+        ) : (
+          <form className="grid gap-3" onSubmit={submit}>
+            <Field label={t("account.old")} htmlFor="acc-old">
+              <Input id="acc-old" type="password" autoComplete="current-password" value={oldPw} onChange={(e) => setOld(e.target.value)} />
+            </Field>
+            <Field label={t("account.new")} htmlFor="acc-new">
+              <Input id="acc-new" type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNew(e.target.value)} />
+            </Field>
+            {error && <FormError>{error}</FormError>}
+            <DialogFooter>
+              <Button variant="outline" onClick={onClose}>
+                {t("common.dismiss")}
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {t("account.change")}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

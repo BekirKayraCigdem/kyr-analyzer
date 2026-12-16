@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { LayoutDashboard } from "lucide-react";
+import { LayoutDashboard, Pencil } from "lucide-react";
+import { Button } from "../../components/ui/button";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { PageTitle } from "../../components/PageTitle";
@@ -20,6 +21,7 @@ import { useOverviewLayout } from "./useOverviewLayout";
 import { WidgetFrame } from "./WidgetFrame";
 import { WidgetSettings } from "./WidgetSettings";
 import { renderWidget } from "./widgets/registry";
+import { SPAN } from "./WidgetFrame";
 
 const NO_DEVICES: Device[] = [];
 
@@ -68,15 +70,20 @@ export function OverviewPage() {
   const settingsWidget = draft?.widgets.find((w) => w.id === settingsId);
 
   return (
-    <section className="page overview">
-      <div className="ov-header">
-        <PageTitle icon={LayoutDashboard}>{t("ov.title")}</PageTitle>
-        {!editing && (
-          <button type="button" disabled={isLoading || isError} onClick={() => setDraft(layout)}>
-            {t("ov.edit")}
-          </button>
-        )}
-        {!editing && isError && <span className="muted">{t("ov.layoutLoadFailed")}</span>}
+    <section className="page overview grid gap-4">
+      <div className="ov-header flex flex-wrap items-start justify-between gap-3">
+        <PageTitle icon={LayoutDashboard} summary={t("ov.summary")}>
+          {t("ov.title")}
+        </PageTitle>
+        <div className="flex items-center gap-3">
+          {!editing && isError && <span className="text-sm text-muted">{t("ov.layoutLoadFailed")}</span>}
+          {!editing && (
+            <Button variant="outline" disabled={isLoading || isError} onClick={() => setDraft(layout)}>
+              <Pencil size={14} aria-hidden="true" />
+              {t("ov.edit")}
+            </Button>
+          )}
+        </div>
       </div>
       <UdpWarning devices={devs.data?.data ?? NO_DEVICES} />
       {draft && (
@@ -90,7 +97,7 @@ export function OverviewPage() {
           onSave={doSave}
         />
       )}
-        <div className="ov-grid">
+        <div className="ov-grid grid grid-cols-12 gap-3">
           {shown.widgets.map((w, i) =>
             draft ? (
               <WidgetFrame
@@ -116,7 +123,7 @@ export function OverviewPage() {
                 {renderWidget(w)}
               </WidgetFrame>
             ) : (
-              <div key={w.id} className={`ov-item w-${w.w}`}>
+              <div key={w.id} className={`ov-item w-${w.w} ${SPAN[w.w]}`}>
                 {renderWidget(w)}
               </div>
             ),

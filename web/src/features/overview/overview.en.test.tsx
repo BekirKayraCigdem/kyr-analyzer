@@ -6,7 +6,6 @@ import { I18nProvider } from "../../i18n";
 import { setFormatLang } from "../../lib/format";
 import { OverviewPage } from "./OverviewPage";
 
-vi.mock("../../components/Chart", () => ({ Chart: () => <div data-testid="chart" /> }));
 
 const meta = { from: 0, to: 1, source: "raw", step: 60000 };
 const env = (data: unknown) => new Response(JSON.stringify({ meta, data }), { status: 200 });

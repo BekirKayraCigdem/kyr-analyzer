@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { OverviewPage } from "./OverviewPage";
 import { buildSeries } from "../../lib/series";
 
-vi.mock("../../components/Chart", () => ({ Chart: () => <div data-testid="chart" /> }));
 
 const summary = { logs: 16633, sessions: 5, sent_bytes: 3069202, rcvd_bytes: 6781859, blocked: 14710, threats: 0, eps: 0.19 };
 const meta = { from: 0, to: 1, source: "raw", step: 60000 };

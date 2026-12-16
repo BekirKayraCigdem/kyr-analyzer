@@ -60,12 +60,17 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
   const bottom = items.length > 0 ? v.getTotalSize() - items[items.length - 1].end : 0;
 
   return (
-    <div ref={scroller} className="vtable-scroll">
-      <table className="vtable">
+    <div ref={scroller} className="vtable-scroll h-full min-h-0 overflow-auto rounded-card border border-border bg-surface">
+      <table className="vtable w-full border-collapse text-[0.8125rem]">
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c}>{labelOf ? labelOf(c) : c}</th>
+              <th
+                key={c}
+                className="sticky top-0 z-[1] h-8 whitespace-nowrap border-b border-border bg-surface-2 px-2 text-left text-xs font-semibold uppercase tracking-wide text-muted"
+              >
+                {labelOf ? labelOf(c) : c}
+              </th>
             ))}
           </tr>
         </thead>
@@ -83,6 +88,7 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
                 data-row
                 data-row-key={rowKey(row)}
                 tabIndex={0}
+                className="cursor-pointer transition-colors hover:bg-accent-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 style={{ height: ROW_HEIGHT }}
                 onClick={() => onRowClick(row)}
                 onKeyDown={(e) => {
@@ -93,7 +99,7 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
                 }}
               >
                 {columns.map((c) => (
-                  <td key={c}>{renderCell?.(c, row[c]) ?? cell(c, row[c])}</td>
+                  <td key={c} className="h-8 max-w-[360px] overflow-hidden text-ellipsis whitespace-nowrap px-2">{renderCell?.(c, row[c]) ?? cell(c, row[c])}</td>
                 ))}
               </tr>
             );

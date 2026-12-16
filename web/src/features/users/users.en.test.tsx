@@ -41,11 +41,13 @@ describe("Users and account (EN)", () => {
     wrap(<UsersPage />);
     expect(await screen.findByText("ayse")).toBeInTheDocument();
     for (const h of ["User", "Role", "Status", "Last sign-in"]) expect(screen.getByRole("columnheader", { name: h })).toBeInTheDocument();
-    expect(screen.getByText("Administrator", { selector: "td" })).toBeInTheDocument();
-    expect(screen.getByText("Viewer", { selector: "td" })).toBeInTheDocument();
+    expect(screen.getByText("Administrator")).toBeInTheDocument();
+    expect(screen.getByText("Viewer")).toBeInTheDocument();
     expect(screen.getByText("Disabled")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Enable" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Reset password" }).length).toBe(2);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for ayse" }), { button: 0, ctrlKey: false });
+    expect(await screen.findByRole("menuitem", { name: "Enable" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Reset password" })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: "Add user" }));
     expect(screen.getByLabelText("Username")).toBeInTheDocument();
     expect(screen.getByLabelText("Password (generated if empty)")).toBeInTheDocument();

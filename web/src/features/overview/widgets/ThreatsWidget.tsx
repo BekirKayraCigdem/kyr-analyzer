@@ -1,9 +1,10 @@
 import { useT } from "../../../i18n";
 import type { ThreatRow } from "../../../api/types";
-import { Box } from "../../../components/Box";
+import { Panel } from "../../../components/Panel";
+import { BarList } from "../../../components/ui/viz/BarList";
 import { useOverviewQuery } from "../../../components/useOverviewQuery";
 import { formatCount } from "../../../lib/format";
-import { IpLink } from "../../ip/IpLink";
+import { isValidIp, useIpCard } from "../../ip/useIpCard";
 
 const IP_DIMS = new Set(["srcip", "dstip"]);
 
@@ -11,16 +12,18 @@ export function ThreatsWidget({ title, dim, limit }: { title?: string; dim: stri
   const { t } = useT();
   const q = useOverviewQuery<ThreatRow[]>("/api/threats/top", { dim, limit: String(limit) });
   const rows = q.data?.data ?? [];
+  const ip = useIpCard();
+  const heading = title ?? t("ov.cat.threats");
+  const merged = new Map<string, { name: string; value: number; onClick?: () => void }>();
+  for (const r of rows) {
+    const name = r.key || "—";
+    const cur = merged.get(name);
+    if (cur) cur.value += r.logs;
+    else merged.set(name, { name, value: r.logs, onClick: IP_DIMS.has(dim) && r.key && isValidIp(r.key) ? () => ip.open(r.key) : undefined });
+  }
   return (
-    <Box title={title ?? t("ov.cat.threats")} testId={`widget-threats-${dim}`} isLoading={q.isLoading} error={q.error} empty={rows.length === 0}>
-      <ol className="toplist">
-        {rows.map((r) => (
-          <li key={r.key}>
-            <span>{IP_DIMS.has(dim) && r.key ? <IpLink ip={r.key} /> : r.key || "—"}</span>
-            <span className="muted">{formatCount(r.logs)}</span>
-          </li>
-        ))}
-      </ol>
-    </Box>
+    <Panel title={heading} testId={`widget-threats-${dim}`} isLoading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty={rows.length === 0}>
+      <BarList aria-label={heading} data={[...merged.values()]} valueFormatter={formatCount} color="bg-danger/20" />
+    </Panel>
   );
 }

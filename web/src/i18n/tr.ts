@@ -663,6 +663,17 @@ export const tr = {
   "table.noRows": "Kayıt yok",
   "cal.prev": "Önceki ay",
   "cal.next": "Sonraki ay",
+  "settings.sections": "Ayar bölümleri",
+  "settings.summary": "Saklama, toplama, IP veritabanı, kullanıcılar, yedekler ve uyarılar.",
+  "users.actions": "İşlemler",
+  "users.rowActions": "{name} için işlemler",
+  "update.summary": "Kurulu sürümü denetleyin, yeni değişiklikleri görün ve paneli güncelleyin.",
+  "update.available": "Yeni sürüm var",
+  "update.releaseTitle": "Sürüm",
+  "ov.summary": "İzlediğiniz widget'ları kendi düzeninize göre yerleştirin.",
+  "login.tagline": "Güvenlik loglarınız tek ekranda.",
+  "login.taglineBody": "Cihazlardan gelen logları toplar, tehditleri ve trafiği canlı izlemenizi sağlar.",
+  "login.subtitle": "Devam etmek için oturum açın.",
 } as const;
 
 export type TKey = keyof typeof tr;

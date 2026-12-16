@@ -135,7 +135,7 @@ describe("Ayarlar", () => {
     setup();
     expect(await screen.findByLabelText(/Ham log saklama süresi/)).toHaveAttribute("type", "number");
     expect(screen.getAllByText("gün").length).toBeGreaterThan(0);
-    expect(screen.getByLabelText(/Ham mesajı sakla/)).toHaveAttribute("type", "checkbox");
+    expect(screen.getByRole("switch", { name: /Ham mesajı sakla/ })).toBeInTheDocument();
     expect(screen.getByLabelText(/Sıkıştırma seviyesi/).tagName).toBe("SELECT");
     expect(screen.getByText("Gelişmiş").closest("details")).not.toHaveAttribute("open");
     expect(screen.getByText("Yeni gelen verilere uygulanır; eski veriler birleştirmelerle zamanla geçer.")).toBeInTheDocument();
@@ -334,7 +334,7 @@ describe("IP veritabanı bölümü", () => {
 
   it("geoip section shows versions and error", async () => {
     geoSetup({ statuses: [status({ last_error: "indirme başarısız" })] });
-    expect(await screen.findByText("IP veritabanı (DB-IP Lite)")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "IP veritabanı (DB-IP Lite)" })).toBeTruthy();
     const country = (await screen.findByText("Ülke")).closest("tr")!;
     expect(within(country).getByText("2026-12")).toBeTruthy();
     const asn = screen.getByText("Kurum (ASN)").closest("tr")!;

@@ -1,17 +1,13 @@
 import { useT, type Lang } from "../i18n";
+import { Segmented } from "./ui/segmented";
 
-const LANGS: Lang[] = ["tr", "en"];
+const OPTIONS: { value: Lang; label: string }[] = [
+  { value: "tr", label: "TR" },
+  { value: "en", label: "EN" },
+];
 
-// TR | EN bölümlü denetim.
+// TR | EN bölümlü denetim (aria-pressed ile durum bildirir).
 export function LangSwitch() {
   const { t, lang, setLang } = useT();
-  return (
-    <div className="lang-switch" role="group" aria-label={t("lang.label")}>
-      {LANGS.map((l) => (
-        <button key={l} type="button" className={l === lang ? "active" : ""} aria-pressed={l === lang} onClick={() => setLang(l)}>
-          {l.toUpperCase()}
-        </button>
-      ))}
-    </div>
-  );
+  return <Segmented label={t("lang.label")} value={lang} onChange={setLang} options={OPTIONS} />;
 }

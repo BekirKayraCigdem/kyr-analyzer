@@ -1,6 +1,7 @@
 import type { Summary } from "../../api/types";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
+import { cn } from "../../lib/cn";
 import { formatBytes, formatCount, formatRate } from "../../lib/format";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
 
@@ -16,14 +17,20 @@ export function KpiCards() {
     [t("kpi.threats"), s ? formatCount(s.threats ?? 0) : "–", s?.threats],
   ];
   return (
-    <div className="kpis" data-testid="kpis">
-      {q.error && <p className="box-error">{translateServerMessage(q.error.message, lang)}</p>}
-      {items.map(([label, value, dangerN]) => (
-        <div className="kpi" key={label}>
-          <span className="muted">{label}</span>
-          <strong className={dangerN ? "danger" : undefined}>{value}</strong>
-        </div>
-      ))}
+    <div className="grid gap-3" data-testid="kpis">
+      {q.error && (
+        <p role="alert" className="m-0 text-sm text-danger-text">
+          {translateServerMessage(q.error.message, lang)}
+        </p>
+      )}
+      <div className="kpis grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
+        {items.map(([label, value, dangerN]) => (
+          <div className="kpi grid gap-1 rounded-card border border-border bg-surface p-4" key={label}>
+            <span className="text-xs text-muted">{label}</span>
+            <strong className={cn("num text-2xl font-semibold tracking-tight", dangerN ? "danger text-danger-text" : "text-fg")}>{value}</strong>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

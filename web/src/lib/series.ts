@@ -1,6 +1,6 @@
 import type { SeriesPoint } from "../api/types";
 
-// Grafik veri yardımcıları. Bu dosya echarts/recharts içe aktarmaz: Dashboard parçası ECharts çekmesin.
+// Grafik veri yardımcıları (grafik kitaplığından bağımsız).
 
 // Engellenen eylemler: backend KPI'si ile BİREBİR aynı olmalı
 // (backend/internal/store/reader.go: blockedActions). Birini değiştirirseniz ötekini de değiştirin.

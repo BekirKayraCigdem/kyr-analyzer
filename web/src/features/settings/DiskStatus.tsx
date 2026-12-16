@@ -1,5 +1,7 @@
 import type { SystemInfo } from "../../api/types";
+import { ProgressCircle } from "../../components/ui/viz/ProgressCircle";
 import { useT } from "../../i18n";
+import { cn } from "../../lib/cn";
 import { formatBytes, formatDateTime, formatFixed1, formatGB, formatMax1 } from "../../lib/format";
 
 const WARN_DAYS = 7;
@@ -12,29 +14,41 @@ export function DiskStatus({ sys }: { sys: SystemInfo }) {
   const left = Math.floor(sys.days_left * 10) / 10;
   const capPct = sys.disk_cap > 0 ? (used / sys.disk_cap) * 100 : 0;
   const pct = formatFixed1(capPct);
+  const rows: [string, string][] = [
+    [t("disk.total"), formatGB(sys.disk_total)],
+    [t("disk.kyr"), formatGB(used)],
+    [t("disk.compression"), `${formatBytes(comp)} / ${formatBytes(uncomp)} (${t("disk.ratio", { n: formatFixed1(sys.ratio) })})`],
+    [t("disk.oldest"), sys.oldest_log > 0 ? formatDateTime(sys.oldest_log) : "—"],
+    [t("disk.growth"), formatBytes(sys.daily_growth)],
+  ];
   return (
-    <>
-      <dl className="stat-list">
-        <dt>{t("disk.total")}</dt>
-        <dd>{formatGB(sys.disk_total)}</dd>
-        <dt>{t("disk.kyr")}</dt>
-        <dd>{formatGB(used)}</dd>
-        <dt>{t("disk.compression")}</dt>
-        <dd>
-          {formatBytes(comp)} / {formatBytes(uncomp)} ({t("disk.ratio", { n: formatFixed1(sys.ratio) })})
-        </dd>
-        <dt>{t("disk.oldest")}</dt>
-        <dd>{sys.oldest_log > 0 ? formatDateTime(sys.oldest_log) : "—"}</dd>
-        <dt>{t("disk.growth")}</dt>
-        <dd>{formatBytes(sys.daily_growth)}</dd>
-      </dl>
-      <p data-testid="disk-cap">{t("disk.cap", { v: sys.disk_cap > 0 ? formatGB(sys.disk_cap) : t("sys.computing") })}</p>
-      {sys.disk_cap > 0 && <p className={capPct >= 100 ? "danger" : undefined}>{t("disk.usage", { v: pct })}</p>}
-      {sys.daily_growth > 0 && (
-        <p className={sys.days_left < WARN_DAYS ? "danger" : undefined}>
-          {t("disk.daysLeft", { n: formatMax1(left) })}
-        </p>
+    <div className="flex flex-wrap items-start gap-6">
+      {sys.disk_cap > 0 && (
+        <ProgressCircle value={Math.min(100, capPct)} size={96} color={capPct >= 100 ? "var(--danger)" : "var(--accent)"} aria-label={t("disk.usage", { v: pct })}>
+          <span className="num text-sm font-semibold">%{pct}</span>
+        </ProgressCircle>
       )}
-    </>
+      <div className="grid min-w-0 flex-1 gap-3" style={{ minWidth: 240 }}>
+        <dl className="stat-list m-0 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1.5 text-sm">
+          {rows.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted">{k}</dt>
+              <dd className="m-0 num">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="grid gap-1 text-sm">
+          <p data-testid="disk-cap" className="m-0">
+            {t("disk.cap", { v: sys.disk_cap > 0 ? formatGB(sys.disk_cap) : t("sys.computing") })}
+          </p>
+          {sys.disk_cap > 0 && <p className={cn("m-0", capPct >= 100 && "danger font-semibold text-danger-text")}>{t("disk.usage", { v: pct })}</p>}
+          {sys.daily_growth > 0 && (
+            <p className={cn("m-0", sys.days_left < WARN_DAYS && "danger font-semibold text-danger-text")}>
+              {t("disk.daysLeft", { n: formatMax1(left) })}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

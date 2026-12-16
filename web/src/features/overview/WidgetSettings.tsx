@@ -1,5 +1,9 @@
 import { useState } from "react";
-import { Modal } from "../../components/Modal";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../components/ui/dialog";
+import { Field } from "../../components/ui/field";
+import { Input } from "../../components/ui/input";
+import { NativeSelect } from "../../components/ui/native-select";
 import { useT, type TKey } from "../../i18n";
 import { CATALOG, localizeTitle, type OptValue, type Opts, type Widget } from "./layout";
 
@@ -43,46 +47,46 @@ export function WidgetSettings({
   const [opts, setOpts] = useState<Opts>({ ...cat.defaultOpts, ...widget.opts });
 
   return (
-    <Modal title={t("ov.settings.title")} onClose={onClose}>
-      <form
-        className="modal-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          // düzenlenmemiş yerelleştirilmiş varsayılan başlık, ham (kayıtlı) başlık olarak geri gider
-          onApply({ title: title === initialTitle ? (widget.title ?? "") : title, opts: keys.length > 0 ? opts : undefined });
-        }}
-      >
-        <label>
-          {t("ov.settings.titleField")}
-          <input value={title} maxLength={60} placeholder={t(cat.nameKey)} onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        {keys.map((k) => (
-          <label key={k}>
-            {OPT_LABELS[k] ? t(OPT_LABELS[k]) : k}
-            <select
-              value={String(opts[k])}
-              onChange={(e) => {
-                const v = cat.optChoices[k].find((c) => String(c) === e.target.value);
-                if (v !== undefined) setOpts({ ...opts, [k]: v });
-              }}
-            >
-              {cat.optChoices[k].map((c) => (
-                <option key={String(c)} value={String(c)}>
-                  {choiceLabel(c, t)}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <div className="modal-actions">
-          <button type="submit" className="primary">
-            {t("common.apply")}
-          </button>
-          <button type="button" onClick={onClose}>
-            {t("common.cancel")}
-          </button>
-        </div>
-      </form>
-    </Modal>
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>{t("ov.settings.title")}</DialogTitle>
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            // düzenlenmemiş yerelleştirilmiş varsayılan başlık, ham (kayıtlı) başlık olarak geri gider
+            onApply({ title: title === initialTitle ? (widget.title ?? "") : title, opts: keys.length > 0 ? opts : undefined });
+          }}
+        >
+          <Field label={t("ov.settings.titleField")} htmlFor="ws-title">
+            <Input id="ws-title" value={title} maxLength={60} placeholder={t(cat.nameKey)} onChange={(e) => setTitle(e.target.value)} />
+          </Field>
+          {keys.map((k) => (
+            <Field key={k} label={OPT_LABELS[k] ? t(OPT_LABELS[k]) : k} htmlFor={`ws-${k}`}>
+              <NativeSelect
+                id={`ws-${k}`}
+                value={String(opts[k])}
+                onChange={(e) => {
+                  const v = cat.optChoices[k].find((c) => String(c) === e.target.value);
+                  if (v !== undefined) setOpts({ ...opts, [k]: v });
+                }}
+              >
+                {cat.optChoices[k].map((c) => (
+                  <option key={String(c)} value={String(c)}>
+                    {choiceLabel(c, t)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          ))}
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit">{t("common.apply")}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,13 +1,14 @@
-import { Settings } from "lucide-react";
+import { Activity, Database, HardDrive, Settings, SlidersHorizontal } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "../../api/client";
 import type { Envelope, SettingsSchema, SettingsState, SystemInfo } from "../../api/types";
 import { AdminOnly } from "../../app/AdminOnly";
 import { useMe } from "../../app/useMe";
-import { useT } from "../../i18n";
+import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
-import { Box } from "../../components/Box";
+import { Panel } from "../../components/Panel";
 import { PageTitle } from "../../components/PageTitle";
 import { CollectorHealth } from "./CollectorHealth";
 import { DiskStatus } from "./DiskStatus";
@@ -18,6 +19,45 @@ import { GeoipSection } from "./GeoipSection";
 import { SettingsForm } from "./SettingsForm";
 
 type Tab = "general" | "users" | "backups" | "alerts";
+
+// Genel sekmesinin bölümleri: sol alt gezinti her birine odak taşır (ve görünür alana kaydırır).
+const SECTIONS: { id: string; label: TKey; icon: LucideIcon; adminOnly?: boolean }[] = [
+  { id: "settings-disk", label: "settings.diskTitle", icon: HardDrive },
+  { id: "settings-form", label: "settings.formTitle", icon: SlidersHorizontal },
+  { id: "settings-geoip", label: "geoip.title", icon: Database, adminOnly: true },
+  { id: "settings-collector", label: "settings.collectorTitle", icon: Activity },
+];
+
+const TAB_CLS =
+  "-mb-px h-9 rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 py-0 text-sm font-medium text-muted shadow-none transition-colors hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-selected:border-accent aria-selected:text-fg";
+
+function SubNav({ visible }: { visible: typeof SECTIONS }) {
+  const { t } = useT();
+  const go = (id: string) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
+  return (
+    <nav aria-label={t("settings.sections")} className="settings-subnav md:sticky md:top-20 md:self-start">
+      <ul className="m-0 flex list-none gap-1 overflow-x-auto p-0 md:flex-col">
+        {visible.map((x) => (
+          <li key={x.id} className="shrink-0">
+            <button
+              type="button"
+              onClick={() => go(x.id)}
+              className="flex h-8 w-full items-center gap-2 rounded-control border-0 bg-transparent px-2.5 text-left text-sm text-muted shadow-none transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <x.icon size={14} aria-hidden="true" />
+              {t(x.label)}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
 
 export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const { t, lang } = useT();
@@ -56,54 +96,68 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const s = sys.data?.data;
   const sch = schema.data?.data;
   const st = state.data?.data;
+  const tabBtn = (id: Tab, label: TKey) => (
+    <button type="button" role="tab" aria-selected={active === id} className={TAB_CLS} onClick={() => setTab(id)}>
+      {t(label)}
+    </button>
+  );
+  const visible = SECTIONS.filter((x) => !x.adminOnly || isAdmin);
   return (
-    <section className="page settings">
-      <PageTitle icon={Settings}>{t("nav.settings")}</PageTitle>
-      <div role="tablist" className="tabs">
-        <button type="button" role="tab" aria-selected={active === "general"} onClick={() => setTab("general")}>
-          {t("nav.sub.general")}
-        </button>
+    <section className="page settings grid gap-4">
+      <PageTitle icon={Settings} summary={t("settings.summary")}>
+        {t("nav.settings")}
+      </PageTitle>
+      <div role="tablist" className="flex flex-wrap gap-1 border-b border-border">
+        {tabBtn("general", "nav.sub.general")}
         <AdminOnly>
-          <button type="button" role="tab" aria-selected={active === "users"} onClick={() => setTab("users")}>
-            {t("nav.sub.users")}
-          </button>
-          <button type="button" role="tab" aria-selected={active === "backups"} onClick={() => setTab("backups")}>
-            {t("nav.sub.backups")}
-          </button>
-          <button type="button" role="tab" aria-selected={active === "alerts"} onClick={() => setTab("alerts")}>
-            {t("nav.sub.alerts")}
-          </button>
+          {tabBtn("users", "nav.sub.users")}
+          {tabBtn("backups", "nav.sub.backups")}
+          {tabBtn("alerts", "nav.sub.alerts")}
         </AdminOnly>
       </div>
       {active === "users" && <UsersPage />}
       {active === "backups" && <BackupsTab />}
       {active === "alerts" && <AlertsTab />}
       {active === "general" && (
-        <>
-      <Box title={t("settings.diskTitle")} testId="disk-status" isLoading={sys.isLoading} error={sys.error} empty={!s}>
-        {s && <DiskStatus sys={s} />}
-      </Box>
-      <Box
-        title={t("settings.formTitle")}
-        testId="settings-form"
-        isLoading={schema.isLoading || state.isLoading}
-        error={sch && st ? null : (schema.error ?? state.error)}
-        empty={!sch || !st}
-      >
-        {sch && st && (
-          <>
-            {state.error && <p className="muted">{t("settings.refreshFailed", { msg: translateServerMessage(state.error.message, lang) })}</p>}
-            <SettingsForm schema={sch} state={st} readOnly={isViewer} used={s?.tables.reduce((a, t) => a + t.on_disk, 0)} />
-          </>
-        )}
-      </Box>
-      <AdminOnly>
-        <GeoipSection />
-      </AdminOnly>
-      <Box title={t("settings.collectorTitle")} isLoading={sys.isLoading} error={sys.error} empty={!s}>
-        {s && <CollectorHealth sys={s} />}
-      </Box>
-        </>
+        <div className="grid gap-4 md:grid-cols-[200px_minmax(0,1fr)]">
+          <SubNav visible={visible} />
+          <div className="grid min-w-0 gap-4">
+            <Panel title={t("settings.diskTitle")} id="settings-disk" tabIndex={-1} testId="disk-status" isLoading={sys.isLoading} error={sys.error} onRetry={() => void sys.refetch()} empty={!s}>
+              {s && <DiskStatus sys={s} />}
+            </Panel>
+            <Panel
+              title={t("settings.formTitle")}
+              id="settings-form"
+              tabIndex={-1}
+              testId="settings-form"
+              bodyClassName="p-0"
+              isLoading={schema.isLoading || state.isLoading}
+              error={sch && st ? null : (schema.error ?? state.error)}
+              onRetry={() => {
+                void schema.refetch();
+                void state.refetch();
+              }}
+              empty={!sch || !st}
+            >
+              {sch && st && (
+                <>
+                  {state.error && (
+                    <p role="status" className="m-0 px-4 pt-3 text-sm text-muted">
+                      {t("settings.refreshFailed", { msg: translateServerMessage(state.error.message, lang) })}
+                    </p>
+                  )}
+                  <SettingsForm schema={sch} state={st} readOnly={isViewer} used={s?.tables.reduce((a, t) => a + t.on_disk, 0)} />
+                </>
+              )}
+            </Panel>
+            <AdminOnly>
+              <GeoipSection />
+            </AdminOnly>
+            <Panel title={t("settings.collectorTitle")} id="settings-collector" tabIndex={-1} testId="collector-panel" bodyClassName="p-0 pt-3" isLoading={sys.isLoading} error={sys.error} onRetry={() => void sys.refetch()} empty={!s}>
+              {s && <CollectorHealth sys={s} />}
+            </Panel>
+          </div>
+        </div>
       )}
     </section>
   );

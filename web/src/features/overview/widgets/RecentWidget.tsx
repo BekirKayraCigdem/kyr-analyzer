@@ -2,7 +2,9 @@ import { useT } from "../../../i18n";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { LogPage } from "../../../api/types";
-import { Box } from "../../../components/Box";
+import { Panel } from "../../../components/Panel";
+import { Badge } from "../../../components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
 import { useOverviewQuery } from "../../../components/useOverviewQuery";
 import { formatDateTime } from "../../../lib/format";
 import { logQueryToSearch, type FieldFilter } from "../../../lib/logQuery";
@@ -31,19 +33,23 @@ export function RecentWidget({ title, limit }: { title?: string; limit: number }
   };
 
   return (
-    <Box title={title ?? t("ov.cat.recent")} testId="widget-recent" isLoading={q.isLoading} error={q.error} empty={rows.length === 0}>
-      <table className="simple-table recent-table">
-        <thead>
-          <tr>{HEADS.map((h) => <th key={h}>{t(h)}</th>)}</tr>
-        </thead>
-        <tbody>
+    <Panel title={title ?? t("ov.cat.recent")} testId="widget-recent" bodyClassName="p-0 pt-3" isLoading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty={rows.length === 0}>
+      <Table className="recent-table">
+        <TableHeader>
+          <TableRow>
+            {HEADS.map((h) => (
+              <TableHead key={h}>{t(h)}</TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.map((r) => {
             const id = String(r.id);
             const open = () => setSelected(id);
             return (
-              <tr
+              <TableRow
                 key={id}
-                className="clickable"
+                className="clickable cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 tabIndex={0}
                 onClick={open}
                 onKeyDown={(e) => {
@@ -53,18 +59,18 @@ export function RecentWidget({ title, limit }: { title?: string; limit: number }
                   }
                 }}
               >
-                <td>{typeof r.ts === "number" ? formatDateTime(r.ts) : "—"}</td>
-                <td>{text(r.devid)}</td>
-                <td>{text(r.type)}</td>
-                <td>{ipCell(r.srcip)}</td>
-                <td>{ipCell(r.dstip)}</td>
-                <td>{text(r.action)}</td>
-                <td className="recent-msg">{text(r.msg)}</td>
-              </tr>
+                <TableCell className="num whitespace-nowrap text-muted">{typeof r.ts === "number" ? formatDateTime(r.ts) : "—"}</TableCell>
+                <TableCell className="mono text-xs">{text(r.devid)}</TableCell>
+                <TableCell>{text(r.type)}</TableCell>
+                <TableCell>{ipCell(r.srcip)}</TableCell>
+                <TableCell>{ipCell(r.dstip)}</TableCell>
+                <TableCell>{r.action ? <Badge variant={r.action === "accept" ? "success" : "neutral"}>{text(r.action)}</Badge> : "—"}</TableCell>
+                <TableCell className="recent-msg max-w-[360px] truncate">{text(r.msg)}</TableCell>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
       {selected && (
         <LogDetail
           id={selected}
@@ -75,6 +81,6 @@ export function RecentWidget({ title, limit }: { title?: string; limit: number }
           }}
         />
       )}
-    </Box>
+    </Panel>
   );
 }

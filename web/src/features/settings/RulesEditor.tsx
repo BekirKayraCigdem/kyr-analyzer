@@ -1,4 +1,7 @@
+import { Plus, Trash2 } from "lucide-react";
 import type { Rule } from "../../api/types";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import { useT, type TKey } from "../../i18n";
 
 const COLS: { f: keyof Rule; label: TKey }[] = [
@@ -12,11 +15,11 @@ export function RulesEditor({ value, onChange }: { value: Rule[]; onChange: (v: 
   const set = (i: number, f: keyof Rule, v: string) =>
     onChange(value.map((r, j) => (j === i ? { type: r.type, subtype: r.subtype, action: r.action, [f]: v } : r)));
   return (
-    <div className="rules-editor">
+    <div className="rules-editor grid gap-2">
       {value.map((r, i) => (
-        <div className="rule-row" key={i}>
+        <div className="rule-row grid grid-cols-[repeat(3,minmax(0,1fr))_auto] gap-2" key={i}>
           {COLS.map((c) => (
-            <input
+            <Input
               key={c.f}
               type="text"
               placeholder={t(c.label)}
@@ -25,14 +28,24 @@ export function RulesEditor({ value, onChange }: { value: Rule[]; onChange: (v: 
               onChange={(e) => set(i, c.f, e.target.value)}
             />
           ))}
-          <button type="button" aria-label={t("settings.rules.delete", { n: i + 1 })} onClick={() => onChange(value.filter((_, j) => j !== i))}>
-            {t("common.delete")}
-          </button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            aria-label={t("settings.rules.delete", { n: i + 1 })}
+            title={t("common.delete")}
+            onClick={() => onChange(value.filter((_, j) => j !== i))}
+          >
+            <Trash2 size={14} aria-hidden="true" />
+          </Button>
         </div>
       ))}
-      <button type="button" onClick={() => onChange([...value, { type: "", subtype: "", action: "" }])}>
-        {t("settings.rules.add")}
-      </button>
+      <div>
+        <Button variant="outline" size="sm" onClick={() => onChange([...value, { type: "", subtype: "", action: "" }])}>
+          <Plus size={14} aria-hidden="true" />
+          {t("settings.rules.add")}
+        </Button>
+      </div>
     </div>
   );
 }

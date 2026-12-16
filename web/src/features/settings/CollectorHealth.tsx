@@ -1,5 +1,7 @@
 import type { Counters, SystemInfo } from "../../api/types";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
 import { useT, type TKey } from "../../i18n";
+import { cn } from "../../lib/cn";
 import { formatCount } from "../../lib/format";
 
 type Row = { id: string; label: TKey; get: (c: Counters, filtered: number, rejected: number) => number };
@@ -17,34 +19,36 @@ const ROWS: Row[] = [
 export function CollectorHealth({ sys }: { sys: SystemInfo }) {
   const { t } = useT();
   return (
-    <table className="detail-table" data-testid="collector-health">
-      <thead>
-        <tr>
-          <th scope="col">{t("collector.counter")}</th>
-          <th scope="col">{t("collector.last1h")}</th>
-          <th scope="col">{t("collector.last24h")}</th>
-        </tr>
-      </thead>
-      <tbody>
+    <Table data-testid="collector-health" className="detail-table">
+      <TableHeader>
+        <TableRow className="border-b-0">
+          <TableHead scope="col">{t("collector.counter")}</TableHead>
+          <TableHead scope="col" className="text-right">{t("collector.last1h")}</TableHead>
+          <TableHead scope="col" className="text-right">{t("collector.last24h")}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {ROWS.map((r) => {
           const cell = (period: "1h" | "24h") => {
             const h = period === "1h";
             const n = r.get(h ? sys.last_1h : sys.last_24h, h ? sys.filtered_1h : sys.filtered_24h, h ? sys.rejected_1h : sys.rejected_24h);
             return (
-              <td data-testid={`${r.id}-${period}`} className={r.id === "dropped" && n > 0 ? "danger" : undefined}>
+              <TableCell data-testid={`${r.id}-${period}`} className={cn("num text-right", r.id === "dropped" && n > 0 && "danger font-semibold text-danger-text")}>
                 {formatCount(n)}
-              </td>
+              </TableCell>
             );
           };
           return (
-            <tr key={r.id}>
-              <th scope="row">{t(r.label)}</th>
+            <TableRow key={r.id}>
+              <th scope="row" className="px-3 py-1.5 text-left font-normal">
+                {t(r.label)}
+              </th>
               {cell("1h")}
               {cell("24h")}
-            </tr>
+            </TableRow>
           );
         })}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   );
 }

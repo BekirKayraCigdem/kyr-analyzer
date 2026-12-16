@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { CheckCircle2, FileText, GitCommitHorizontal, RefreshCw, SearchCheck, XCircle } from "lucide-react";
 import { PageTitle } from "../../components/PageTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiGetText, apiPost } from "../../api/client";
 import type { UpdateCommit, UpdateJobName, UpdateStatus } from "../../api/types";
 import { AdminOnly } from "../../app/AdminOnly";
-import { DetailDrawer } from "../../components/DetailDrawer";
-import { Modal } from "../../components/Modal";
+import { Panel } from "../../components/Panel";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../components/ui/dialog";
+import { FormError } from "../../components/ui/field";
+import { Sheet, SheetContent, SheetTitle } from "../../components/ui/sheet";
+import { Table, TableBody, TableCell, TableRow } from "../../components/ui/table";
 import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatAgo, formatDateTime } from "../../lib/format";
@@ -34,7 +39,7 @@ const day = (iso: string | null | undefined) => {
 function CommitLine({ c }: { c: UpdateCommit }) {
   return (
     <>
-      <code>{c.hash}</code> · {day(c.date)} · {c.subject}
+      <code className="mono text-xs">{c.hash}</code> · {day(c.date)} · {c.subject}
     </>
   );
 }
@@ -48,7 +53,7 @@ function LogView({ id, live }: { id: string; live: boolean }) {
     refetchInterval: live ? POLL_MS : false,
     retry: false,
   });
-  return <pre className="update-log">{q.data ?? (q.error ? t("update.logFailed") : t("common.loading"))}</pre>;
+  return <pre className="update-log m-0 max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-control border border-border bg-surface-2 p-3 font-mono text-xs">{q.data ?? (q.error ? t("update.logFailed") : t("common.loading"))}</pre>;
 }
 
 export function UpdatePage() {
@@ -116,156 +121,197 @@ export function UpdatePage() {
   const jobs = s?.last_jobs ?? [];
 
   return (
-    <section className="page update">
-      <PageTitle icon={RefreshCw}>{t("nav.update")}</PageTitle>
+    <section className="page update grid gap-4">
+      <PageTitle icon={RefreshCw} summary={t("update.summary")}>
+        {t("nav.update")}
+      </PageTitle>
       {noAgent && (
-        <p role="alert" className="box-error">
+        <p role="alert" className="m-0 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-warning-text">
           {t("update.noAgent")}
         </p>
       )}
-      {!s && !polling && reconnecting && <p role="status"><strong>{t("common.reconnecting")}</strong></p>}
-      {!s && !noAgent && !reconnecting && st.error && !polling && <p className="box-error">{translateServerMessage(st.error.message, lang)}</p>}
-      {!s && st.isLoading && <p className="muted">{t("common.loading")}</p>}
-      {error && (
-        <p role="alert" className="form-error">
-          {error}
+      {!s && !polling && reconnecting && (
+        <p role="status" className="m-0">
+          <strong>{t("common.reconnecting")}</strong>
         </p>
       )}
+      {!s && !noAgent && !reconnecting && st.error && !polling && <FormError>{translateServerMessage(st.error.message, lang)}</FormError>}
+      {!s && st.isLoading && (
+        <Panel title={t("update.releaseTitle")} isLoading>
+          {null}
+        </Panel>
+      )}
+      {error && <FormError>{error}</FormError>}
       {noAgent && (
         <AdminOnly>
-          <p>
-            <button type="button" disabled>
+          <div className="flex gap-2">
+            <Button variant="outline" disabled>
+              <SearchCheck size={14} aria-hidden="true" />
               {t("update.check")}
-            </button>{" "}
-            <button type="button" disabled>
-              {t("update.apply")}
-            </button>
-          </p>
+            </Button>
+            <Button disabled>{t("update.apply")}</Button>
+          </div>
         </AdminOnly>
       )}
       {s && (
-        <div className="update-body">
-            <>
-              <p>
-                <strong>{t("update.installed")}</strong> <CommitLine c={s.current} />
-              </p>
-              <p>
-                <strong>{t("update.latest")}</strong> <CommitLine c={s.remote} />{" "}
-                <AdminOnly>
-                  <button type="button" disabled={disabled} onClick={() => void request("/api/update/check", "check")}>
-                    {t("update.check")}
-                  </button>{" "}
-                </AdminOnly>
-                <span className="muted">{t("update.lastCheck", { v: lastCheck === null ? "—" : formatAgo(lastCheck, now) })}</span>
-              </p>
-              {s.last_check.error && <p className="form-error">{t("update.checkError", { msg: translateServerMessage(s.last_check.error, lang) })}</p>}
-              {behind > 0 ? (
-                <>
-                  <p>{t("update.behind", { n: behind })}</p>
-                  <ul className="update-commits">
-                    {(s.commits ?? []).map((c) => (
-                      <li key={c.hash}>
+        <Panel
+          title={behind > 0 ? t("update.available") : t("update.releaseTitle")}
+          testId="release-card"
+          aside={
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted">{t("update.lastCheck", { v: lastCheck === null ? "—" : formatAgo(lastCheck, now) })}</span>
+              <AdminOnly>
+                <Button variant="outline" size="sm" disabled={disabled} onClick={() => void request("/api/update/check", "check")}>
+                  <SearchCheck size={14} aria-hidden="true" />
+                  {t("update.check")}
+                </Button>
+              </AdminOnly>
+            </div>
+          }
+        >
+          <div className="update-body grid gap-4">
+            <dl className="m-0 grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("update.installed")}</dt>
+                <dd className="m-0 text-sm">
+                  <CommitLine c={s.current} />
+                </dd>
+              </div>
+              <div className="grid gap-1">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("update.latest")}</dt>
+                <dd className="m-0 text-sm">
+                  <CommitLine c={s.remote} />
+                </dd>
+              </div>
+            </dl>
+            {s.last_check.error && <FormError>{t("update.checkError", { msg: translateServerMessage(s.last_check.error, lang) })}</FormError>}
+            {behind > 0 ? (
+              <div className="grid gap-2">
+                <p className="m-0 text-sm font-medium">{t("update.behind", { n: behind })}</p>
+                <ol className="update-commits m-0 grid list-none gap-0 p-0">
+                  {(s.commits ?? []).map((c, i, arr) => (
+                    <li key={c.hash} className="relative flex gap-3 pb-3 text-sm last:pb-0">
+                      {i < arr.length - 1 && <span aria-hidden="true" className="absolute bottom-0 left-[7px] top-5 w-px bg-border" />}
+                      <GitCommitHorizontal size={16} aria-hidden="true" className="relative mt-0.5 shrink-0 bg-surface text-accent" />
+                      <span className="min-w-0">
                         <CommitLine c={c} />
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <p>{t("update.upToDate")}</p>
-              )}
-            </>
-          <AdminOnly>
-            {behind > 0 && (
-              <p>
-                <button type="button" disabled={disabled} onClick={() => setConfirming(true)}>
-                  {t("update.apply")}
-                </button>{" "}
-                <span className="muted">{t("update.downtime")}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : (
+              <p className="m-0 flex items-center gap-2 text-sm">
+                <CheckCircle2 size={16} aria-hidden="true" className="text-success" />
+                {t("update.upToDate")}
               </p>
             )}
-          </AdminOnly>
-        </div>
+            <AdminOnly>
+              {behind > 0 && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button disabled={disabled} onClick={() => setConfirming(true)}>
+                    {t("update.apply")}
+                  </Button>
+                  <span className="text-xs text-muted">{t("update.downtime")}</span>
+                </div>
+              )}
+            </AdminOnly>
+          </div>
+        </Panel>
       )}
 
       {polling && (
-        <div className="update-progress" role="status">
-          <p>
-            {t("update.running", { job: jobLabel(running?.job ?? watch?.job ?? "update", t) })}
-            {reconnecting && <> <strong>{t("common.reconnecting")}</strong></>}
+        <div className="update-progress grid gap-2 rounded-card border border-border bg-surface p-4" role="status">
+          <p className="m-0 flex items-center gap-2 text-sm">
+            <RefreshCw size={14} aria-hidden="true" className="animate-spin text-accent" />
+            <span>
+              {t("update.running", { job: jobLabel(running?.job ?? watch?.job ?? "update", t) })}
+              {reconnecting && (
+                <>
+                  {" "}
+                  <strong>{t("common.reconnecting")}</strong>
+                </>
+              )}
+            </span>
           </p>
           <LogView id={activeId!} live />
         </div>
       )}
       {outcome &&
         (outcome.ok ? (
-          <p role="status" className="update-done">
-            {outcome.job === "update"
-              ? t("update.doneUpdate")
-              : t("update.doneJob", { job: jobLabel(outcome.job, t) })}{" "}
+          <p role="status" className="update-done m-0 flex flex-wrap items-center gap-3 rounded-control border border-success/40 bg-success/10 px-3 py-2 text-sm">
+            <span>
+              {outcome.job === "update" ? t("update.doneUpdate") : t("update.doneJob", { job: jobLabel(outcome.job, t) })}
+            </span>
             {outcome.job === "update" && (
-              <button type="button" onClick={() => window.location.reload()}>
+              <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
                 {t("update.reload")}
-              </button>
+              </Button>
             )}
           </p>
         ) : (
-          <p role="alert" className="form-error">
-            {t("update.failed", { job: jobLabel(outcome.job, t) })}{outcome.error ? `: ${translateServerMessage(outcome.error, lang)}` : ""}
-          </p>
+          <FormError>
+            {t("update.failed", { job: jobLabel(outcome.job, t) })}
+            {outcome.error ? `: ${translateServerMessage(outcome.error, lang)}` : ""}
+          </FormError>
         ))}
 
       {s && (
-        <>
-          <h3>{t("update.recent")}</h3>
-          {jobs.length === 0 ? (
-            <p className="muted">{t("update.noJobs")}</p>
-          ) : (
-            <table className="simple-table">
-              <tbody>
-                {jobs.map((j) => (
-                  <tr key={j.id}>
-                    <td>{when(j.started)}</td>
-                    <td>{jobLabel(j.job, t)}</td>
-                    <td>{j.ok ? t("update.ok") : t("update.fail")}</td>
-                    <td>{j.requested_by}</td>
-                    <td>{j.prev || j.new ? `${j.prev || "—"} → ${j.new || "—"}` : ""}</td>
-                    <td>
-                      <button type="button" className="link" onClick={() => setDrawer(j.id)}>
-                        {t("update.log")}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
+        <Panel title={t("update.recent")} bodyClassName="p-0 pt-3" empty={jobs.length === 0} emptyText={t("update.noJobs")}>
+          <Table>
+            <TableBody>
+              {jobs.map((j) => (
+                <TableRow key={j.id}>
+                  <TableCell className="num whitespace-nowrap text-muted">{when(j.started)}</TableCell>
+                  <TableCell>{jobLabel(j.job, t)}</TableCell>
+                  <TableCell>
+                    <Badge variant={j.ok ? "success" : "danger"}>
+                      {j.ok ? <CheckCircle2 size={12} aria-hidden="true" /> : <XCircle size={12} aria-hidden="true" />}
+                      {j.ok ? t("update.ok") : t("update.fail")}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-muted">{j.requested_by}</TableCell>
+                  <TableCell className="mono text-xs">{j.prev || j.new ? `${j.prev || "—"} → ${j.new || "—"}` : ""}</TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="ghost" size="sm" onClick={() => setDrawer(j.id)}>
+                      <FileText size={14} aria-hidden="true" />
+                      {t("update.log")}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Panel>
       )}
 
       {confirming && (
-        <Modal title={t("update.confirmTitle")} onClose={() => setConfirming(false)}>
-          <p>{t("update.confirmBody")}</p>
-          <div className="modal-actions">
-            <button
-              type="button"
-              onClick={() => {
-                setConfirming(false);
-                void request("/api/update/apply", "update");
-              }}
-            >
-              {t("update.confirmYes")}
-            </button>
-            <button type="button" onClick={() => setConfirming(false)}>
-              {t("common.dismiss")}
-            </button>
-          </div>
-        </Modal>
+        <Dialog open onOpenChange={(o) => !o && setConfirming(false)}>
+          <DialogContent>
+            <DialogTitle>{t("update.confirmTitle")}</DialogTitle>
+            <DialogDescription>{t("update.confirmBody")}</DialogDescription>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setConfirming(false)}>
+                {t("common.dismiss")}
+              </Button>
+              <Button
+                onClick={() => {
+                  setConfirming(false);
+                  void request("/api/update/apply", "update");
+                }}
+              >
+                {t("update.confirmYes")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
-      {drawer && (
-        <DetailDrawer title={t("update.jobLog")} onClose={() => setDrawer(null)}>
-          <LogView id={drawer} live={false} />
-        </DetailDrawer>
-      )}
+      <Sheet open={drawer !== null} onOpenChange={(o) => !o && setDrawer(null)}>
+        <SheetContent aria-describedby={undefined}>
+          <SheetTitle>{t("update.jobLog")}</SheetTitle>
+          {drawer && <LogView id={drawer} live={false} />}
+        </SheetContent>
+      </Sheet>
     </section>
   );
 }

@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiPost, apiPut } from "../../api/client";
+import { Bell, Mail, Save, Send } from "lucide-react";
+import { Panel } from "../../components/Panel";
+import { Button } from "../../components/ui/button";
+import { Field, FormError } from "../../components/ui/field";
+import { Input } from "../../components/ui/input";
+import { NativeSelect } from "../../components/ui/native-select";
+import { Switch } from "../../components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { LoadingState } from "../../components/ui/states";
+import { ErrorState } from "../../components/ui/states";
 import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 
@@ -82,8 +92,8 @@ export function AlertsTab() {
     }
   }, [view, base]);
 
-  if (q.isLoading) return <p className="muted">{t("common.loading")}</p>;
-  if (q.error) return <p className="box-error">{translateServerMessage(q.error.message, lang)}</p>;
+  if (q.isLoading) return <LoadingState rows={5} />;
+  if (q.error) return <ErrorState message={translateServerMessage(q.error.message, lang)} onRetry={() => void q.refetch()} />;
   if (!view || !form || !base) return null;
 
   const dirty = JSON.stringify(form) !== JSON.stringify(base);
@@ -134,162 +144,162 @@ export function AlertsTab() {
   }
 
   const testRow = (channel: "telegram" | "email") => (
-    <p>
-      <button type="button" disabled={dirty || tests[channel]?.text === "…"} onClick={() => void sendTest(channel)}>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant="outline" size="sm" disabled={dirty || tests[channel]?.text === "…"} onClick={() => void sendTest(channel)}>
+        <Send size={14} aria-hidden="true" />
         {t("alerts.test")}
-      </button>{" "}
-      {dirty && <span className="muted">{t("alerts.saveFirst")}</span>}
+      </Button>
+      {dirty && <span className="text-xs text-muted">{t("alerts.saveFirst")}</span>}
       {tests[channel] && (
-        <span role={tests[channel].ok ? "status" : "alert"} className={tests[channel].ok ? undefined : "form-error"}>
-          {" "}
+        <span role={tests[channel].ok ? "status" : "alert"} className={tests[channel].ok ? "text-sm text-success-text" : "form-error text-sm text-danger-text"}>
           {tests[channel].text}
         </span>
       )}
-    </p>
+    </div>
   );
 
-  const secretField = (label: string, set_: boolean, value: string, clear: boolean, onValue: (v: string) => void, onClear: () => void) => (
-    <>
-      <label>
-        {label}{" "}
-        <input
+  const secretField = (id: string, label: string, set_: boolean, value: string, clear: boolean, onValue: (v: string) => void, onClear: () => void) => (
+    <Field label={label} htmlFor={id}>
+      <div className="flex gap-2">
+        <Input
+          id={id}
           type="password"
           autoComplete="new-password"
           value={value}
           placeholder={set_ && !clear ? t("alerts.secretSet") : ""}
           onChange={(e) => onValue(e.target.value)}
         />
-      </label>{" "}
-      {set_ && (
-        <button type="button" aria-label={`${label} — ${t("alerts.clear")}`} onClick={onClear} disabled={clear}>
-          {t("alerts.clear")}
-        </button>
-      )}
-    </>
+        {set_ && (
+          <Button variant="outline" size="sm" className="h-8 shrink-0" aria-label={`${label} — ${t("alerts.clear")}`} onClick={onClear} disabled={clear}>
+            {t("alerts.clear")}
+          </Button>
+        )}
+      </div>
+    </Field>
+  );
+
+  const enableRow = (id: string, checked: boolean, onChange: (v: boolean) => void) => (
+    <div className="flex items-center gap-2">
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <label htmlFor={id} className="text-sm">
+        {t("alerts.enabled")}
+      </label>
+    </div>
   );
 
   return (
-    <div className="alerts">
-      <table className="simple-table">
-        <thead>
-          <tr>
-            <th>{t("common.name")}</th>
-            <th>{t("alerts.description")}</th>
-            <th>{t("alerts.enabled")}</th>
-            <th>{t("alerts.threshold")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {RULES.map(({ id, unit }) => {
-            const name = t(`alerts.rule.${id}` as TKey);
-            const r = form.rules[id] ?? { enabled: false, threshold: 0 };
-            return (
-              <tr key={id}>
-                <td>{name}</td>
-                <td className="muted">{t(`alerts.rule.${id}.desc` as TKey)}</td>
-                <td>
-                  <input type="checkbox" aria-label={`${name} — ${t("alerts.enabled")}`} checked={r.enabled} onChange={(e) => setRule(id, { enabled: e.target.checked })} />
-                </td>
-                <td>
-                  {unit && (
-                    <>
-                      <input
-                        type="number"
-                        min={1}
-                        max={RULE_MAX[id]}
-                        aria-label={`${name} — ${t("alerts.threshold")}`}
-                        value={r.threshold}
-                        onChange={(e) => setRule(id, { threshold: Number(e.target.value) })}
-                      />{" "}
-                      {t(unit)}
-                    </>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div className="alerts grid gap-4">
+      <Panel title={t("nav.sub.alerts")} testId="alerts-rules" bodyClassName="p-0 pt-3">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("common.name")}</TableHead>
+              <TableHead>{t("alerts.description")}</TableHead>
+              <TableHead>{t("alerts.enabled")}</TableHead>
+              <TableHead>{t("alerts.threshold")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {RULES.map(({ id, unit }) => {
+              const name = t(`alerts.rule.${id}` as TKey);
+              const r = form.rules[id] ?? { enabled: false, threshold: 0 };
+              return (
+                <TableRow key={id}>
+                  <TableCell className="font-medium">{name}</TableCell>
+                  <TableCell className="text-muted">{t(`alerts.rule.${id}.desc` as TKey)}</TableCell>
+                  <TableCell>
+                    <Switch aria-label={`${name} — ${t("alerts.enabled")}`} checked={r.enabled} onCheckedChange={(v) => setRule(id, { enabled: v })} />
+                  </TableCell>
+                  <TableCell>
+                    {unit && (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="number"
+                          className="w-24"
+                          min={1}
+                          max={RULE_MAX[id]}
+                          aria-label={`${name} — ${t("alerts.threshold")}`}
+                          value={r.threshold}
+                          onChange={(e) => setRule(id, { threshold: Number(e.target.value) })}
+                        />
+                        <span className="text-sm text-muted">{t(unit)}</span>
+                      </div>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </Panel>
 
-      <fieldset>
-        <legend>Telegram</legend>
-        <p>
-          <label>
-            <input type="checkbox" checked={form.tgEnabled} onChange={(e) => set({ tgEnabled: e.target.checked })} /> {t("alerts.enabled")}
-          </label>
-        </p>
-        <p>
-          <label>
-            {t("alerts.chatId")} <input value={form.chatId} onChange={(e) => set({ chatId: e.target.value })} />
-          </label>
-        </p>
-        <p>
-          {secretField("Bot token", view.telegram.bot_token_set, form.botToken, form.botTokenClear, (v) => set({ botToken: v, botTokenClear: false }), () => set({ botToken: "", botTokenClear: true }))}
-        </p>
-        {testRow("telegram")}
-      </fieldset>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Telegram" testId="alerts-telegram" aside={<Bell size={16} aria-hidden="true" className="text-muted" />}>
+          <div className="grid gap-3">
+            {enableRow("al-tg-enabled", form.tgEnabled, (v) => set({ tgEnabled: v }))}
+            <Field label={t("alerts.chatId")} htmlFor="al-tg-chat">
+              <Input id="al-tg-chat" value={form.chatId} onChange={(e) => set({ chatId: e.target.value })} />
+            </Field>
+            {secretField("al-tg-token", "Bot token", view.telegram.bot_token_set, form.botToken, form.botTokenClear, (v) => set({ botToken: v, botTokenClear: false }), () => set({ botToken: "", botTokenClear: true }))}
+            {testRow("telegram")}
+          </div>
+        </Panel>
 
-      <fieldset>
-        <legend>{t("alerts.email")}</legend>
-        <p>
-          <label>
-            <input type="checkbox" checked={form.emEnabled} onChange={(e) => set({ emEnabled: e.target.checked })} /> {t("alerts.enabled")}
-          </label>
-        </p>
-        <p>
-          <label>
-            {t("alerts.host")} <input value={form.host} onChange={(e) => set({ host: e.target.value })} />
-          </label>{" "}
-          <label>
-            {t("alerts.port")} <input type="number" min={1} max={65535} value={form.port} onChange={(e) => set({ port: e.target.value })} />
-          </label>{" "}
-          <label>
-            TLS{" "}
-            <select value={form.tls} onChange={(e) => {
-                const v = e.target.value;
-                // Varsayılan port hâlâ ayarlıysa TLS kipine uygun portu öner.
-                if (v === "tls" && form.port === "587") set({ tls: v, port: "465" });
-                else if (v === "starttls" && form.port === "465") set({ tls: v, port: "587" });
-                else set({ tls: v });
-              }}>
-              <option value="starttls">STARTTLS</option>
-              <option value="tls">TLS</option>
-              <option value="none">{t("alerts.tlsNone")}</option>
-            </select>
-          </label>
-        </p>
-        <p>
-          <label>
-            {t("alerts.username")} <input value={form.username} autoComplete="off" onChange={(e) => set({ username: e.target.value })} />
-          </label>
-        </p>
-        <p>
-          {secretField(t("alerts.password"), view.email.password_set, form.password, form.passwordClear, (v) => set({ password: v, passwordClear: false }), () => set({ password: "", passwordClear: true }))}
-        </p>
-        <p>
-          <label>
-            {t("alerts.from")} <input value={form.from} onChange={(e) => set({ from: e.target.value })} />
-          </label>
-        </p>
-        <p>
-          <label>
-            {t("alerts.to")} <input value={form.to} onChange={(e) => set({ to: e.target.value })} />
-          </label>
-        </p>
-        {testRow("email")}
-      </fieldset>
+        <Panel title={t("alerts.email")} testId="alerts-email" aside={<Mail size={16} aria-hidden="true" className="text-muted" />}>
+          <div className="grid gap-3">
+            {enableRow("al-em-enabled", form.emEnabled, (v) => set({ emEnabled: v }))}
+            <div className="grid grid-cols-[1fr_96px_120px] gap-2">
+              <Field label={t("alerts.host")} htmlFor="al-em-host">
+                <Input id="al-em-host" value={form.host} onChange={(e) => set({ host: e.target.value })} />
+              </Field>
+              <Field label={t("alerts.port")} htmlFor="al-em-port">
+                <Input id="al-em-port" type="number" min={1} max={65535} value={form.port} onChange={(e) => set({ port: e.target.value })} />
+              </Field>
+              <Field label="TLS" htmlFor="al-em-tls">
+                <NativeSelect
+                  id="al-em-tls"
+                  value={form.tls}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    // Varsayılan port hâlâ ayarlıysa TLS kipine uygun portu öner.
+                    if (v === "tls" && form.port === "587") set({ tls: v, port: "465" });
+                    else if (v === "starttls" && form.port === "465") set({ tls: v, port: "587" });
+                    else set({ tls: v });
+                  }}
+                >
+                  <option value="starttls">STARTTLS</option>
+                  <option value="tls">TLS</option>
+                  <option value="none">{t("alerts.tlsNone")}</option>
+                </NativeSelect>
+              </Field>
+            </div>
+            <Field label={t("alerts.username")} htmlFor="al-em-user">
+              <Input id="al-em-user" value={form.username} autoComplete="off" onChange={(e) => set({ username: e.target.value })} />
+            </Field>
+            {secretField("al-em-pass", t("alerts.password"), view.email.password_set, form.password, form.passwordClear, (v) => set({ password: v, passwordClear: false }), () => set({ password: "", passwordClear: true }))}
+            <Field label={t("alerts.from")} htmlFor="al-em-from">
+              <Input id="al-em-from" value={form.from} onChange={(e) => set({ from: e.target.value })} />
+            </Field>
+            <Field label={t("alerts.to")} htmlFor="al-em-to">
+              <Input id="al-em-to" value={form.to} onChange={(e) => set({ to: e.target.value })} />
+            </Field>
+            {testRow("email")}
+          </div>
+        </Panel>
+      </div>
 
-      <p>
-        <button type="button" className="primary" onClick={() => void save()} disabled={!dirty}>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {msg && (
+          <p role="status" className="m-0 text-sm text-success-text">
+            {msg}
+          </p>
+        )}
+        {error && <FormError>{error}</FormError>}
+        <Button onClick={() => void save()} disabled={!dirty}>
+          <Save size={14} aria-hidden="true" />
           {t("common.save")}
-        </button>
-      </p>
-      {msg && <p role="status">{msg}</p>}
-      {error && (
-        <p role="alert" className="form-error">
-          {error}
-        </p>
-      )}
+        </Button>
+      </div>
     </div>
   );
 }

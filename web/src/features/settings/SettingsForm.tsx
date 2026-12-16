@@ -4,6 +4,10 @@ import { ApiError, apiPut } from "../../api/client";
 import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import type { SettingsSchema, SettingsState } from "../../api/types";
+import { AlertTriangle, Check, Save } from "lucide-react";
+import { Button } from "../../components/ui/button";
+import { FormError } from "../../components/ui/field";
+import { cn } from "../../lib/cn";
 import { defLabel, optLabel } from "./defText";
 import { FieldControl } from "./FieldControl";
 
@@ -125,66 +129,93 @@ export function SettingsForm({ schema, state, used, readOnly = false }: Props) {
 
   return (
     <form
-      className="settings-form"
+      className="settings-form grid gap-1 p-4 pt-2"
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
         void save();
       }}
     >
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
+      {error && <FormError>{error}</FormError>}
+      {saved && (
+        <p role="status" className="m-0 flex items-center gap-1.5 text-sm text-success-text">
+          <Check size={14} aria-hidden="true" />
+          {t("settings.saved")}
         </p>
       )}
-      {saved && <p className="muted">{t("settings.saved")}</p>}
       {pending && (
-        <div className="confirm-box" data-testid="confirm-box" role="alertdialog" aria-label={t("settings.confirmLabel")}>
-          <p className="field-warn">{t("settings.confirmHead")}</p>
-          <ul>
+        <div
+          className="confirm-box my-2 grid gap-2 rounded-control border border-danger/50 bg-danger/10 p-3 text-sm"
+          data-testid="confirm-box"
+          role="alertdialog"
+          aria-label={t("settings.confirmLabel")}
+        >
+          <p className="field-warn m-0 flex items-center gap-2 font-medium text-danger-text">
+            <AlertTriangle size={16} aria-hidden="true" />
+            {t("settings.confirmHead")}
+          </p>
+          <ul className="m-0 grid gap-1 pl-5">
             {pending.msgs.map((m) => (
               <li key={m}>{m}</li>
             ))}
           </ul>
-          <button type="button" disabled={busy} onClick={() => void put(pending.body)}>
-            {t("settings.confirmSave")}
-          </button>{" "}
-          <button type="button" onClick={() => setPending(null)}>
-            {t("common.dismiss")}
-          </button>
+          <div className="flex gap-2">
+            <Button variant="destructive" size="sm" disabled={busy} onClick={() => void put(pending.body)}>
+              {t("settings.confirmSave")}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setPending(null)}>
+              {t("common.dismiss")}
+            </Button>
+          </div>
         </div>
       )}
       {profileDef && (
-        <div className="field" data-key="profile">
-          <span className="field-label">{defLabel(t, profileDef)}</span>
-          <div className="profile-buttons">
-            {profileDef.enum.map((o) => (
-              <button key={o.value} type="button" disabled={readOnly} aria-pressed={cur("profile") === o.value} onClick={() => pickProfile(o.value)}>
-                {optLabel(t, profileDef, o)}
-              </button>
-            ))}
+        <div
+          className="field grid gap-2 border-b border-border py-3 md:grid-cols-[minmax(0,260px)_1fr] md:gap-x-8"
+          data-key="profile"
+        >
+          <span className="field-label text-sm font-medium">{defLabel(t, profileDef)}</span>
+          <div className="grid gap-2">
+            <div className="profile-buttons flex flex-wrap gap-2">
+              {profileDef.enum.map((o) => (
+                <Button
+                  key={o.value}
+                  variant="outline"
+                  size="sm"
+                  disabled={readOnly}
+                  aria-pressed={cur("profile") === o.value}
+                  className={cn(cur("profile") === o.value && "border-accent bg-accent-soft text-accent-text")}
+                  onClick={() => pickProfile(o.value)}
+                >
+                  {optLabel(t, profileDef, o)}
+                </Button>
+              ))}
+            </div>
+            {profileOffRaw && <p className="field-warn m-0 text-xs text-danger-text">{t("settings.profileRawWarn")}</p>}
           </div>
-          {profileOffRaw && <p className="field-warn">{t("settings.profileRawWarn")}</p>}
         </div>
       )}
-      <fieldset disabled={readOnly} className="plain-fieldset">
+      <fieldset disabled={readOnly} className="plain-fieldset m-0 min-w-0 border-0 p-0">
         {basic.map(field)}
         {acceptDef && (
-          <p className="muted" data-key="devices.accept_mode">
+          <p className="m-0 border-b border-border py-3 text-sm text-muted" data-key="devices.accept_mode">
             {acceptNote[0]}
             <a href="/devices">{t("nav.devices")}</a>
             {acceptNote[1]}
           </p>
         )}
-        <details>
-          <summary>{t("settings.advanced")}</summary>
-          {advanced.map(field)}
+        <details className="group mt-3 rounded-control border border-border">
+          <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium">{t("settings.advanced")}</summary>
+          <div className="px-3">{advanced.map(field)}</div>
         </details>
       </fieldset>
       {!readOnly && (
-        <button type="submit" disabled={busy}>
-          {t("common.save")}
-        </button>
+        <div className="flex justify-end pt-3">
+          <Button type="submit" disabled={busy}>
+            <Save size={14} aria-hidden="true" />
+            {t("common.save")}
+          </Button>
+        </div>
       )}
     </form>
   );

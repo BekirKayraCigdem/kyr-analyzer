@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "../../i18n";
 import { LoginPage } from "./LoginPage";
 
 function Where() {
@@ -13,12 +14,14 @@ function setup(initial = "/login") {
   const qc = new QueryClient();
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[initial]}>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="*" element={<Where />} />
-        </Routes>
-      </MemoryRouter>
+      <I18nProvider>
+        <MemoryRouter initialEntries={[initial]}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="*" element={<Where />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>
     </QueryClientProvider>,
   );
 }
@@ -29,9 +32,24 @@ function fill() {
   fireEvent.click(screen.getByRole("button", { name: "Giriş yap" }));
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.removeItem("kyr.lang");
+});
 
 describe("LoginPage", () => {
+  it("bölünmüş ekran: marka paneli, form kartı ve dil anahtarı görünür; dil değişince metinler değişir", () => {
+    localStorage.removeItem("kyr.lang");
+    setup();
+    expect(screen.getByRole("heading", { name: "kyr-analyzer" })).toBeInTheDocument();
+    expect(screen.getByText("Güvenlik loglarınız tek ekranda.")).toBeInTheDocument();
+    const group = screen.getByRole("group", { name: "Dil" });
+    expect(within(group).getByRole("button", { name: "TR" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(group).getByRole("button", { name: "EN" }));
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
   it("hatalı parolada API'nin mesajını gösterir", async () => {
     vi.stubGlobal(
       "fetch",

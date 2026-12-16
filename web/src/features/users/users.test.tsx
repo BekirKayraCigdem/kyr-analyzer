@@ -11,6 +11,9 @@ const err = (status: number, msg: string) => new Response(JSON.stringify({ error
 
 type Call = { url: string; init?: RequestInit };
 
+// Satır menüsünü açar (Radix menü tetikleyicisi pointerdown ile açılır).
+const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name: `${name} için işlemler` }), { button: 0, ctrlKey: false });
+
 function wrap(ui: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -42,7 +45,9 @@ describe("UsersPage", () => {
     wrap(<UsersPage />);
     expect(await screen.findByText("ayse")).toBeInTheDocument();
     for (const h of ["Kullanıcı", "Rol", "Durum", "Son giriş"]) expect(screen.getByRole("columnheader", { name: h })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Etkinleştir" })).toBeInTheDocument();
+    openMenu("ayse");
+    expect(await screen.findByRole("menuitem", { name: "Etkinleştir" })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
     fireEvent.click(screen.getByRole("button", { name: "Kullanıcı ekle" }));
     fireEvent.change(screen.getByLabelText("Kullanıcı adı"), { target: { value: "veli" } });
@@ -65,7 +70,9 @@ describe("UsersPage", () => {
       return ok({});
     }));
     wrap(<UsersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Devre dışı bırak" }));
+    await screen.findByText("admin");
+    openMenu("admin");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Devre dışı bırak" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("son etkin yönetici kaldırılamaz");
   });
 });

@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import { renderWidget } from "./registry";
 import { DEFAULT_LAYOUT, type Widget } from "../layout";
 
-vi.mock("../../../components/Chart", () => ({ Chart: () => <div data-testid="chart" /> }));
 
 const meta = { from: 0, to: 1, source: "raw", step: 60000 };
 const env = (data: unknown) => new Response(JSON.stringify({ meta, data }), { status: 200 });
@@ -34,6 +33,29 @@ function setup(ui: ReactNode) {
 const w = (type: Widget["type"], opts?: Widget["opts"], title?: string): Widget => ({ id: "x1", type, w: 6, opts, title });
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("widget'lar yeni görsel bileşenlerde", () => {
+  it("top: BarList olarak çizilir ve IP anahtarı IP kartı düğmesidir", async () => {
+    stub(() => env([{ key: "10.0.0.1", logs: 30, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 }, { key: "10.0.0.2", logs: 10, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 }]));
+    setup(renderWidget(w("top", { dim: "srcip", metric: "logs", limit: 5 }, "Kaynaklar")));
+    const list = await screen.findByRole("list", { name: "Kaynaklar" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByRole("button", { name: "10.0.0.1" })).toBeInTheDocument();
+    expect(within(list).getByText("30")).toBeInTheDocument();
+  });
+  it("actions: halka grafik ve yüzde dökümü", async () => {
+    stub(() => env([{ key: "accept", logs: 75 }, { key: "deny", logs: 25 }]));
+    setup(renderWidget(w("actions")));
+    expect(await screen.findByRole("img", { name: "Aksiyon dağılımı" })).toBeInTheDocument();
+    expect(screen.getByText(/75% · 75/)).toBeInTheDocument();
+    expect(screen.getByText(/25% · 25/)).toBeInTheDocument();
+  });
+  it("events: Recharts alan grafiği çizilir (ECharts yok)", async () => {
+    stub(() => env([{ t: 0, key: "accept", logs: 5 }, { t: 60000, key: "deny", logs: 2 }]));
+    setup(renderWidget(w("events")));
+    expect(await screen.findByTestId("events-area")).toBeInTheDocument();
+  });
+});
 
 describe("widget'lar", () => {
   it("threats: başlık ve değerler, IP anahtarı IpLink", async () => {
