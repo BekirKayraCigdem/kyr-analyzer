@@ -1,0 +1,15 @@
+@KYR_TLS_DOMAIN@ {
+	tls @KYR_TLS_EMAIL@
+	import app
+}
+
+:80 {
+	# Yerel sağlık denetimi (curl http://127.0.0.1/) yönlendirilmez.
+	@health host 127.0.0.1 localhost
+	handle @health {
+		respond "ok" 200
+	}
+	handle {
+		redir https://@KYR_TLS_DOMAIN@{uri} permanent
+	}
+}

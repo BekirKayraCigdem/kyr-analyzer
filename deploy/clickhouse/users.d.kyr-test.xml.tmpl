@@ -1,0 +1,32 @@
+<!-- /etc/clickhouse-server/users.d/kyr-test.xml — yalnız geliştirici kurulumunda (install.sh dev seçeneği) üretilir; mevcut dosya ezilmez.
+     Entegrasyon testleri (make test-integration) kyr_test_<hex> adlı geçici veritabanları açıp siler;
+     bu kullanıcı yalnız o adlara dokunabilir (üretim kyr veritabanına erişimi yoktur).
+     Parola: /etc/kyr-analyzer/test.env (KYR_TEST_CLICKHOUSE_PASSWORD). -->
+<clickhouse>
+    <users>
+        <kyr_test>
+            <password_sha256_hex>@KYR_TEST_SHA256@</password_sha256_hex>
+            <networks>
+                <ip>::1</ip>
+                <ip>127.0.0.1</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT ALL ON kyr_test_*.*</query>
+                <!-- Sistem tabloları satırları yetkiye göre süzer: yalnız kendi tabloları ve (boyut özeti için)
+                     system veritabanındaki tabloların adları/boyutları görünür; içerikleri okunamaz. -->
+                <query>GRANT SHOW TABLES ON system.*</query>
+                <query>GRANT SELECT ON system.tables</query>
+                <query>GRANT SELECT ON system.columns</query>
+                <query>GRANT SELECT ON system.parts</query>
+                <query>GRANT SELECT ON system.mutations</query>
+                <query>GRANT SELECT ON system.disks</query>
+                <query>GRANT SELECT ON system.dictionaries</query>
+                <query>GRANT SELECT ON system.backups</query>
+                <!-- Sözlük yenileme yalnız genel düzeyde verilebilir (zararsız: veriyi değiştirmez). -->
+                <query>GRANT SYSTEM RELOAD DICTIONARY ON *.*</query>
+            </grants>
+        </kyr_test>
+    </users>
+</clickhouse>

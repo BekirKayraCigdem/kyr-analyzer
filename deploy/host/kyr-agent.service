@@ -1,8 +1,7 @@
 [Unit]
 Description=kyr-analyzer: panel isteklerini isle (guncelleme, denetim, yedek)
 StartLimitIntervalSec=0
-After=docker.service
-Wants=docker.service
+After=clickhouse-server.service
 
 [Service]
 Type=oneshot

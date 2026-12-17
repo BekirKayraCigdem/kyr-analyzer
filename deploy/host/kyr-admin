@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# kyr-admin: kyr-analyzer yönetim komutları (yalnız root). /usr/local/bin/kyr-admin olarak kurulur.
+#   kyr-admin reset-password <kullanıcı>   yeni geçici parola üretir (ekrana bir kez yazılır)
+#   kyr-admin reset-totp <kullanıcı>       iki adımlı doğrulamayı kapatır
+#   kyr-admin hash-password                stdin'deki parolanın bcrypt hash'ini yazar
+# kyr.env yüklenir ve etkin sürümün api ikilisi çalıştırılır (parolalar argümanda görünmez).
+set -euo pipefail
+KYR_ENV_FILE="${KYR_ENV_FILE:-/etc/kyr-analyzer/kyr.env}"
+KYR_LIB="${KYR_LIB:-/usr/local/lib/kyr-analyzer}"
+
+usage() {
+  echo "kullanım: kyr-admin reset-password <kullanıcı> | reset-totp <kullanıcı> | hash-password" >&2
+  exit 2
+}
+
+[ "$(id -u)" -eq 0 ] || { echo "kyr-admin root olarak çalıştırılmalı (sudo kyr-admin ...)" >&2; exit 1; }
+case "${1:-}" in
+  reset-password|reset-totp) [ $# -eq 2 ] || usage ;;
+  hash-password) [ $# -eq 1 ] || usage ;;
+  *) usage ;;
+esac
+[ -x "$KYR_LIB/current/api" ] || { echo "etkin sürüm yok: $KYR_LIB/current/api" >&2; exit 1; }
+[ -r "$KYR_ENV_FILE" ] || { echo "$KYR_ENV_FILE okunamadı" >&2; exit 1; }
+set -a
+# shellcheck disable=SC1090
+. "$KYR_ENV_FILE"
+set +a
+exec "$KYR_LIB/current/api" "$@"

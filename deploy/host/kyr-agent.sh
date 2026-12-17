@@ -5,11 +5,13 @@
 #           kyr-agent.sh check-timer    (kyr-agent-check.timer tetikler; denetim + kalp atışı)
 #
 # Yapılandırma: ${KYR_AGENT_ENV:-/etc/kyr-analyzer/agent.env}
-#   KYR_DIR, KYR_BRANCH=main, KYR_GIT_USER (depo sahibi), KYR_API_UID=1000,
+#   KYR_DIR, KYR_BRANCH=main, KYR_GIT_USER (depo sahibi), KYR_DATA_DIR=/var/lib/kyr-analyzer,
+#   KYR_SERVICE_USER=kyr, KYR_CH_BACKUPS=/var/lib/clickhouse/backups,
 #   KYR_KEEP_JOBS=20, KYR_KEEP_EXPORTS=7, KYR_GIT_TIMEOUT=300 (git fetch/pull üst sınırı, sn)
 #   KYR_TMP_MAX_AGE=120 (requests/ içindeki yarım *.tmp bu kadar saniyeden eskiyse silinir)
 #
-# Ajan root çalışır. Yalnızca git komutları depo sahibiyle (runuser) çalışır; docker/make root'tur.
+# Ajan root çalışır. Yalnızca git komutları depo sahibiyle (runuser) çalışır; derleme/dağıtım
+# (deploy/host/kyr-release.sh, derlemeyi kendisi ayrıcalıksız kyr-build kullanıcısına yaptırır) ve make root'tur.
 # Sabit iş listesi dışında hiçbir şey çalıştırılmaz. Ajanın yazdığı dosyalar 0644, dizinler 0755'tir.
 set -uo pipefail
 umask 022
@@ -27,7 +29,9 @@ load_config() {
   # shellcheck disable=SC1090
   . "$ENV_FILE"
   KYR_BRANCH=${KYR_BRANCH:-main}
-  KYR_API_UID=${KYR_API_UID:-1000}
+  KYR_DATA_DIR=${KYR_DATA_DIR:-/var/lib/kyr-analyzer}
+  KYR_SERVICE_USER=${KYR_SERVICE_USER:-kyr}
+  KYR_CH_BACKUPS=${KYR_CH_BACKUPS:-/var/lib/clickhouse/backups}
   KYR_KEEP_JOBS=${KYR_KEEP_JOBS:-20}
   KYR_KEEP_EXPORTS=${KYR_KEEP_EXPORTS:-7}
   KYR_GIT_TIMEOUT=${KYR_GIT_TIMEOUT:-300}
@@ -39,7 +43,10 @@ load_config() {
   [[ "$KYR_KEEP_EXPORTS" =~ ^[1-9][0-9]*$ ]] || die "KYR_KEEP_EXPORTS pozitif tam sayı olmalı"
   [[ "$KYR_GIT_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "KYR_GIT_TIMEOUT pozitif tam sayı olmalı"
   [[ "$KYR_TMP_MAX_AGE" =~ ^[1-9][0-9]*$ ]] || die "KYR_TMP_MAX_AGE pozitif tam sayı olmalı"
-  AGENT_DIR="$KYR_DIR/data/agent"
+  [[ "$KYR_DATA_DIR" == /* ]] || die "KYR_DATA_DIR mutlak yol olmalı"
+  [[ "$KYR_CH_BACKUPS" == /* ]] || die "KYR_CH_BACKUPS mutlak yol olmalı"
+  [[ "$KYR_SERVICE_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "KYR_SERVICE_USER geçersiz"
+  AGENT_DIR="$KYR_DATA_DIR/agent"
 }
 
 # --- status.json (python3 -I, atomik yazım) -----------------------------------
@@ -141,7 +148,6 @@ status_set() {
 kgit() { runuser -u "$KYR_GIT_USER" -- git -C "$KYR_DIR" "$@"; }
 # kgit_net: ağa çıkan git komutları (fetch/pull) asılı kalıp kilidi tutmasın diye süre sınırlıdır.
 kgit_net() { runuser -u "$KYR_GIT_USER" -- timeout -k 10 "$KYR_GIT_TIMEOUT" git -C "$KYR_DIR" "$@"; }
-kcompose() { (cd "$KYR_DIR" && docker compose "$@"); }
 
 JOB_ERR="" JOB_PREV="" JOB_NEW=""
 
@@ -163,32 +169,12 @@ check_job() {
   say "denetim tamam: $behind yeni commit"
 }
 
-IMAGES=(kyr-backend kyr-web)
-PREV_TAGGED=()
-
-# tag_prev_images: var olan <imaj>:local etiketlerini <imaj>:prev olarak kopyalar.
-tag_prev_images() {
-  local img
-  PREV_TAGGED=()
-  for img in "${IMAGES[@]}"; do
-    docker image inspect "$img:local" >/dev/null 2>&1 || continue
-    say "docker tag $img:local $img:prev"
-    docker tag "$img:local" "$img:prev" || return 1
-    PREV_TAGGED+=("$img")
-  done
-}
-
-# restore_prev_images: :prev etiketlerini :local'a geri taşır (compose up'tan önce çağrılmalı).
-restore_prev_images() {
-  local img
-  for img in "${PREV_TAGGED[@]}"; do
-    say "docker tag $img:prev $img:local"
-    docker tag "$img:prev" "$img:local" || say "UYARI: $img:prev geri etiketlenemedi"
-  done
-}
-
+# update_job: ileri sarma ile çeker, deploy/host/kyr-release.sh deploy ile derler ve dağıtır.
+# kyr-release.sh derleme bitmeden çalışan sürüme dokunmaz; etkinleştirme ya da sağlık denetimi
+# başarısızsa önceki sürüme (current -> prev) kendisi döner. Her hata durumunda depo da önceki
+# commit'e geri alınır; böylece panelin gösterdiği sürüm çalışan sürümle aynı kalır.
 update_job() {
-  local prev prev_short svc
+  local prev prev_short rc=0
   if [ -n "$(kgit status --porcelain --untracked-files=no)" ]; then
     JOB_ERR="çalışma ağacında kaydedilmemiş değişiklik var"; return 1
   fi
@@ -204,35 +190,20 @@ update_job() {
   kgit_net pull --ff-only origin "$KYR_BRANCH" || { JOB_ERR="git pull başarısız"; return 1; }
   JOB_NEW=$(kgit rev-parse --short HEAD)
 
-  # Derleme sabit etiketlere (:local) yazar; başarısız derleme yarım yeni imaj bırakabilir.
-  # Önceki imajlar :prev olarak saklanır ve hata durumunda geri etiketlenir.
-  if ! tag_prev_images; then
+  say "kyr-release.sh deploy (derle, etkinleştir, collector -> api yeniden başlat, sağlık bekle)"
+  local script="$KYR_DIR/deploy/host/kyr-release.sh"
+  env KYR_DIR="$KYR_DIR" bash "$script" deploy || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    say "dağıtım başarısız (kod $rc); git reset --hard $prev_short"
     kgit reset --hard "$prev" || say "UYARI: reset --hard başarısız"
     JOB_NEW=$(kgit rev-parse --short HEAD)
-    JOB_ERR="önceki imajlar etiketlenemedi; önceki sürüme dönüldü"
+    case "$rc" in
+      2) JOB_ERR="derleme başarısız; önceki sürüm çalışmaya devam ediyor" ;;
+      3) JOB_ERR="sağlık denetimi başarısız; önceki sürüme dönüldü" ;;
+      *) JOB_ERR="dağıtım ve geri dönüş başarısız; elle müdahale gerekli (journalctl -u kyr-collector -u kyr-api)" ;;
+    esac
     return 1
   fi
-  say "docker compose build api collector web"
-  if ! kcompose build api collector web; then
-    say "derleme başarısız; git reset --hard $prev_short"
-    kgit reset --hard "$prev" || say "UYARI: reset --hard başarısız"
-    restore_prev_images
-    JOB_NEW=$(kgit rev-parse --short HEAD)
-    JOB_ERR="derleme başarısız; önceki sürüme dönüldü"
-    return 1
-  fi
-
-  for svc in collector api web; do
-    say "docker compose up -d --no-deps --force-recreate --wait $svc"
-    if ! kcompose up -d --no-deps --force-recreate --wait "$svc"; then
-      JOB_ERR="sağlık beklemesi başarısız: $svc"
-      return 1
-    fi
-    if [ "$svc" = collector ]; then
-      say "conntrack temizliği"
-      bash "$KYR_DIR/deploy/host/kyr-conntrack-fix.sh" || say "UYARI: conntrack temizliği başarısız (yok sayıldı)"
-    fi
-  done
   say "güncelleme bitti: $prev_short -> $JOB_NEW"
   check_job || true
 }
@@ -245,9 +216,9 @@ drop_extra() {
 }
 
 backup_job() {
-  local src_dir="$KYR_DIR/data/clickhouse/backups" exp="$AGENT_DIR/exports" newest name
+  local src_dir="$KYR_CH_BACKUPS" exp="$AGENT_DIR/exports" newest name
   say "make backup KEEP=$KYR_KEEP_EXPORTS"
-  make -C "$KYR_DIR" backup KEEP="$KYR_KEEP_EXPORTS" || { JOB_ERR="yedek alınamadı"; return 1; }
+  make -C "$KYR_DIR" backup KEEP="$KYR_KEEP_EXPORTS" CH_BACKUPS="$KYR_CH_BACKUPS" || { JOB_ERR="yedek alınamadı"; return 1; }
   newest=$(find "$src_dir" -maxdepth 1 -type f -name 'kyr-*.zip' 2>/dev/null | sort | tail -n 1)
   name=${newest##*/}
   if [ -z "$newest" ] || ! [[ "$name" =~ ^kyr-[0-9]{8}-[0-9]{6}\.zip$ ]]; then
@@ -283,7 +254,7 @@ backup_job() {
 # archive_prune_job: silinmiş (archives.deleted=1) arşivlerin dosyalarını kaldırır (make archive-prune).
 archive_prune_job() {
   say "make archive-prune"
-  make -C "$KYR_DIR" archive-prune || { JOB_ERR="arşiv dosyaları silinemedi"; return 1; }
+  make -C "$KYR_DIR" archive-prune CH_BACKUPS="$KYR_CH_BACKUPS" || { JOB_ERR="arşiv dosyaları silinemedi"; return 1; }
 }
 
 # record_job <id> <iş> <ok> <başlama> <bitiş> <sahip>
@@ -409,13 +380,14 @@ main() {
   load_config
   mkdir -p "$AGENT_DIR/jobs" "$AGENT_DIR/exports"
   if [ ! -d "$AGENT_DIR/requests" ]; then
-    # requests/ API'nin UID'ine yazılabilir olmalı (yalnızca bu dizin; depo dosyalarına dokunulmaz).
-    mkdir -p "$AGENT_DIR/requests" && chown "$KYR_API_UID" "$AGENT_DIR/requests"
+    # requests/ servis kullanıcısına yazılabilir olmalı (yalnızca bu dizin).
+    mkdir -p "$AGENT_DIR/requests" && chown "$KYR_SERVICE_USER:" "$AGENT_DIR/requests"
   fi
-  # data/alerts: uyarı ayarları; API'nin UID'ine ait olmalı (yoksa docker root olarak yaratır, kayıt 503 verir).
-  if mkdir -p "$KYR_DIR/data/alerts"; then
-    chown "$KYR_API_UID:$KYR_API_UID" "$KYR_DIR/data/alerts" && chmod 0700 "$KYR_DIR/data/alerts" \
-      || say "UYARI: data/alerts API kullanıcısına verilemedi" >&2
+  # alerts: uyarı ayarları; servis kullanıcısına ait olmalı (aksi halde kayıt 503 verir).
+  if mkdir -p "$KYR_DATA_DIR/alerts"; then
+    if ! { chown "$KYR_SERVICE_USER:" "$KYR_DATA_DIR/alerts" && chmod 0700 "$KYR_DATA_DIR/alerts"; }; then
+      say "UYARI: alerts dizini servis kullanıcısına verilemedi" >&2
+    fi
   fi
   # Root'un yazdığı dizinler root'a ait olmalı (requests/ hariç: onu API yazar); aksi halde
   # dizin sahibi .lock/günlük yerine symlink koyup root'a başka dosya yazdırabilir.

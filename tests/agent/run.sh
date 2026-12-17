@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# kyr-agent.sh test harness: sahte git deposu (bare origin), sahte docker/make/runuser/chown (PATH'te).
+# kyr-agent.sh test harness: sahte git deposu (bare origin), sahte make/runuser/chown (PATH'te) ve
+# depodaki sahte deploy/host/kyr-release.sh (derleme/dağıtım; çıkış kodu FAKE_RELEASE_RC).
 # Root/sudo gerektirmez. Kullanim: bash tests/agent/run.sh   (shellcheck icin: --shellcheck)
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -34,14 +35,14 @@ setup() {
   git -C "$T/seed" config user.email t@t; git -C "$T/seed" config user.name t
   mkdir -p "$T/seed/deploy/host"
   # shellcheck disable=SC2016
-  printf '#!/usr/bin/env bash\necho conntrack >> "$KYR_FAKE_LOG"\n' > "$T/seed/deploy/host/kyr-conntrack-fix.sh"
-  chmod +x "$T/seed/deploy/host/kyr-conntrack-fix.sh"
+  printf '#!/usr/bin/env bash\necho "release $* KYR_DIR=$KYR_DIR" >> "$KYR_FAKE_LOG"\nexit "${FAKE_RELEASE_RC:-0}"\n' > "$T/seed/deploy/host/kyr-release.sh"
+  chmod +x "$T/seed/deploy/host/kyr-release.sh"
   echo base > "$T/seed/tracked.txt"
   git -C "$T/seed" add -A; git -C "$T/seed" commit -q -m "ilk commit"
   git -C "$T/seed" push -q origin HEAD:main 2>/dev/null
   git clone -q -b main "$T/origin.git" "$T/repo" 2>/dev/null
   git -C "$T/repo" config user.email t@t; git -C "$T/repo" config user.name t
-  A="$T/repo/data/agent"; mkdir -p "$A/requests"
+  A="$T/data/agent"; mkdir -p "$A/requests"
 
   cat > "$T/bin/docker" <<'F'
 #!/usr/bin/env bash
@@ -54,7 +55,9 @@ F
 echo "make $*" >> "$KYR_FAKE_LOG"
 [ -z "${FAKE_MAKE_FAIL:-}" ] || exit 1
 [ "$3" != "archive-prune" ] || exit 0
-d="$2/data/clickhouse/backups"; mkdir -p "$d"
+d=""; for a in "$@"; do case "$a" in CH_BACKUPS=*) d=${a#CH_BACKUPS=} ;; esac; done
+[ -n "$d" ] || { echo "CH_BACKUPS verilmedi" >&2; exit 2; }
+mkdir -p "$d"
 echo zip > "$d/kyr-$(date +%Y%m%d-%H%M%S).zip"
 F
   cat > "$T/bin/runuser" <<'F'
@@ -94,7 +97,9 @@ F
 KYR_DIR=$T/repo
 KYR_BRANCH=main
 KYR_GIT_USER=$ME
-KYR_API_UID=1000
+KYR_DATA_DIR=$T/data
+KYR_SERVICE_USER=kyr
+KYR_CH_BACKUPS=$T/chbackups
 KYR_KEEP_JOBS=20
 KYR_KEEP_EXPORTS=7
 E
@@ -121,7 +126,7 @@ agent() { # agent <mod> [ek ortam atamalari ...]
 pj() { python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$A/status.json" "$1"; }
 # shellcheck disable=SC2329
 pj_eq() { [ "$(pj "$1")" = "$2" ]; }
-calls_of() { grep -E '^(docker|conntrack)' "$CALLS" || true; }
+calls_of() { grep -E '^(docker|release)' "$CALLS" || true; }
 head_of() { git -C "$T/repo" rev-parse HEAD; }
 
 ID1=20261210-140000-ab12cd
@@ -151,21 +156,21 @@ push_commit "yeni ozellik"
 prev=$(head_of)
 jreq $ID1 update
 agent process >"$T/out" 2>&1
-want=$'docker image inspect kyr-backend:local\ndocker tag kyr-backend:local kyr-backend:prev\ndocker image inspect kyr-web:local\ndocker tag kyr-web:local kyr-web:prev\ndocker compose build api collector web\ndocker compose up -d --no-deps --force-recreate --wait collector\nconntrack\ndocker compose up -d --no-deps --force-recreate --wait api\ndocker compose up -d --no-deps --force-recreate --wait web'
-check "update-ok: cagri sirasi" test "$(calls_of)" = "$want"
+check "update-ok: yalniz kyr-release.sh deploy (docker yok)" test "$(calls_of)" = "release deploy KYR_DIR=$T/repo"
 check "update-ok: HEAD ilerledi" test "$(head_of)" = "$(git -C "$T/origin.git" rev-parse main)"
 check "update-ok: sonuc ok" pj_eq 's["last_jobs"][0]["ok"]' True
 check "update-ok: prev/new" pj_eq 's["last_jobs"][0]["prev"]+">"+s["last_jobs"][0]["new"]' "$(git -C "$T/repo" rev-parse --short "$prev")>$(git -C "$T/repo" rev-parse --short HEAD)"
 check "update-ok: son denetim behind 0" pj_eq 's["behind"]' 0
 check "update-ok: running null" pj_eq 's["running"]' None
 check "update-ok: istek sahibi" pj_eq 's["last_jobs"][0]["requested_by"]' admin
+check "update-ok: docker cagrilmadi" bash -c '! grep -q "^docker" "$1"' _ "$CALLS"
 check "update-ok: git fetch/pull timeout ile" test "$(grep -cE '^timeout .* git -C .* (fetch|pull) ' "$CALLS")" -ge 3
 check "ownership-unchanged: her git runuser ile" test -s "$T/git.log" -a "$(grep -vc '^1 ' "$T/git.log")" -eq 0
 check "ownership-unchanged: runuser cagrildi" grep -q "^runuser -u $ME -- git -C $T/repo" "$CALLS"
-check "ownership-unchanged: yalniz ajan dizinleri root:root" test "$(cat "$T/chown.log")" = "chown 1000:1000 $T/repo/data/alerts
+check "ownership-unchanged: yalniz ajan dizinleri" test "$(cat "$T/chown.log")" = "chown kyr: $T/data/alerts
 chown root:root $A $A/jobs $A/exports"
-after=$(find "$T/repo" -path "$T/repo/.git" -prune -o -printf '%u %p\n' | grep -v -e "/data/agent" -e "/data/alerts" | sort)
-check "ownership-unchanged: depo dosya sahibi ayni" test "$(grep -v -e '/data/agent' -e '/data/alerts' <<<"$before")" = "$after"
+after=$(find "$T/repo" -path "$T/repo/.git" -prune -o -printf '%u %p\n' | sort)
+check "ownership-unchanged: depo dosya sahibi ayni" test "$before" = "$after"
 
 # --- update-dirty-refused
 setup
@@ -197,30 +202,35 @@ agent process >"$T/out" 2>&1
 check "update-not-ff-refused: mesaj" pj_eq 's["last_jobs"][0]["error"]' "dal ileri sarılamıyor"
 check "update-not-ff-refused: docker yok" test -z "$(calls_of)"
 
-# --- update-build-fails-resets
+# --- update-build-fails-resets: kyr-release.sh 2 (derleme) -> HEAD geri, calisan surum degismedi
 setup
 push_commit "bozuk surum"
 prev=$(head_of)
 untracked_before=1; echo u > "$T/repo/u.txt"
 jreq $ID1 update
-agent process FAKE_FAIL="compose build" >"$T/out" 2>&1
+agent process FAKE_RELEASE_RC=2 >"$T/out" 2>&1
 check "update-build-fails-resets: HEAD geri" test "$(head_of)" = "$prev"
-check "update-build-fails-resets: mesaj" pj_eq 's["last_jobs"][0]["error"]' "derleme başarısız; önceki sürüme dönüldü"
+check "update-build-fails-resets: mesaj" pj_eq 's["last_jobs"][0]["error"]' "derleme başarısız; önceki sürüm çalışmaya devam ediyor"
 check "update-build-fails-resets: failed" pj_eq 's["last_jobs"][0]["ok"]' False
-check "update-build-fails-resets: up cagrilmadi" test "$(calls_of | grep -c 'up -d')" -eq 0
-want=$'docker image inspect kyr-backend:local\ndocker tag kyr-backend:local kyr-backend:prev\ndocker image inspect kyr-web:local\ndocker tag kyr-web:local kyr-web:prev\ndocker compose build api collector web\ndocker tag kyr-backend:prev kyr-backend:local\ndocker tag kyr-web:prev kyr-web:local'
-check "update-build-fails-resets: imajlar :prev'den geri etiketlendi" test "$(calls_of)" = "$want"
+check "update-build-fails-resets: new = prev" pj_eq 's["last_jobs"][0]["new"]' "$(git -C "$T/repo" rev-parse --short "$prev")"
 check "update-build-fails-resets: izlenmeyen dosya duruyor" test -f "$T/repo/u.txt" -a "$untracked_before" -eq 1
 
-# --- update-wait-fails-no-rollback
+# --- update-health-fails-rolls-back: kyr-release.sh 3 (saglik; onceki surume donuldu) -> HEAD geri
 setup
-push_commit "yeni"
+push_commit "sagliksiz surum"
+prev=$(head_of)
 jreq $ID1 update
-agent process FAKE_FAIL="--wait api" >"$T/out" 2>&1
-check "update-wait-fails-no-rollback: HEAD yeni" test "$(head_of)" = "$(git -C "$T/origin.git" rev-parse main)"
-check "update-wait-fails-no-rollback: mesaj" pj_eq 's["last_jobs"][0]["error"]' "sağlık beklemesi başarısız: api"
-check "update-wait-fails-no-rollback: web denenmedi" test "$(calls_of | grep -c -- '--wait web')" -eq 0
-check "update-wait-fails-no-rollback: collector+conntrack yapildi" test "$(calls_of | grep -c -E 'wait collector|conntrack')" -eq 2
+agent process FAKE_RELEASE_RC=3 >"$T/out" 2>&1
+check "update-health-fails: HEAD geri" test "$(head_of)" = "$prev"
+check "update-health-fails: mesaj" pj_eq 's["last_jobs"][0]["error"]' "sağlık denetimi başarısız; önceki sürüme dönüldü"
+check "update-health-fails: tek deploy cagrisi" test "$(calls_of)" = "release deploy KYR_DIR=$T/repo"
+
+# --- update-rollback-fails: kyr-release.sh 4 -> elle mudahale mesaji
+setup
+push_commit "x"
+jreq $ID1 update
+agent process FAKE_RELEASE_RC=4 >"$T/out" 2>&1
+check "update-rollback-fails: mesaj" pj_eq 's["last_jobs"][0]["error"].startswith("dağıtım ve geri dönüş başarısız")' True
 
 # --- unknown-job / bad-json / bad id / ignores-tmp
 setup
@@ -285,7 +295,7 @@ mkdir -p "$A/exports"
 for d in 20260101-000000 20260102-000000 20260103-000000; do echo old > "$A/exports/kyr-$d.zip"; done
 jreq $ID1 backup
 agent process >"$T/out" 2>&1
-check "backup: make KEEP ile cagrildi" grep -q -- "^make -C $T/repo backup KEEP=2$" "$CALLS"
+check "backup: make KEEP ve CH_BACKUPS ile cagrildi" grep -q -- "^make -C $T/repo backup KEEP=2 CH_BACKUPS=$T/chbackups$" "$CALLS"
 check "backup: 2 kopya kaldi" test "$(find "$A/exports" -name 'kyr-*.zip' | wc -l)" -eq 2
 check "backup: eskiler silindi" test ! -e "$A/exports/kyr-20260101-000000.zip" -a ! -e "$A/exports/kyr-20260102-000000.zip"
 newest=$(find "$A/exports" -name 'kyr-*.zip' | sort | tail -1)
@@ -293,7 +303,7 @@ check "backup: yeni zip kopyalandi" test "$(cat "$newest")" = zip
 check "backup: mod 0644" test "$(stat -c %a "$newest")" = 644
 check "backup: is ok" pj_eq 's["last_jobs"][0]["ok"]' True
 check "backup: docker cagrilmadi" test -z "$(calls_of)"
-src=$(find "$T/repo/data/clickhouse/backups" -name 'kyr-*.zip' | sort | tail -1)
+src=$(find "$T/chbackups" -name 'kyr-*.zip' | sort | tail -1)
 check "backup: sabit bag (ayni inode, kopya yok)" test "$(stat -c %i "$newest")" = "$(stat -c %i "$src")"
 
 # --- backup-copy-fallback: ln basarisiz, yer yeterli -> kopya
@@ -301,7 +311,7 @@ setup
 jreq $ID1 backup
 agent process FAKE_LN_FAIL=1 FAKE_DF_AVAIL=$((5 * 1024 * 1024 * 1024)) >"$T/out" 2>&1
 newest=$(find "$A/exports" -name 'kyr-*.zip' | sort | tail -1)
-src=$(find "$T/repo/data/clickhouse/backups" -name 'kyr-*.zip' | sort | tail -1)
+src=$(find "$T/chbackups" -name 'kyr-*.zip' | sort | tail -1)
 check "backup-fallback: is ok" pj_eq 's["last_jobs"][0]["ok"]' True
 check "backup-fallback: kopya var" test -n "$newest" -a "$(cat "$newest" 2>/dev/null)" = zip
 check "backup-fallback: ayri inode" test "$(stat -c %i "$newest")" != "$(stat -c %i "$src")"
@@ -326,7 +336,7 @@ setup
 jreq $ID1 archive-prune
 agent process >"$T/out" 2>&1; rc=$?
 check "archive-prune: cikis 0" test "$rc" -eq 0
-check "archive-prune: make archive-prune cagrildi" grep -q -- "^make -C $T/repo archive-prune$" "$CALLS"
+check "archive-prune: make archive-prune cagrildi" grep -q -- "^make -C $T/repo archive-prune CH_BACKUPS=$T/chbackups$" "$CALLS"
 check "archive-prune: is ok" pj_eq 's["last_jobs"][0]["job"]+":"+str(s["last_jobs"][0]["ok"])' "archive-prune:True"
 check "archive-prune: istek silindi" test ! -e "$A/requests/$ID1.json"
 check "archive-prune: docker/yedek yok" test -z "$(calls_of)" -a -z "$(find "$A/exports" -name 'kyr-*' 2>/dev/null)"
@@ -349,28 +359,33 @@ check "archive-prune-invalid: make cagrilmadi" test ! -s "$CALLS"
 
 # --- Makefile archive-prune hedefi: yalniz ^[0-9]{8}$ kimlikleri, yalniz archive/logs-<id>.zip, symlink izlenmez
 setup
-mp="$T/mk"; bd="$mp/data/clickhouse/backups"; mkdir -p "$bd/archive"
+mp="$T/mk"; bd="$T/chb"; mkdir -p "$bd/archive" "$mp"
 cp "$ROOT/Makefile" "$mp/Makefile"
-cat > "$T/fakecompose" <<'F'
+cat > "$T/fakech" <<'F'
 #!/usr/bin/env bash
-# docker compose exec -T clickhouse clickhouse-client -u kyr -q <sql>: silinmis kimlikleri basar
-printf '%s\n' 20261201 20261202 ../etc 2026120 20261203 20261204 20261299x
+# clickhouse-client -q <sql>: SELECT icin silinmis kimlikleri basar; INSERT'i kaydeder
+case "$*" in
+  *SELECT*) printf '%s\n' 20261201 20261202 ../etc 2026120 20261203 20261204 20261299x ;;
+  *INSERT*) echo "$*" >> "$KYR_FAKE_LOG" ;;
+esac
 F
-chmod +x "$T/fakecompose"
+chmod +x "$T/fakech"
+mkargs=(CH_CLI="$T/fakech" CH_BACKUPS="$bd" KYR_ENV=/dev/null)
 for f in 20261201 20261202 20261205; do echo z > "$bd/archive/logs-$f.zip"; done  # 20261205 silinmis degil
 echo secret > "$T/outside.zip"; ln -s "$T/outside.zip" "$bd/archive/logs-20261203.zip"
 echo keep > "$bd/kyr-20261201-000000.zip"; echo keep > "$bd/archive/other.zip"
-"$REAL_MAKE" -C "$mp" archive-prune COMPOSE="$T/fakecompose" >"$T/out" 2>&1; rc=$?
+KYR_FAKE_LOG="$CALLS" "$REAL_MAKE" -C "$mp" archive-prune "${mkargs[@]}" >"$T/out" 2>&1; rc=$?
 check "make archive-prune: symlink nedeniyle basarisiz cikis" test "$rc" -ne 0
 check "make archive-prune: silinmis kimlikler kalkti" test ! -e "$bd/archive/logs-20261201.zip" -a ! -e "$bd/archive/logs-20261202.zip"
 check "make archive-prune: silinmemis arsiv durdu" test -f "$bd/archive/logs-20261205.zip"
 check "make archive-prune: symlink izlenmedi, hedef durdu" test -L "$bd/archive/logs-20261203.zip" -a "$(cat "$T/outside.zip")" = secret
 check "make archive-prune: yedek ve baska dosyalar durdu" test -f "$bd/kyr-20261201-000000.zip" -a -f "$bd/archive/other.zip"
+check "make archive-prune: kyr.archives deleted=2 isaretlendi" grep -q "INSERT INTO kyr.archives (partition, created_at, bytes, deleted) VALUES ('20261201', now64(3), 0, 2)" "$CALLS"
 check "make archive-prune: gecersiz kimlik uyarisi" grep -q "geçersiz kimlik atlandı: ../etc" "$T/out"
-"$REAL_MAKE" -C "$mp" archive-prune COMPOSE="$T/fakecompose" >"$T/out" 2>&1
+KYR_FAKE_LOG="$CALLS" "$REAL_MAKE" -C "$mp" archive-prune "${mkargs[@]}" >"$T/out" 2>&1
 check "make archive-prune: tekrar calisma idempotent (yalniz symlink hatasi)" test ! -e "$bd/archive/logs-20261201.zip" -a -f "$bd/archive/logs-20261205.zip"
-rm -rf "$mp/data/clickhouse/backups/archive" 2>/dev/null; true
-"$REAL_MAKE" -C "$mp" archive-prune COMPOSE="$T/fakecompose" >"$T/out" 2>&1
+rm -rf "$bd/archive" 2>/dev/null; true
+KYR_FAKE_LOG="$CALLS" "$REAL_MAKE" -C "$mp" archive-prune "${mkargs[@]}" >"$T/out" 2>&1
 check "make archive-prune: dizin yoksa basarili" test $? -eq 0
 
 # --- check-timer
@@ -448,15 +463,15 @@ check "invalid-names: requests bos" test -z "$(ls -A "$A/requests")"
 # --- alerts-dir-owned-by-api-uid
 setup
 agent check-timer >"$T/out" 2>&1
-check "alerts-dir: data/alerts olusturuldu 0700" test "$(stat -c %a "$T/repo/data/alerts")" = "700"
-check "alerts-dir: API UID'ine verildi" grep -q "^chown 1000:1000 $T/repo/data/alerts\$" "$T/chown.log"
+check "alerts-dir: alerts olusturuldu 0700" test "$(stat -c %a "$T/data/alerts")" = "700"
+check "alerts-dir: servis kullanicisina verildi" grep -q "^chown kyr: $T/data/alerts\$" "$T/chown.log"
 
 # --- requests-created-chown-api-uid
 setup
 rmdir "$A/requests"
 agent check-timer >"$T/out" 2>&1
-check "requests-chown: requests API UID'ine, ajan dizinleri root'a" test "$(cat "$T/chown.log")" = "chown 1000 $A/requests
-chown 1000:1000 $T/repo/data/alerts
+check "requests-chown: requests servis kullanicisina, ajan dizinleri root'a" test "$(cat "$T/chown.log")" = "chown kyr: $A/requests
+chown kyr: $T/data/alerts
 chown root:root $A $A/jobs $A/exports"
 
 # --- status-tmp-symlink: status.json.tmp symlink'i izlenmez (hedef dosya degismez)

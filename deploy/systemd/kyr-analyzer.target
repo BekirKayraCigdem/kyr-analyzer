@@ -1,0 +1,8 @@
+[Unit]
+Description=kyr-analyzer (collector + api)
+Requires=clickhouse-server.service
+After=clickhouse-server.service
+Wants=kyr-collector.service kyr-api.service
+
+[Install]
+WantedBy=multi-user.target

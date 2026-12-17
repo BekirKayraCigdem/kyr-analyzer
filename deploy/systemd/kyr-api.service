@@ -1,0 +1,37 @@
+[Unit]
+Description=kyr-analyzer REST API (127.0.0.1:8080, Caddy arkasında)
+Documentation=file:///opt/kyr-analyzer/README.md
+Requires=clickhouse-server.service
+After=network-online.target clickhouse-server.service kyr-collector.service
+Wants=network-online.target
+PartOf=kyr-analyzer.target
+
+[Service]
+Type=simple
+User=kyr
+Group=kyr
+EnvironmentFile=/etc/kyr-analyzer/kyr.env
+ExecStart=/usr/local/lib/kyr-analyzer/current/api
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=900
+TimeoutStopSec=30
+LimitNOFILE=65536
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# agent/requests: panel iş istekleri; geoip: DB-IP dosyaları; alerts: uyarı ayarları (0600).
+ReadWritePaths=/var/lib/kyr-analyzer/agent/requests /var/lib/kyr-analyzer/geoip /var/lib/kyr-analyzer/alerts
+
+[Install]
+WantedBy=kyr-analyzer.target

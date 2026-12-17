@@ -9,7 +9,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export PATH=$PATH:/usr/local/go/bin
-set -a; . ./.env; set +a
+# Test ClickHouse parolası (make bench-ingest TEST_CH_PASSWORD ile verir; docker-compose.test.yml ile aynı).
+export CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-kyr-test}"
 
 PROTO=${1:-tcp-octet}; DUR=${2:-60}; shift 2 || true
 STEPS=("${@:-2000 5000 10000 20000}"); read -r -a STEPS <<<"${STEPS[*]}"

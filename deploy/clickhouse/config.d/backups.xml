@@ -1,5 +1,5 @@
 <clickhouse>
-    <!-- Yedek diski: veri hacminin icinde (host'ta data/clickhouse/backups/), ek mount gerekmez. -->
+    <!-- Yedek diski: ClickHouse veri dizininin icinde (/var/lib/clickhouse/backups/). -->
     <storage_configuration>
         <disks>
             <backups>

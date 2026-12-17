@@ -5,10 +5,9 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // Geliştirme: `docker run -p 5173:5173 --add-host=host.docker.internal:host-gateway ... npx vite --host`
-  // (konteynerden ana makinedeki Caddy'ye host.docker.internal ile erişilir).
+  // Geliştirme: `npx vite --host`; /api istekleri aynı makinedeki kyr-api'ye (127.0.0.1:8080) gider.
   server: {
-    proxy: { "/api": "http://host.docker.internal" },
+    proxy: { "/api": "http://127.0.0.1:8080" },
   },
   build: {
     rollupOptions: {

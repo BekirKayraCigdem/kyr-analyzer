@@ -1,0 +1,30 @@
+<!-- /etc/clickhouse-server/users.d/kyr.xml — install.sh üretir (root:clickhouse 0640); mevcut dosya ezilmez.
+     Şablon: deploy/clickhouse/users.d.kyr.xml.tmpl. Parolalar yalnız sha256 olarak tutulur:
+     kyr = /etc/kyr-analyzer/kyr.env CLICKHOUSE_PASSWORD, default = kurulumda üretilen ve hiçbir yere yazılmayan rastgele parola. -->
+<clickhouse>
+    <users>
+        <!-- Paketle gelen boş parolalı, her yerden erişilebilir default kullanıcının yerine geçer. -->
+        <default replace="replace">
+            <password_sha256_hex>@DEFAULT_SHA256@</password_sha256_hex>
+            <networks>
+                <ip>::1</ip>
+                <ip>127.0.0.1</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+        </default>
+        <!-- Uygulama kullanıcısı: Docker kurulumundaki CLICKHOUSE_USER=kyr + CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 ile aynı
+             yetkiler (migration, BACKUP/RESTORE, sözlükler). Yalnız yerel bağlantı. -->
+        <kyr>
+            <password_sha256_hex>@KYR_SHA256@</password_sha256_hex>
+            <networks>
+                <ip>::1</ip>
+                <ip>127.0.0.1</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <access_management>1</access_management>
+            <named_collection_control>1</named_collection_control>
+        </kyr>
+    </users>
+</clickhouse>

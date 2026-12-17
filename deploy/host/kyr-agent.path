@@ -3,8 +3,8 @@ Description=kyr-analyzer: panel istek dizinini izle
 StartLimitIntervalSec=0
 
 [Path]
-PathChanged=<KYR_DIR>/data/agent/requests
-DirectoryNotEmpty=<KYR_DIR>/data/agent/requests
+PathChanged=/var/lib/kyr-analyzer/agent/requests
+DirectoryNotEmpty=/var/lib/kyr-analyzer/agent/requests
 Unit=kyr-agent.service
 
 [Install]

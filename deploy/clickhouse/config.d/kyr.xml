@@ -1,5 +1,9 @@
 <clickhouse>
-    <listen_host>0.0.0.0</listen_host>
+    <!-- Yalnız yerel arayüz: collector/api aynı makinededir, dışarıya port açılmaz.
+         ::1 yoksa (IPv6 kapalı) listen_try ile 127.0.0.1 yeterli sayılır. -->
+    <listen_host>127.0.0.1</listen_host>
+    <listen_host>::1</listen_host>
+    <listen_try>1</listen_try>
     <max_server_memory_usage_to_ram_ratio>0.5</max_server_memory_usage_to_ram_ratio>
     <logger>
         <level>warning</level>
