@@ -40,7 +40,8 @@ if [ "${1:-}" = "--inner" ]; then
   check "dry-run kyr kullanicisi" has "$out" "useradd --system --user-group --home-dir /var/lib/kyr-analyzer --no-create-home --shell /usr/sbin/nologin kyr"
   check "dry-run kyr-build kullanicisi" has "$out" "--shell /usr/sbin/nologin kyr-build"
   check "dry-run requests kyr'a ait 0755" has "$out" "install -d -m 0755 -o kyr -g kyr /var/lib/kyr-analyzer/agent/requests"
-  check "dry-run ajan dizinleri root" has "$out" "install -d -m 0755 -o root -g root /var/lib/kyr-analyzer /var/lib/kyr-analyzer/agent /var/lib/kyr-analyzer/agent/jobs /var/lib/kyr-analyzer/agent/exports"
+  check "dry-run ajan dizinleri root" has "$out" "install -d -m 0755 -o root -g root /var/lib/kyr-analyzer /var/lib/kyr-analyzer/agent /var/lib/kyr-analyzer/agent/jobs"
+  check "dry-run exports 0750 root:kyr (yedekler herkese acik degil)" has "$out" "install -d -m 0750 -o root -g kyr /var/lib/kyr-analyzer/agent/exports"
   check "dry-run spool/geoip 0750" has "$out" "install -d -m 0750 -o kyr -g kyr /var/lib/kyr-analyzer/spool /var/lib/kyr-analyzer/geoip"
   check "dry-run alerts 0700" has "$out" "install -d -m 0700 -o kyr -g kyr /var/lib/kyr-analyzer/alerts"
   check "dry-run kyr.env 0640" has "$out" "/etc/kyr-analyzer/kyr.env oluşturulur (root:kyr 0640)"
@@ -131,7 +132,7 @@ if [ "${1:-}" = "--inner" ]; then
   check "collector: 514/601 icin CAP_NET_BIND_SERVICE" bash -c 'grep -q "^AmbientCapabilities=CAP_NET_BIND_SERVICE$" "$1" && grep -q "^CapabilityBoundingSet=CAP_NET_BIND_SERVICE$" "$1"' _ "$U/kyr-collector.service"
   check "collector: sertlestirme" bash -c 'for k in NoNewPrivileges=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes; do grep -q "^$k$" "$1" || exit 1; done' _ "$U/kyr-collector.service"
   check "collector: yazilabilir yollar" grep -q "^ReadWritePaths=/var/lib/kyr-analyzer/spool /var/lib/kyr-analyzer/agent/requests$" "$U/kyr-collector.service"
-  check "collector/api: clickhouse'a bagli" bash -c 'for f in "$@"; do grep -q "^Requires=clickhouse-server.service$" "$f" && grep -q "^After=.*clickhouse-server.service" "$f" || exit 1; done' _ "$U/kyr-collector.service" "$U/kyr-api.service"
+  check "collector/api/target: clickhouse Wants+After (Requires degil; ClickHouse bakimi collector'u durdurmaz)" bash -c 'for f in "$@"; do grep -q "^Wants=clickhouse-server.service$" "$f" && grep -q "^After=.*clickhouse-server.service" "$f" && ! grep -q "^Requires=clickhouse" "$f" || exit 1; done' _ "$U/kyr-collector.service" "$U/kyr-api.service" "$U/kyr-analyzer.target"
   check "collector/api: kyr.env, yeniden baslatma" bash -c 'for f in "$@"; do grep -q "^EnvironmentFile=/etc/kyr-analyzer/kyr.env$" "$f" && grep -q "^Restart=on-failure$" "$f" && grep -q "^PartOf=kyr-analyzer.target$" "$f" || exit 1; done' _ "$U/kyr-collector.service" "$U/kyr-api.service"
   check "api: yetki yok, sertlestirme" bash -c 'grep -q "^CapabilityBoundingSet=$" "$1" && grep -q "^ProtectSystem=strict$" "$1" && ! grep -q AmbientCapabilities "$1"' _ "$U/kyr-api.service"
   check "api: yazilabilir yollar" grep -q "^ReadWritePaths=/var/lib/kyr-analyzer/agent/requests /var/lib/kyr-analyzer/geoip /var/lib/kyr-analyzer/alerts$" "$U/kyr-api.service"
@@ -179,10 +180,11 @@ if [ "${1:-}" = "--inner" ]; then
   # Docker kurulumundan tasima: eski .env degerleri
   E3=$T/e3
   # shellcheck disable=SC2016  # bcrypt hash'i bilerek tek tirnakta
-  printf '%s\n' 'CLICKHOUSE_PASSWORD=eskiparola' "KYR_ADMIN_PASSWORD_HASH='\$2a\$10\$abc'" 'KYR_TLS_MODE=internal' 'KYR_TLS_DOMAIN=10.0.0.5' 'DOCKER_ONLY=x' > "$T/repo/.env"
+  printf '%s\n' 'CLICKHOUSE_PASSWORD=eskiparola' "KYR_ADMIN_PASSWORD_HASH='\$2a\$10\$abc'" 'KYR_TLS_MODE=internal' 'KYR_TLS_DOMAIN=10.0.0.5' 'DOCKER_ONLY=x' 'SYSLOG_UDP_PORT=5514' 'SYSLOG_TCP_RELIABLE_PORT="6601"' > "$T/repo/.env"
   fn "$E3" 'configure_env' >/dev/null
   # shellcheck disable=SC2016
   check "eski .env tasindi" bash -c 'grep -q "^CLICKHOUSE_PASSWORD=eskiparola$" "$1" && grep -qF "KYR_ADMIN_PASSWORD_HASH='"'"'\$2a\$10\$abc'"'"'" "$1" && grep -q "^KYR_TLS_MODE=internal$" "$1" && ! grep -q DOCKER_ONLY "$1" && [ "$(grep -c "^CLICKHOUSE_PASSWORD=" "$1")" -eq 1 ]' _ "$E3/kyr.env"
+  check "eski .env syslog portlari dinleme adresine cevrildi" bash -c 'grep -q "^KYR_UDP_ADDR=:5514$" "$1" && grep -q "^KYR_TCP_ADDR=:514$" "$1" && grep -q "^KYR_TCP_RELIABLE_ADDR=:6601$" "$1"' _ "$E3/kyr.env"
   rm -f "$T/repo/.env"
 
   # agent.env / test.env: bir kez yazilir
@@ -234,6 +236,32 @@ PY
   check "git-credentials 0600 ve icerik" bash -c '[ "$(stat -c %a "$1")" = 600 ] && grep -qx "https://x-access-token:github_pat_GIZLI999@github.com" "$1"' _ "$E4/git-credentials"
   check "git-credentials token yazdirilmadi" bash -c '! grep -q GIZLI999 <<<"$1"' _ "$out"
 
+  # Token istemi (/dev/tty yerine KYR_TTY dosyasi): ozel repo, kayitli kimlik yok -> sorulur, kaydedilir
+  printf 'github_pat_TTY777\n' > "$T/tty"
+  E5=$T/e5
+  out=$(fn "$E5" 'REPO_KIND=https; REPO_URL=https://github.com/o/r.git; repo_is_public() { return 1; }; KYR_TTY='"$T/tty"'; setup_https_credentials')
+  check "token istemi: terminalden okunup kaydedildi" grep -qx "https://x-access-token:github_pat_TTY777@github.com" "$E5/git-credentials"
+  check "token istemi: token yazdirilmadi" bash -c '! grep -q TTY777 <<<"$1" && grep -q "GitHub token (gizli" <<<"$1"' _ "$out"
+  printf 'github_pat_YENI888\n' > "$T/tty"
+  fn "$E5" 'REPO_KIND=https; REPO_URL=https://github.com/o/r.git; repo_is_public() { return 1; }; KYR_TTY='"$T/tty"'; setup_https_credentials' >/dev/null
+  check "token istemi: kayitli kimlik varken sorulmaz" grep -q TTY777 "$E5/git-credentials"
+  fn "$E5" 'REPO_KIND=https; REPO_URL=https://github.com/o/r.git; NEW_TOKEN=1; KYR_TTY='"$T/tty"'; setup_https_credentials' >/dev/null
+  check "token istemi: --new-token ile yenilenir" bash -c 'grep -q YENI888 "$1" && [ "$(stat -c %a "$1")" = 600 ]' _ "$E5/git-credentials"
+  E6=$T/e6
+  out=$(fn "$E6" 'REPO_KIND=https; REPO_URL=https://github.com/o/r.git; repo_is_public() { return 0; }; KYR_TTY='"$T/tty"'; setup_https_credentials')
+  check "token istemi: herkese acik repoda sorulmaz" bash -c '[ ! -e "$2/git-credentials" ] && ! grep -q "GitHub token (gizli" <<<"$1"' _ "$out" "$E6"
+  out=$(fn "$E6" 'REPO_KIND=https; REPO_URL=https://github.com/o/r.git; repo_is_public() { return 1; }; KYR_TTY=/yok/tty; setup_https_credentials')
+  check "token istemi: terminal yoksa uyari, dosya yok" bash -c '[ ! -e "$2/git-credentials" ] && grep -q "terminal yok" <<<"$1"' _ "$out" "$E6"
+  # shellcheck disable=SC2016  # bilerek genisletilmemis
+  printf 'abc$(id)\n' > "$T/tty"
+  out=$(fn "$E6" 'REPO_KIND=https; REPO_URL=https://github.com/o/r.git; repo_is_public() { return 1; }; KYR_TTY='"$T/tty"'; setup_https_credentials'); rc=$?
+  check "token istemi: gecersiz karakter reddedilir" bash -c '[ "$2" -ne 0 ] && [ ! -e "$3/git-credentials" ] && ! grep -q "(id)" <<<"$1"' _ "$out" "$rc" "$E6"
+
+  # stdin oneki (README tek komutu): { printf "KYR_GITHUB_TOKEN=..."; cat install.sh; } | bash
+  out=$({ printf 'KYR_GITHUB_TOKEN=%s\n' github_pat_STDIN555; cat /repo/install.sh; } | bash -s -- --dry-run 2>&1); rc=$?
+  check "stdin oneki: token alinir, yazdirilmaz" bash -c '[ "$2" -eq 0 ] && grep -q "git-credentials yazılır" <<<"$1" && ! grep -q STDIN555 <<<"$1"' _ "$out" "$rc"
+  check "README tek komutu sudo'ya token vermez" bash -c '! grep -qE "\| *sudo KYR_GITHUB_TOKEN" "$1" "$2" "$3" && grep -q "^read -rsp \"GitHub token: \" T .*| sudo bash; unset T$" "$1"' _ /repo/README.md /repo/deploy/host/INSTALL.md /repo/install.sh
+
   # Dry-run kurulu sistemde: mevcut dosyalara dokunmaz
   before=$(find "$E" -type f -exec md5sum {} + | sort)
   KYR_ETC="$E" KYR_CH_ETC="$E/ch" bash /repo/install.sh --dry-run >/dev/null 2>&1
@@ -250,6 +278,10 @@ PY
   git -C "$cl" config "branch.$br.merge" "refs/heads/$br"
   out=$(KYR_DIR=$cl bash /repo/install.sh --dry-run 2>&1); rc=$?
   check "repo verilmeden mevcut klonun origin'i kullanilir" bash -c '[ "$2" -eq 0 ] && grep -q "repo: git@github.com:o/r.git (ssh)" <<<"$1"' _ "$out" "$rc"
+  out=$(KYR_GITHUB_TOKEN=github_pat_SSH1 KYR_DIR=$cl bash /repo/install.sh --dry-run 2>&1); rc=$?
+  check "SSH klonu + token: https'e cevrilir" bash -c '[ "$2" -eq 0 ] && grep -q "https + token erişimine çevrilecek" <<<"$1" && grep -q "remote set-url origin https://github.com/o/r.git" <<<"$1" && ! grep -q SSH1 <<<"$1"' _ "$out" "$rc"
+  out=$(KYR_DIR=$cl bash /repo/install.sh --dry-run --new-token 2>&1); rc=$?
+  check "SSH klonu + --new-token: https'e cevrilir, token sorulur" bash -c '[ "$2" -eq 0 ] && grep -q "https + token erişimine çevrilecek" <<<"$1" && grep -q "terminalden gizli sorulur" <<<"$1"' _ "$out" "$rc"
   out=$(KYR_DIR=$cl bash /repo/install.sh --dry-run git@github.com:baska/r.git 2>&1); rc=$?
   check "baska repoya ait klon reddedilir" bash -c '[ "$2" -eq 1 ] && grep -q "başka bir repoya ait" <<<"$1"' _ "$out" "$rc"
   out=$(KYR_DIR=$cl bash /repo/install.sh --dry-run git@github.com:o/r.git 2>&1)

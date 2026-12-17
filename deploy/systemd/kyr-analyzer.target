@@ -1,6 +1,6 @@
 [Unit]
 Description=kyr-analyzer (collector + api)
-Requires=clickhouse-server.service
+Wants=clickhouse-server.service
 After=clickhouse-server.service
 Wants=kyr-collector.service kyr-api.service
 

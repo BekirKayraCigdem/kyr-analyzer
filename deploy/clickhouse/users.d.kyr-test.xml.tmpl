@@ -1,7 +1,7 @@
 <!-- /etc/clickhouse-server/users.d/kyr-test.xml — yalnız geliştirici kurulumunda (install.sh dev seçeneği) üretilir; mevcut dosya ezilmez.
      Entegrasyon testleri (make test-integration) kyr_test_<hex> adlı geçici veritabanları açıp siler;
      bu kullanıcı yalnız o adlara dokunabilir (üretim kyr veritabanına erişimi yoktur).
-     Parola: /etc/kyr-analyzer/test.env (KYR_TEST_CLICKHOUSE_PASSWORD). -->
+     Parola: /etc/kyr-analyzer/test.env içindeki CLICKHOUSE_PASSWORD. -->
 <clickhouse>
     <users>
         <kyr_test>

@@ -76,6 +76,10 @@ F
 #!/usr/bin/env bash
 echo "chown \$*" >> "$T/chown.log"
 F
+  cat > "$T/bin/chgrp" <<F
+#!/usr/bin/env bash
+echo "chgrp \$*" >> "$T/chown.log"
+F
   cat > "$T/bin/timeout" <<F
 #!/usr/bin/env bash
 echo "timeout \$*" >> "\$KYR_FAKE_LOG"
@@ -168,7 +172,8 @@ check "update-ok: git fetch/pull timeout ile" test "$(grep -cE '^timeout .* git 
 check "ownership-unchanged: her git runuser ile" test -s "$T/git.log" -a "$(grep -vc '^1 ' "$T/git.log")" -eq 0
 check "ownership-unchanged: runuser cagrildi" grep -q "^runuser -u $ME -- git -C $T/repo" "$CALLS"
 check "ownership-unchanged: yalniz ajan dizinleri" test "$(cat "$T/chown.log")" = "chown kyr: $T/data/alerts
-chown root:root $A $A/jobs $A/exports"
+chown root:root $A $A/jobs
+chown root:kyr $A/exports"
 after=$(find "$T/repo" -path "$T/repo/.git" -prune -o -printf '%u %p\n' | sort)
 check "ownership-unchanged: depo dosya sahibi ayni" test "$before" = "$after"
 
@@ -300,7 +305,9 @@ check "backup: 2 kopya kaldi" test "$(find "$A/exports" -name 'kyr-*.zip' | wc -
 check "backup: eskiler silindi" test ! -e "$A/exports/kyr-20260101-000000.zip" -a ! -e "$A/exports/kyr-20260102-000000.zip"
 newest=$(find "$A/exports" -name 'kyr-*.zip' | sort | tail -1)
 check "backup: yeni zip kopyalandi" test "$(cat "$newest")" = zip
-check "backup: mod 0644" test "$(stat -c %a "$newest")" = 644
+check "backup: mod 0640 (herkese acik degil)" test "$(stat -c %a "$newest")" = 640
+check "backup: grup servis kullanicisi" grep -q "^chgrp kyr $A/exports/kyr-.*\.zip\.tmp$" "$T/chown.log"
+check "backup: exports 0750" test "$(stat -c %a "$A/exports")" = 750
 check "backup: is ok" pj_eq 's["last_jobs"][0]["ok"]' True
 check "backup: docker cagrilmadi" test -z "$(calls_of)"
 src=$(find "$T/chbackups" -name 'kyr-*.zip' | sort | tail -1)
@@ -315,7 +322,7 @@ src=$(find "$T/chbackups" -name 'kyr-*.zip' | sort | tail -1)
 check "backup-fallback: is ok" pj_eq 's["last_jobs"][0]["ok"]' True
 check "backup-fallback: kopya var" test -n "$newest" -a "$(cat "$newest" 2>/dev/null)" = zip
 check "backup-fallback: ayri inode" test "$(stat -c %i "$newest")" != "$(stat -c %i "$src")"
-check "backup-fallback: mod 0644" test "$(stat -c %a "$newest")" = 644
+check "backup-fallback: mod 0640" test "$(stat -c %a "$newest")" = 640
 
 # --- backup-no-space: ln basarisiz, bos yer < zip + 1 GiB -> is basarisiz, kopya yok
 setup
@@ -472,7 +479,8 @@ rmdir "$A/requests"
 agent check-timer >"$T/out" 2>&1
 check "requests-chown: requests servis kullanicisina, ajan dizinleri root'a" test "$(cat "$T/chown.log")" = "chown kyr: $A/requests
 chown kyr: $T/data/alerts
-chown root:root $A $A/jobs $A/exports"
+chown root:root $A $A/jobs
+chown root:kyr $A/exports"
 
 # --- status-tmp-symlink: status.json.tmp symlink'i izlenmez (hedef dosya degismez)
 setup

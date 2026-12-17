@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # kyr-analyzer tek komutla kurulum betiği (Ubuntu 22.04 / 24.04, amd64/arm64) — Docker kullanmaz.
 #
-# Tek komut (özel repo, salt okunur fine-grained GitHub token ile):
-#   curl -fsSL -H "Authorization: Bearer <TOKEN>" \
-#     https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh \
-#     | sudo KYR_GITHUB_TOKEN=<TOKEN> bash
-# Seçenek vermek için: ... | sudo KYR_GITHUB_TOKEN=<TOKEN> bash -s -- --tls internal
+# Tek komut (özel repo, salt okunur fine-grained GitHub token ile; token gizli okunur, komut satırına,
+# kabuk geçmişine ve sudo günlüğüne girmez; betiğe stdin üzerinden aktarılır):
+#   read -rsp "GitHub token: " T && echo && { printf 'KYR_GITHUB_TOKEN=%s\n' "$T"; curl -fsSL \
+#     -H @<(printf 'Authorization: Bearer %s\n' "$T") \
+#     https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh; } | sudo bash; unset T
+# Seçenek vermek için: ... | sudo bash -s -- --tls internal
+# Token verilmezse ve repo özelse betik tokenı terminalden (/dev/tty) gizli olarak sorar.
 #
 # Diğer kullanımlar:
 #   sudo bash install.sh [REPO] [seçenekler]
@@ -14,7 +16,9 @@
 #           /yerel/yol veya file:///yerel/yol        (test: yerel bir git deposundan kurar)
 #
 # Ortam değişkenleri:
-#   KYR_GITHUB_TOKEN    özel repo için token (yalnız root okuyabilen /etc/kyr-analyzer/git-credentials'a yazılır)
+#   KYR_GITHUB_TOKEN    özel repo için token (yalnız root okuyabilen /etc/kyr-analyzer/git-credentials'a yazılır).
+#                       DİKKAT: "sudo KYR_GITHUB_TOKEN=... bash" biçimi tokenı sudo günlüğüne (auth.log/journal)
+#                       yazar; yukarıdaki stdin biçimini ya da terminal istemini kullanın.
 #   KYR_REPO            repo adresi ($1 yerine)
 #   KYR_BRANCH          izlenen dal (--branch yerine; varsayılan main)
 #   KYR_DIR             kod dizini (varsayılan /opt/kyr-analyzer)
@@ -82,6 +86,8 @@ BRANCH="${KYR_BRANCH:-main}"
 CODENAME=""
 ARCH=""
 GITHUB_TOKEN=""
+NEW_TOKEN=0
+KYR_TTY="${KYR_TTY:-/dev/tty}"   # token istemi (test: dosya yolu)
 GENERATED_PASSWORD=""
 RELEASE_SHA=""
 TLS_MODE=off
@@ -134,10 +140,10 @@ sha256_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
 usage() {
   cat <<USAGE
 Kullanım: sudo bash install.sh [REPO] [seçenekler]
-          curl ... install.sh | sudo KYR_GITHUB_TOKEN=<token> bash -s -- [seçenekler]
+          curl ... install.sh | sudo bash -s -- [seçenekler]   (README: "Kurulum (tek komut)")
 
 REPO (varsayılan: $DEFAULT_REPO):
-  https://github.com/<kullanici>/<repo>.git   (özel repo: KYR_GITHUB_TOKEN ile)
+  https://github.com/<kullanici>/<repo>.git   (özel repo: token terminalden sorulur)
   git@github.com:<kullanici>/<repo>.git       (deploy key akışı)
   /yerel/yol | file:///yerel/yol              (test için yerel git deposu)
 
@@ -147,6 +153,8 @@ Seçenekler:
   --domain AD      internal/acme için alan adı (internal'da varsayılan: sunucunun ilk IP'si)
   --email EPOSTA   acme için Let's Encrypt e-postası
   --branch DAL     izlenecek dal (varsayılan: main)
+  --new-token      kayıtlı GitHub tokenını yenisiyle değiştirir (terminalden sorulur; süresi dolan token
+                   için). Mevcut SSH klonunu https + token erişimine çevirir.
   --dev            Geliştirici kurulumu: kyr_test ClickHouse kullanıcısı (make test-integration),
                    gcc (go test -race) ve Go/Node PATH'e eklenir
   -h, --help       Bu yardım
@@ -160,6 +168,7 @@ parse_args() {
     case "$1" in
       --dry-run) DRY_RUN=1 ;;
       --dev) DEV=1 ;;
+      --new-token) NEW_TOKEN=1 ;;
       --tls) [ $# -ge 2 ] || die "--tls için değer gerekli"; TLS_MODE=$2; shift ;;
       --domain) [ $# -ge 2 ] || die "--domain için değer gerekli"; TLS_DOMAIN=$2; shift ;;
       --email) [ $# -ge 2 ] || die "--email için değer gerekli"; TLS_EMAIL=$2; shift ;;
@@ -250,12 +259,20 @@ preflight() {
   fi
   classify_repo
 
-  # Token: ortamdan alınır, alt süreçlere aktarılmaz, asla yazdırılmaz.
+  # Token: ortamdan/stdin önekinden alınır, alt süreçlere aktarılmaz, asla yazdırılmaz.
   GITHUB_TOKEN=${KYR_GITHUB_TOKEN:-}
   unset KYR_GITHUB_TOKEN
+  # Mevcut klon SSH ile bağlıysa (ör. eski kurulumun git@github-kyr: takma adı) ve token verildiyse
+  # ya da --new-token istendiyse, klon https + token erişimine çevrilir (deploy key gerekmez).
+  if [ "$REPO_EXPLICIT" -eq 0 ] && [ "$REPO_KIND" = ssh ] && { [ -n "$GITHUB_TOKEN" ] || [ "$NEW_TOKEN" -eq 1 ]; }; then
+    REPO_URL="https://github.com/${REPO_URL#git@github.com:}"
+    log "Mevcut SSH klonu https + token erişimine çevrilecek: $REPO_URL"
+    classify_repo
+  fi
   if [ -n "$GITHUB_TOKEN" ]; then
-    [[ "$GITHUB_TOKEN" =~ ^[A-Za-z0-9_]+$ ]] || die "KYR_GITHUB_TOKEN beklenmeyen karakter içeriyor"
-    [ "$REPO_KIND" = https ] || die "KYR_GITHUB_TOKEN yalnız https://github.com/... repo adresiyle kullanılır"
+    validate_token
+  elif [ "$NEW_TOKEN" -eq 1 ] && [ "$REPO_KIND" != https ]; then
+    die "--new-token yalnız https://github.com/... repo adresiyle kullanılır"
   fi
   log "Ubuntu $version ($CODENAME, $ARCH), repo: $REPO_URL ($REPO_KIND), dal: $BRANCH, dizin: $KYR_DIR"
   [ "$DEV" -eq 0 ] || log "Geliştirici kurulumu (--dev)"
@@ -341,7 +358,7 @@ install_server_packages() {
   done
   if [ "${#need[@]}" -gt 0 ]; then
     run apt-get "${APT_OPTS[@]}" update
-    run apt-get "${APT_OPTS[@]}" install -y "${need[@]}"
+    run apt-get "${APT_OPTS[@]}" install -y "${need[@]}" </dev/null   # postinst istemleri (default parolası) açılmaz
   elif [ "$changed" -eq 1 ]; then
     run apt-get "${APT_OPTS[@]}" update
   else
@@ -429,7 +446,9 @@ prepare_users_dirs() {
   fi
   local d="$KYR_DATA"
   # Ajan dizini: requests/ yalnız servis kullanıcısına yazılabilir; status.json, jobs/, exports/ ajanındır (root).
-  run install -d -m 0755 -o root -g root "$d" "$d/agent" "$d/agent/jobs" "$d/agent/exports"
+  run install -d -m 0755 -o root -g root "$d" "$d/agent" "$d/agent/jobs"
+  # exports/: indirilebilir tam veritabanı yedekleri; yalnız root ve servis grubu (API indirmeyi sunar).
+  run install -d -m 0750 -o root -g "$SERVICE_USER" "$d/agent/exports"
   run install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$d/agent/requests"
   # spool: yazılmamış satırlar; geoip: DB-IP dosyaları; alerts: uyarı ayarları (sırlar, 0700).
   run install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$d/spool" "$d/geoip"
@@ -453,17 +472,57 @@ clone_url() {
   esac
 }
 
-# same_origin <origin>: klonun origin'i istenen repo mu (ssh takma adı ve https .git farkı yok sayılır).
+# same_origin <origin>: klonun origin'i istenen repo mu (ssh/https, ssh takma adı ve .git farkı yok sayılır).
 same_origin() {
   local o=${1/@$SSH_ALIAS:/@github.com:} want=$REPO_URL
   o=${o%.git}; want=${want%.git}
   o=${o#file://}; want=${want#file://}
+  # SSH ve https aynı GitHub reposudur (SSH klonu token erişimine çevrilebilir).
+  o=${o/#git@github.com:/https:\/\/github.com\/}; want=${want/#git@github.com:/https:\/\/github.com\/}
   [ "$o" = "$want" ]
+}
+
+# validate_token: token karakter kümesi ve repo türü (token içeriği hiçbir mesajda yazdırılmaz).
+validate_token() {
+  [[ "$GITHUB_TOKEN" =~ ^[A-Za-z0-9_]+$ ]] || { GITHUB_TOKEN=""; die "GitHub token beklenmeyen karakter içeriyor"; }
+  [ "$REPO_KIND" = https ] || { GITHUB_TOKEN=""; die "GitHub token yalnız https://github.com/... repo adresiyle kullanılır"; }
+}
+
+# repo_is_public: repo kimliksiz okunabiliyor mu (istem yok, sistem kimlik yardımcıları devre dışı).
+repo_is_public() {
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false timeout 60 \
+    git -c credential.helper= ls-remote --heads "$(clone_url)" >/dev/null 2>&1
+}
+
+# obtain_token: token yoksa, kayıtlı kimlik yoksa (ya da --new-token) ve repo kimliksiz okunamıyorsa
+# tokenı terminalden gizli olarak sorar. curl | sudo bash altında da çalışır (stdin boru, /dev/tty terminal).
+obtain_token() {
+  [ "$REPO_KIND" = https ] || return 0
+  [ -z "$GITHUB_TOKEN" ] || return 0
+  if [ -f "$CRED_FILE" ] && [ "$NEW_TOKEN" -eq 0 ]; then return 0; fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "repo özelse GitHub token terminalden gizli sorulur (komut satırına ve günlüklere girmez)"
+    return 0
+  fi
+  if [ "$NEW_TOKEN" -eq 0 ] && repo_is_public; then
+    log "Repo kimliksiz okunabiliyor; token gerekmiyor."
+    return 0
+  fi
+  if ! { : <"$KYR_TTY"; } 2>/dev/null; then
+    warn "UYARI: repo özel görünüyor ama token için terminal yok (README: 'Kurulum (tek komut)')."
+    return 0
+  fi
+  printf 'GitHub token (gizli; fine-grained, Contents: Read-only): ' >&2
+  IFS= read -rs GITHUB_TOKEN <"$KYR_TTY" || GITHUB_TOKEN=""
+  printf '\n' >&2
+  [ -n "$GITHUB_TOKEN" ] || die "token girilmedi"
+  validate_token
 }
 
 # setup_https_credentials: token verildiyse root'a özel kimlik dosyasına yazar (yazdırılmaz, argümana girmez).
 setup_https_credentials() {
   [ "$REPO_KIND" = https ] || return 0
+  obtain_token
   if [ -z "$GITHUB_TOKEN" ]; then
     if [ -f "$CRED_FILE" ]; then log "Kayıtlı GitHub kimliği kullanılacak: $CRED_FILE"; else log "Token verilmedi; repo herkese açık varsayılıyor."; fi
     return 0
@@ -593,7 +652,7 @@ clone_repo() {
     current=$(kgit remote get-url origin 2>/dev/null || true)
     same_origin "$current" || die "$KYR_DIR başka bir repoya ait (origin: ${current:-yok}); dokunulmadı"
     register_ownership_trap
-    if [ -n "$(kgit status --porcelain --untracked-files=no)" ]; then
+    if [ -n "$(GIT_OPTIONAL_LOCKS=0 kgit status --porcelain --untracked-files=no)" ]; then
       die "$KYR_DIR içinde commit edilmemiş değişiklikler var; güncelleme yapılmadı. Değişiklikleri commit/stash edip betiği yeniden çalıştırın"
     fi
     kgit rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1 \
@@ -618,7 +677,7 @@ clone_repo() {
     else
       if ! git_https clone --branch "$BRANCH" "$url" "$KYR_DIR"; then
         if [ "$REPO_KIND" = https ] && [ ! -f "$CRED_FILE" ]; then
-          die "klonlanamadı. Repo özelse token verin: ... | sudo KYR_GITHUB_TOKEN=<token> bash (README: 'Kurulum')"
+          die "klonlanamadı. Repo özelse betiği terminalden çalıştırın (token sorulur) ya da README 'Kurulum (tek komut)' komutunu kullanın"
         fi
         die "klonlanamadı ($REPO_URL, dal $BRANCH)"
       fi
@@ -684,7 +743,20 @@ configure_env() {
         [ -n "$val" ] && [ "$val" != "''" ] || continue
         set_env_key "$ENV_FILE.tmp" "$key" "$val"
       done
-      log "Eski Docker kurulumunun $old değerleri taşındı (CLICKHOUSE_PASSWORD, yönetici, TLS)."
+      # Compose'un host port eşlemeleri (SYSLOG_*_PORT) doğrudan dinleme adreslerine çevrilir.
+      local pk ak
+      for pk in SYSLOG_UDP_PORT:KYR_UDP_ADDR SYSLOG_TCP_PORT:KYR_TCP_ADDR SYSLOG_TCP_RELIABLE_PORT:KYR_TCP_RELIABLE_ADDR; do
+        ak=${pk#*:}; pk=${pk%%:*}
+        val=$(grep -m1 "^$pk=" "$old" | cut -d= -f2- | tr -d "\"' " || true)
+        [ -n "$val" ] || continue
+        if [[ "$val" =~ ^[0-9]{1,5}$ ]]; then
+          set_env_key "$ENV_FILE.tmp" "$ak" ":$val"
+          log "Eski $pk=$val -> $ak=:$val"
+        else
+          warn "UYARI: eski $pk değeri anlaşılamadı ('$val'); $ak varsayılan kaldı"
+        fi
+      done
+      log "Eski Docker kurulumunun $old değerleri taşındı (CLICKHOUSE_PASSWORD, yönetici, TLS, syslog portları)."
     fi
     mv -f "$ENV_FILE.tmp" "$ENV_FILE"
     log "$ENV_FILE oluşturuldu (CLICKHOUSE_PASSWORD rastgele üretildi veya taşındı)."
@@ -857,6 +929,8 @@ configure_clickhouse() {
     sleep 1
   done
   ch_query "CREATE DATABASE IF NOT EXISTS kyr" || die "kyr veritabanı oluşturulamadı"
+  # Yedek diski (tam veritabanı zip'leri): diğer kullanıcılara kapalı.
+  install -d -m 0750 -o clickhouse -g clickhouse /var/lib/clickhouse/backups
   log "ClickHouse hazır: $(ch_query 'SELECT version()')"
 }
 
@@ -875,6 +949,7 @@ build_release() {
     return 0
   fi
   RELEASE_SHA=$(release_cmd build) || die "derleme başarısız"
+  [[ "$RELEASE_SHA" =~ ^[0-9a-f]{7,40}$ ]] || die "derleme beklenmeyen çıktı verdi (sürüm kimliği değil): ${RELEASE_SHA:0:200}"
   log "Derlenen sürüm: $RELEASE_SHA"
 }
 

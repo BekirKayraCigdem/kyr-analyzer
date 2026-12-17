@@ -3,9 +3,10 @@
 Bu adımların tamamı repo kökündeki `install.sh` ile otomatik ve idempotent yapılır (bkz. README "Kurulum (tek komut)"):
 
 ```bash
-curl -fsSL -H "Authorization: Bearer <TOKEN>" https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh \
-  | sudo KYR_GITHUB_TOKEN=<TOKEN> bash
+read -rsp "GitHub token: " T && echo && { printf 'KYR_GITHUB_TOKEN=%s\n' "$T"; curl -fsSL -H @<(printf 'Authorization: Bearer %s\n' "$T") https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh; } | sudo bash; unset T
 ```
+
+(Token komut satırına ve sudo günlüğüne girmez; `sudo KYR_GITHUB_TOKEN=... bash` biçimini kullanmayın, sudo onu `auth.log`'a yazar.)
 
 `sudo bash install.sh --dry-run` yapılacakları değiştirmeden yazdırır. Aşağıdakiler betiğin ne yaptığını ve elle kurulumu/onarımı anlatır. İşletim (güncelleme, sorun giderme) için README "İşletim" bölümüne, yedekleme için `docs/backup.md`'ye bakın.
 
@@ -64,15 +65,34 @@ sudo sysctl --load /etc/sysctl.d/99-kyr-analyzer.conf     # beklenen: net.core.r
 
 `deploy/clickhouse/config.d/*.xml` → `/etc/clickhouse-server/config.d/` (dinleme yalnız `127.0.0.1`/`::1`, sistem log TTL'leri, `backups` diski). `install.sh` `users.d/kyr.xml`'i `deploy/clickhouse/users.d.kyr.xml.tmpl`'den üretir: `kyr` kullanıcısı (`kyr.env`'deki parolanın SHA-256'sı, yalnız localhost) ve `default` kullanıcısı (rastgele parola, yalnız localhost; paket varsayılanının yerine geçer). Dosya varsa yeniden üretilmez; parolayı değiştirmek için `kyr.env`'i güncelleyip dosyayı silin ve `install.sh`'i yeniden çalıştırın. `--dev`, `kyr_test_*` veritabanlarıyla sınırlı `kyr_test` kullanıcısını (`users.d/kyr-test.xml`, parola `/etc/kyr-analyzer/test.env`) ekler.
 
+Elle (betiğin yaptığının aynısı):
+
 ```bash
-sudo systemctl enable --now clickhouse-server
-sudo make -C /opt/kyr-analyzer ch Q="CREATE DATABASE IF NOT EXISTS kyr"   # parola kyr.env'den okunur
+cd /opt/kyr-analyzer
+sudo env KYR_DIR=/opt/kyr-analyzer bash deploy/host/kyr-release.sh sync-clickhouse   # config.d
+pw=$(sudo sed -n 's/^CLICKHOUSE_PASSWORD=//p' /etc/kyr-analyzer/kyr.env)
+sudo sed -e "s#@KYR_SHA256@#$(printf '%s' "$pw" | sha256sum | cut -d' ' -f1)#" \
+         -e "s#@DEFAULT_SHA256@#$(openssl rand -hex 24 | tr -d '\n' | sha256sum | cut -d' ' -f1)#" \
+         deploy/clickhouse/users.d.kyr.xml.tmpl | sudo install -m 0640 -o root -g clickhouse /dev/stdin /etc/clickhouse-server/users.d/kyr.xml
+unset pw
+sudo systemctl enable clickhouse-server && sudo systemctl restart clickhouse-server
+sudo make ch Q="CREATE DATABASE IF NOT EXISTS kyr"   # parola kyr.env'den okunur
+sudo install -d -m 0750 -o clickhouse -g clickhouse /var/lib/clickhouse/backups
 ```
 
-## 6. Derleme ve dağıtım
+## 6. Derleme, yönetici parolası ve dağıtım
+
+Sıra önemlidir: `kyr-api` boş `KYR_ADMIN_PASSWORD_HASH` ile başlamaz; hash önce derlenen sürümün `api` ikilisiyle üretilir, sonra dağıtılır.
 
 ```bash
-sudo /opt/kyr-analyzer/deploy/host/kyr-release.sh deploy
+cd /opt/kyr-analyzer
+sha=$(sudo env KYR_DIR=/opt/kyr-analyzer bash deploy/host/kyr-release.sh build)   # stdout'ta yalnız sürüm kimliği
+read -rsp "Yönetici parolası (en az 10 karakter): " P && echo
+hash=$(printf '%s\n' "$P" | /usr/local/lib/kyr-analyzer/releases/$sha/api hash-password); unset P
+sudo sed -i "s|^KYR_ADMIN_PASSWORD_HASH=.*|KYR_ADMIN_PASSWORD_HASH='$hash'|" /etc/kyr-analyzer/kyr.env
+sudo env KYR_DIR=/opt/kyr-analyzer bash deploy/host/kyr-release.sh deploy
+sudo systemctl enable --now kyr-analyzer.target caddy
+sudo systemctl enable --now kyr-agent.path kyr-agent-check.timer
 ```
 
 `kyr-release.sh` (alt komutlar: `build`, `activate <sha>`, `restart`, `deploy`, `rollback`, `sync-clickhouse`, `render-caddy`, `status`):
@@ -83,12 +103,7 @@ sudo /opt/kyr-analyzer/deploy/host/kyr-release.sh deploy
 4. Sağlık denetimi geçmezse `current` önceki sürüme döner ve servisler onunla yeniden başlatılır (çıkış 3). Derleme hatası (çıkış 2) çalışan sürüme dokunmaz. Geri dönüş de başarısızsa çıkış 4.
 5. Son 3 sürüm (+ `current`, `prev`) tutulur, gerisi silinir.
 
-İlk kurulumda yönetici parolası: `sudo make -C /opt/kyr-analyzer admin-password` (hash'i `kyr.env`'e yazar), ardından:
-
-```bash
-sudo systemctl enable --now kyr-analyzer.target caddy
-sudo systemctl enable --now kyr-agent.path kyr-agent-check.timer
-```
+Sonradan yönetici parolası hash'ini değiştirmek için (etkin sürüm varken): `sudo make -C /opt/kyr-analyzer admin-password && sudo make -C /opt/kyr-analyzer restart`.
 
 ## 7. Servisler
 

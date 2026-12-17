@@ -4,30 +4,31 @@ FortiGate syslog analizörü: Go collector syslog'u alır, ClickHouse'a yazar; R
 
 ## Kurulum (tek komut)
 
-Temiz bir Ubuntu 22.04 veya 24.04 sunucuda, sudo yetkili bir kullanıcıyla tek komut:
+Temiz bir Ubuntu 22.04 veya 24.04 sunucuda, sudo yetkili bir kullanıcıyla (bash kabuğunda) tek komut:
 
 ```bash
-curl -fsSL -H "Authorization: Bearer <TOKEN>" \
-  https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh \
-  | sudo KYR_GITHUB_TOKEN=<TOKEN> bash
+read -rsp "GitHub token: " T && echo && { printf 'KYR_GITHUB_TOKEN=%s\n' "$T"; curl -fsSL -H @<(printf 'Authorization: Bearer %s\n' "$T") https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh; } | sudo bash; unset T
 ```
 
-`<TOKEN>` iki yerde de aynı GitHub erişim anahtarıdır (repo özel olduğu için gerekir). Kurulum 5-15 dakika sürer (ClickHouse, Caddy, Go ve Node.js indirilir, uygulama sunucuda derlenir). Bitince ekranda panel adresi, kullanıcı adı ve **yalnızca bir kez gösterilen yönetici parolası** yazar; parolayı hemen kaydedin. Komut terminalde `sudo bash install.sh` ile çalıştırılırsa parola sorulur.
+Komut önce GitHub tokenını gizli olarak sorar (yazarken görünmez; repo özel olduğu için gerekir), sonra `sudo` parolanızı ister. Token komut satırına, kabuk geçmişine, `ps` çıktısına ve sudo günlüğüne girmez: curl'e başlık dosyası (`-H @<(...)`) olarak, kurulum betiğine de standart giriş üzerinden verilir. Kurulum 5-15 dakika sürer (ClickHouse, Caddy, Go ve Node.js indirilir, uygulama sunucuda derlenir). Bitince ekranda panel adresi, kullanıcı adı ve **yalnızca bir kez gösterilen yönetici parolası** yazar; parolayı hemen kaydedin. (Betik `sudo bash install.sh` ile terminalden çalıştırılırsa yönetici parolası sorulur.)
 
 **Token oluşturma (bir kez):** GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token:
 
 - Repository access: **Only select repositories** → `BekirKayraCigdem/kyr-analyzer`
 - Permissions → Repository permissions → **Contents: Read-only** (başka izin gerekmez)
-- Süre (expiration) dolunca panelden güncelleme "git fetch başarısız" der; yeni token ile kurulum komutunu yeniden çalıştırmanız yeterlidir (veriye dokunmaz).
+- Süre (expiration) dolunca panelden güncelleme "git fetch başarısız" der; yeni token için `sudo bash /opt/kyr-analyzer/install.sh --new-token` çalıştırın (token sorulur; veriye dokunmaz).
 
-Token yalnız root'un okuyabildiği `/etc/kyr-analyzer/git-credentials` (0600) dosyasına yazılır ve güncellemelerde kullanılır; ekrana ve günlüklere yazılmaz. (Komut satırındaki token, komut çalışırken `ps` ile görülebilir; çok kullanıcılı bir sunucuda önce `read -rs TOKEN` ile okuyup `$TOKEN` kullanın.)
+Token yalnız root'un okuyabildiği `/etc/kyr-analyzer/git-credentials` (0600) dosyasına yazılır ve güncellemelerde `git` kimlik yardımcısıyla kullanılır; kurulum çıktısına yazılmaz. `sudo KYR_GITHUB_TOKEN=<token> bash` biçimini **kullanmayın**: sudo komut satırındaki ortam değişkenlerini `/var/log/auth.log` ve journal'a yazar. Otomasyonda token betiğe yukarıdaki gibi standart girişten verilebilir; hiç verilmezse ve repo özelse betik tokenı terminalden (`/dev/tty`) sorar.
 
-**Seçenekler** `bash -s --` ile verilir:
+`raw.githubusercontent.com` özel repoda token kabul etmezse aynı dosya GitHub API'sinden alınabilir: komuttaki adresi `https://api.github.com/repos/BekirKayraCigdem/kyr-analyzer/contents/install.sh` yapıp curl'e `-H "Accept: application/vnd.github.raw"` ekleyin.
+
+**Seçenekler** `bash -s --` ile verilir (komutun sonundaki `sudo bash` yerine):
 
 ```bash
-curl -fsSL -H "Authorization: Bearer <TOKEN>" https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh \
-  | sudo KYR_GITHUB_TOKEN=<TOKEN> bash -s -- --tls internal
+... | sudo bash -s -- --tls internal
 ```
+
+Betik ve dal: komut betiği her zaman `main` dalından indirir; `--branch` yalnız sunucuya klonlanacak dalı seçer.
 
 | Seçenek | Anlamı |
 |---|---|
@@ -36,6 +37,7 @@ curl -fsSL -H "Authorization: Bearer <TOKEN>" https://raw.githubusercontent.com/
 | `--email <eposta>` | `acme` (Let's Encrypt) için e-posta |
 | `--branch <dal>` | İzlenecek dal (varsayılan `main`) |
 | `--dev` | Geliştirici kurulumu: `make test-integration` için `kyr_test` ClickHouse kullanıcısı, `gcc` (`go test -race`), Go/Node PATH'e eklenir |
+| `--new-token` | Kayıtlı GitHub tokenını yenisiyle değiştirir (terminalden sorulur). Mevcut SSH klonunu https + token erişimine çevirir |
 | `--dry-run` | Yapılacakları yazdırır, hiçbir şeyi değiştirmez |
 
 **Repo herkese açıksa** token gerekmez:
@@ -54,7 +56,7 @@ Betik idempotenttir: kurulu sunucuda yeniden çalıştırmak günceller/onarır;
 
 ### Gereksinimler
 
-- Ubuntu Server 22.04 veya 24.04 (amd64 veya arm64), systemd, internet erişimi (apt depoları, go.dev, nodejs.org, GitHub, DB-IP)
+- Ubuntu Server 22.04 veya 24.04 (amd64 veya arm64), systemd, internet erişimi: apt depoları (`archive.ubuntu.com`, `packages.clickhouse.com`, `dl.cloudsmith.io`), `go.dev` / `dl.google.com`, `nodejs.org`, derleme bağımlılıkları (`proxy.golang.org`, `sum.golang.org`, `registry.npmjs.org`), GitHub (`github.com`, `raw.githubusercontent.com`) ve DB-IP (`download.db-ip.com`). Vekil sunucu arkasında `https_proxy` tanımlayın
 - En az 2 CPU, 4 GB RAM (ClickHouse belleğin en çok yarısını kullanır; 8 GB önerilir)
 - Disk: işletim sistemi + derleme önbelleği için ~5 GB, üstüne log verisi. Ölçüm: log başına diskte ~35 B (günde 1 milyon log ≈ 35 MB/gün, 1 yıl ≈ 13 GB) + yedekler (`KEEP` adedi kadar veritabanı boyutu). Veri `/var/lib/clickhouse` altındadır; ayrı bir disk bağlayacaksanız kurulumdan önce oraya bağlayın.
 - Açılacak portlar: `80/tcp` (panel), `443/tcp` (yalnız `--tls internal|acme`), `514/udp` + `514/tcp` + `601/tcp` (FortiGate syslog). ClickHouse (9000/8123) ve API (8080) yalnız `127.0.0.1`'i dinler.
@@ -96,7 +98,7 @@ Eski Docker Compose kurulumundan (veri `/opt/kyr-analyzer/data/`) geçiş; veri 
 
 1. Yedek alın (`make backup`) ve `.env`'i güvenli bir yere kopyalayın.
 2. Eski yığını durdurun: `cd /opt/kyr-analyzer && docker compose down` (`-v` kullanmayın). Artık gerekmeyen conntrack zamanlayıcısını kaldırın: `sudo systemctl disable --now kyr-conntrack-fix.timer && sudo rm /etc/systemd/system/kyr-conntrack-fix.{service,timer}`.
-3. Depoyu yeni sürüme getirin (`git pull --ff-only`; depo `/opt/kyr-analyzer` olarak kalabilir) ve kurulum komutunu çalıştırın. Betik `/opt/kyr-analyzer/.env` dosyasını görürse `CLICKHOUSE_PASSWORD`, yönetici hash'i ve TLS ayarlarını `/etc/kyr-analyzer/kyr.env`'e taşır (aynı ClickHouse parolası). Kurulum boş bir `kyr` veritabanıyla açılır.
+3. Depoyu yeni sürüme getirin (`git pull --ff-only`; depo `/opt/kyr-analyzer` olarak kalabilir) ve betiği **depodaki kopyasıyla** çalıştırın: `sudo bash /opt/kyr-analyzer/install.sh --new-token`. Eski Docker kurulumunun klonu SSH ile bağlıysa (`git@github-kyr:...`) `--new-token` klonu https + token erişimine çevirir ve tokenı sorar; deploy key gerekmez. (Token istemeden SSH ile sürdürmek için `--new-token` vermeyin; o zaman root'un `/root/.ssh` altında bir deploy key'i olmalıdır, betik üretip eklemenizi ister.) Betik `/opt/kyr-analyzer/.env` dosyasını görürse `CLICKHOUSE_PASSWORD`, yönetici hash'i ve TLS ayarlarını `/etc/kyr-analyzer/kyr.env`'e taşır (aynı ClickHouse parolası). Kurulum boş bir `kyr` veritabanıyla açılır.
 4. Veriyi taşıyın (servisler dururken):
 
    ```bash
@@ -122,7 +124,7 @@ Geliştirme: `test` (`go test -race`), `test-integration` (yerel ClickHouse'ta `
 
 ## API
 
-Servisler: `api` (iç `8080`, dışarı açık değil) ve `web` (Caddy, host `${WEB_PORT:-80}` → `80`). Caddy `/api/*` isteklerini `api`'ye iletir, diğer yolları imaja gömülü React SPA'dan (`web/`, `kyr-web:local`) sunar. Zaman damgaları unix milisaniyedir; hata gövdesi `{"error":"..."}`.
+Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_PORT`, varsayılan `80`; TLS modlarında 80/443). Caddy `/api/*` isteklerini `kyr-api`'ye iletir, diğer yolları etkin sürümün derlenmiş React SPA'sından (`/usr/local/lib/kyr-analyzer/current/web`) sunar. Zaman damgaları unix milisaniyedir; hata gövdesi `{"error":"..."}`.
 
 | Yol | Açıklama |
 |---|---|
@@ -408,7 +410,7 @@ Token süresi dolduysa ya da repo erişimi değiştiyse kurulum komutunu yeni to
 
 ### Collector sağlığı
 
-`collector healthcheck` (güncellemede `kyr-release.sh` kullanır) şu durumlarda başarısız döner: spool'da veri var ve 60 sn'dir hiçbir yazma olmadı (hiç yazma olmadıysa süre işlem başlangıcından sayılır, yani ClickHouse kapalı açılışta takılan spool da işaretlenir) veya pipeline kalp atışı 60 sn'den eski (ana döngü ölü) ya da TCP dinleyici yanıt vermiyor (ör. açılışta migration sürerken) ya da sağlık dosyası yok/bozuk. Kısa ClickHouse kesintilerinde (yaklaşık 60 sn altı) collector sağlıklı kalır; veri spool'a yazılır ve geri boşaltılır. systemd collector'ı yalnız süreç çökerse (`Restart=on-failure`) yeniden başlatır; sağlıksız ama çalışan süreç yeniden başlatılmaz. `kyr-collector` ve `kyr-api` `clickhouse-server`'a bağlıdır (`Requires=`): ClickHouse elle durdurulur/yeniden başlatılırsa onlar da durur/yeniden başlar.
+`collector healthcheck` (güncellemede `kyr-release.sh` kullanır) şu durumlarda başarısız döner: spool'da veri var ve 60 sn'dir hiçbir yazma olmadı (hiç yazma olmadıysa süre işlem başlangıcından sayılır, yani ClickHouse kapalı açılışta takılan spool da işaretlenir) veya pipeline kalp atışı 60 sn'den eski (ana döngü ölü) ya da TCP dinleyici yanıt vermiyor (ör. açılışta migration sürerken) ya da sağlık dosyası yok/bozuk. Kısa ClickHouse kesintilerinde (yaklaşık 60 sn altı) collector sağlıklı kalır; veri spool'a yazılır ve geri boşaltılır. systemd collector'ı yalnız süreç çökerse (`Restart=on-failure`) yeniden başlatır; sağlıksız ama çalışan süreç yeniden başlatılmaz. `kyr-collector` ve `kyr-api` `clickhouse-server`'dan sonra başlar ama ona sıkı bağlı değildir (`Wants=` + `After=`): ClickHouse bakım için durdurulursa collector çalışmaya devam eder ve gelen logları spool'a (`/var/lib/kyr-analyzer/spool`) yazar, ClickHouse dönünce geri boşaltır; api o sürede sorgularda hata döner.
 
 ### Depolama (sistem logları, codec, soğuk sıkıştırma)
 

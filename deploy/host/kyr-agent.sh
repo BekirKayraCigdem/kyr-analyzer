@@ -175,7 +175,7 @@ check_job() {
 # commit'e geri alınır; böylece panelin gösterdiği sürüm çalışan sürümle aynı kalır.
 update_job() {
   local prev prev_short rc=0
-  if [ -n "$(kgit status --porcelain --untracked-files=no)" ]; then
+  if [ -n "$(GIT_OPTIONAL_LOCKS=0 kgit status --porcelain --untracked-files=no)" ]; then
     JOB_ERR="çalışma ağacında kaydedilmemiş değişiklik var"; return 1
   fi
   prev=$(kgit rev-parse HEAD) || { JOB_ERR="HEAD okunamadı"; return 1; }
@@ -224,13 +224,16 @@ backup_job() {
   if [ -z "$newest" ] || ! [[ "$name" =~ ^kyr-[0-9]{8}-[0-9]{6}\.zip$ ]]; then
     JOB_ERR="yedek dosyası bulunamadı"; return 1
   fi
-  mkdir -p "$exp" && chmod 0755 "$exp"
+  mkdir -p "$exp" && chmod 0750 "$exp"
   rm -f -- "$exp/$name.tmp"
   # Aynı dosya sisteminde sabit bağ: ek disk kullanmaz. Olmazsa kopya, ancak boş yer
   # zip boyutu + 1 GiB'tan fazlaysa (disk dolarsa ClickHouse yazamaz, log kaybolur).
   if ln -- "$newest" "$exp/$name.tmp" 2>/dev/null; then
     say "sabit bağ oluşturuldu: $name"
-    chmod 0644 "$exp/$name.tmp" || { rm -f -- "$exp/$name.tmp"; JOB_ERR="yedek izni ayarlanamadı"; return 1; }
+    # Yedek tüm veriyi içerir: herkese açık değil. Sahip (clickhouse) korunur, grup servis kullanıcısı
+    # (API indirmeyi sunar) olur; sabit bağ aynı inode olduğundan ClickHouse kopyası da 0640 kalır.
+    { chgrp "$KYR_SERVICE_USER" "$exp/$name.tmp" && chmod 0640 "$exp/$name.tmp"; } \
+      || { rm -f -- "$exp/$name.tmp"; JOB_ERR="yedek izni ayarlanamadı"; return 1; }
   else
     local size free need
     size=$(stat -c %s -- "$newest") || { JOB_ERR="yedek boyutu okunamadı"; return 1; }
@@ -240,7 +243,7 @@ backup_job() {
       JOB_ERR="yedek kopyası için boş disk yetersiz (gerekli $need bayt, boş ${free:-?} bayt)"; return 1
     fi
     say "kopyalanıyor: $name"
-    if ! install -m 0644 "$newest" "$exp/$name.tmp"; then
+    if ! { install -m 0640 "$newest" "$exp/$name.tmp" && chgrp "$KYR_SERVICE_USER" "$exp/$name.tmp"; }; then
       rm -f -- "$exp/$name.tmp"; JOB_ERR="yedek kopyalanamadı"; return 1
     fi
   fi
@@ -391,8 +394,11 @@ main() {
   fi
   # Root'un yazdığı dizinler root'a ait olmalı (requests/ hariç: onu API yazar); aksi halde
   # dizin sahibi .lock/günlük yerine symlink koyup root'a başka dosya yazdırabilir.
-  chown root:root "$AGENT_DIR" "$AGENT_DIR/jobs" "$AGENT_DIR/exports" || say "UYARI: ajan dizinleri root'a verilemedi" >&2
-  chmod 0755 "$AGENT_DIR" "$AGENT_DIR/jobs" "$AGENT_DIR/exports"
+  # exports/ tam veritabanı yedekleri tutar: yalnız root ve servis grubu (API indirmeyi sunar) girebilir.
+  chown root:root "$AGENT_DIR" "$AGENT_DIR/jobs" || say "UYARI: ajan dizinleri root'a verilemedi" >&2
+  chown "root:$KYR_SERVICE_USER" "$AGENT_DIR/exports" || say "UYARI: exports dizini root:$KYR_SERVICE_USER yapılamadı" >&2
+  chmod 0755 "$AGENT_DIR" "$AGENT_DIR/jobs"
+  chmod 0750 "$AGENT_DIR/exports"
   if [ -L "$AGENT_DIR/.lock" ] || { [ -e "$AGENT_DIR/.lock" ] && [ ! -f "$AGENT_DIR/.lock" ]; }; then
     rm -rf -- "${AGENT_DIR:?}/.lock"
   fi

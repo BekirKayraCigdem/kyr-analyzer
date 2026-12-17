@@ -38,10 +38,21 @@ install-release:
 	$(RELEASE) deploy
 
 # git pull --ff-only + install-release (panelden güncellemenin komut satırı karşılığı).
+# git, deponun sahibiyle çalışır (root'a ait olmayan klonda .git'e root dosyası bırakmaz). Dağıtım başarısızsa
+# (derleme 2, sağlık/geri dönüş 3/4) depo önceki commit'e döner: kurulu sürüm göstergesi çalışan sürümle
+# tutarlı kalır ve bir sonraki install-release bozuk commit'i yeniden denemez (ajanın update işiyle aynı).
 update:
 	$(NEED_ROOT)
-	git -c safe.directory=$(CURDIR) -C $(CURDIR) pull --ff-only
-	$(RELEASE) deploy
+	@owner=$$(stat -c %U $(CURDIR)); \
+	g() { if [ "$$owner" = "$$(id -un)" ]; then git -c safe.directory=$(CURDIR) -C $(CURDIR) "$$@"; \
+	      else runuser -u "$$owner" -- git -C $(CURDIR) "$$@"; fi; }; \
+	prev=$$(g rev-parse HEAD) || exit 1; \
+	g pull --ff-only || exit 1; \
+	rc=0; $(RELEASE) deploy || rc=$$?; \
+	if [ $$rc -ne 0 ]; then \
+		g reset -q --hard "$$prev"; \
+		echo "güncelleme başarısız (çıkış $$rc); depo önceki commit'e döndü: $$prev" >&2; exit $$rc; \
+	fi
 
 # Önceki sürüme (prev) döner.
 rollback:
