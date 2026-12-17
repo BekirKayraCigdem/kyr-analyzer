@@ -1,67 +1,112 @@
-# Sunucu Kurulumu (Ubuntu 24.04)
+# Sunucu Kurulumu (Ubuntu 22.04 / 24.04, Docker'sız)
 
-kyr-analyzer'ı yeni bir sunucuya kurmak için host hazırlığı. Komutlar `sudo` yetkili kullanıcıyla çalıştırılır.
-
-Bu adımların tamamı (Docker, sysctl, conntrack zamanlayıcısı, host ajanı, klonlama, `.env`, parola, isteğe bağlı HTTPS (`--tls internal|acme --domain ... --email ...`), başlatma) repo kökündeki `install.sh` ile otomatik yapılır: `sudo bash install.sh git@github.com:<kullanici>/<repo>.git` (bkz. README "Kurulum"); betik `userland-proxy: false` eklemek gerekirse Docker daemon'ını yeniden başlatır ve bu, sunucudaki tüm konteynerleri yeniden başlatır. Aşağıdakiler elle kurulum içindir.
-
-İşletim (güncelleme, sorun giderme) için README "İşletim" bölümüne, yedekleme için `docs/backup.md`'ye bakın.
-
-## 1. Docker CE + Compose plugin
+Bu adımların tamamı repo kökündeki `install.sh` ile otomatik ve idempotent yapılır (bkz. README "Kurulum (tek komut)"):
 
 ```bash
+curl -fsSL -H "Authorization: Bearer <TOKEN>" https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh \
+  | sudo KYR_GITHUB_TOKEN=<TOKEN> bash
+```
+
+`sudo bash install.sh --dry-run` yapılacakları değiştirmeden yazdırır. Aşağıdakiler betiğin ne yaptığını ve elle kurulumu/onarımı anlatır. İşletim (güncelleme, sorun giderme) için README "İşletim" bölümüne, yedekleme için `docs/backup.md`'ye bakın.
+
+## 1. Paketler: ClickHouse 26.3 ve Caddy
+
+Resmi apt depoları; anahtar parmak izleri doğrulanır (`install.sh` içinde `CH_KEY_FPR`, `CADDY_KEY_FPR`).
+
+```bash
+sudo apt-get install -y git make ca-certificates curl gnupg openssl python3 tar xz-utils iproute2
+curl -fsSL https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key | sudo gpg --dearmor -o /usr/share/keyrings/clickhouse-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/clickhouse-keyring.gpg arch=$(dpkg --print-architecture)] https://packages.clickhouse.com/deb stable main" | sudo tee /etc/apt/sources.list.d/clickhouse.list
+curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+printf 'Package: clickhouse-server clickhouse-client clickhouse-common-static\nPin: version 26.3.*\nPin-Priority: 1001\n' | sudo tee /etc/apt/preferences.d/kyr-clickhouse
 sudo apt-get update
-sudo apt-get install -y ca-certificates curl acl
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
-sudo apt-get update
-sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo usermod -aG docker "$USER"
-sudo systemctl enable --now docker
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y clickhouse-server clickhouse-client clickhouse-common-static caddy
+sudo apt-mark hold clickhouse-server clickhouse-client clickhouse-common-static
 ```
 
-Grup üyeliğinin geçerli olması için oturumu kapatıp yeniden açın. Doğrulama:
+ClickHouse sürümü `26.3.*`'e sabittir; migration'lar bu sürümde doğrulanmıştır. Başka ana sürüme geçiş ayrı bir iştir (pin ve hold elle kaldırılır).
+
+## 2. Go ve Node.js (derleme için)
+
+Sunucu güncellemelerde kodu kendisi derler. `install.sh` Go'yu (`GO_VERSION`, SHA-256 sabitiyle doğrulanır) `/usr/local/go`'ya, Node.js 22'yi (`SHASUMS256.txt` ile doğrulanır) `/usr/local/lib/nodejs`'e açar. Elle: go.dev/dl ve nodejs.org/dist'ten aynı sürümleri indirip doğrulayın. `--dev` ayrıca `gcc` kurar (`go test -race`) ve `/etc/profile.d/kyr-dev.sh` ile ikisini PATH'e ekler.
+
+## 3. Kullanıcılar ve dizinler
 
 ```bash
-docker run --rm hello-world
-docker compose version
+sudo useradd --system --user-group --home-dir /var/lib/kyr-analyzer --no-create-home --shell /usr/sbin/nologin kyr
+sudo useradd --system --user-group --home-dir /var/cache/kyr-analyzer --no-create-home --shell /usr/sbin/nologin kyr-build
+sudo install -d -m 0755 -o root -g root /var/lib/kyr-analyzer /var/lib/kyr-analyzer/agent /var/lib/kyr-analyzer/agent/jobs /var/lib/kyr-analyzer/agent/exports
+sudo install -d -m 0755 -o kyr -g kyr /var/lib/kyr-analyzer/agent/requests
+sudo install -d -m 0750 -o kyr -g kyr /var/lib/kyr-analyzer/spool /var/lib/kyr-analyzer/geoip
+sudo install -d -m 0700 -o kyr -g kyr /var/lib/kyr-analyzer/alerts
+sudo install -d -m 0755 /etc/kyr-analyzer /usr/local/lib/kyr-analyzer /usr/local/lib/kyr-analyzer/releases
+sudo install -d -m 0755 -o kyr-build -g kyr-build /var/cache/kyr-analyzer
 ```
 
-## 2. Go (yalnızca geliştirme/test için)
+- `kyr`: servis kullanıcısı (`kyr-collector`, `kyr-api`). Yalnız `spool`, `geoip`, `alerts` ve `agent/requests`'e yazabilir.
+- `kyr-build`: derleme kullanıcısı. Depo `git archive` ile `/var/cache/kyr-analyzer/build`'e çıkarılır ve orada derlenir; derleme root olarak çalışmaz.
 
-İmajlar Go'yu kendi içinde derler; host'ta Go yalnızca testleri çalıştırmak için gerekir. `make test` yarış dedektörüyle (`-race`) çalışır ve bunun için cgo/gcc gerekir:
+## 4. Kod ve ayar dosyaları
 
 ```bash
-sudo apt-get install -y gcc
+sudo git clone --branch main https://github.com/BekirKayraCigdem/kyr-analyzer.git /opt/kyr-analyzer
+sudo install -m 0640 -o root -g kyr /opt/kyr-analyzer/deploy/kyr.env.example /etc/kyr-analyzer/kyr.env
+sudoedit /etc/kyr-analyzer/kyr.env      # CLICKHOUSE_PASSWORD: rastgele (openssl rand -hex 24); TLS ayarları
+sudo install -m 0644 /opt/kyr-analyzer/deploy/host/agent.env.example /etc/kyr-analyzer/agent.env
+sudo install -m 0644 /opt/kyr-analyzer/deploy/host/99-kyr-analyzer.conf /etc/sysctl.d/99-kyr-analyzer.conf
+sudo sysctl --load /etc/sysctl.d/99-kyr-analyzer.conf     # beklenen: net.core.rmem_max = 33554432
 ```
+
+Özel repo için token `install.sh` tarafından `/etc/kyr-analyzer/git-credentials` (root 0600) dosyasına yazılır ve depo `credential.helper store --file ...` ile ona bağlanır; token URL'de veya `.git/config`'te durmaz.
+
+## 5. ClickHouse kullanıcıları
+
+`deploy/clickhouse/config.d/*.xml` → `/etc/clickhouse-server/config.d/` (dinleme yalnız `127.0.0.1`/`::1`, sistem log TTL'leri, `backups` diski). `install.sh` `users.d/kyr.xml`'i `deploy/clickhouse/users.d.kyr.xml.tmpl`'den üretir: `kyr` kullanıcısı (`kyr.env`'deki parolanın SHA-256'sı, yalnız localhost) ve `default` kullanıcısı (rastgele parola, yalnız localhost; paket varsayılanının yerine geçer). Dosya varsa yeniden üretilmez; parolayı değiştirmek için `kyr.env`'i güncelleyip dosyayı silin ve `install.sh`'i yeniden çalıştırın. `--dev`, `kyr_test_*` veritabanlarıyla sınırlı `kyr_test` kullanıcısını (`users.d/kyr-test.xml`, parola `/etc/kyr-analyzer/test.env`) ekler.
 
 ```bash
-curl -fsSL https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -o /tmp/go.tgz
-sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go.tgz
-echo 'export PATH=$PATH:/usr/local/go/bin:$HOME/go/bin' | sudo tee /etc/profile.d/go.sh
+sudo systemctl enable --now clickhouse-server
+sudo make -C /opt/kyr-analyzer ch Q="CREATE DATABASE IF NOT EXISTS kyr"   # parola kyr.env'den okunur
 ```
+
+## 6. Derleme ve dağıtım
 
 ```bash
-/usr/local/go/bin/go version
+sudo /opt/kyr-analyzer/deploy/host/kyr-release.sh deploy
 ```
 
-## 3. UDP tampon ayarları (sysctl)
+`kyr-release.sh` (alt komutlar: `build`, `activate <sha>`, `restart`, `deploy`, `rollback`, `sync-clickhouse`, `render-caddy`, `status`):
+
+1. `build`: `HEAD` commit'ini `kyr-build` ile derler (Go `CGO_ENABLED=0 -trimpath`, web `npm ci && npm run build`) ve `/usr/local/lib/kyr-analyzer/releases/<commit>/` altına koyar (`collector`, `api`, `web/`, `deploy/`, `VERSION`). Aynı commit ikinci kez derlenmez.
+2. `current` bağlantısı yeni sürüme, `prev` eskisine çevrilir; `deploy/systemd/*` ve ajan birimleri `/etc/systemd/system/`'e, `kyr-admin` `/usr/local/bin/`'e, ClickHouse `config.d` dosyaları yerine kopyalanır (değişen varsa `daemon-reload`); `/etc/caddy/Caddyfile` `kyr.env`'den üretilip `caddy validate` ile denetlenir.
+3. `kyr-collector` yeniden başlatılır ve `collector healthcheck` geçene dek beklenir (migration'lar burada çalışır; `KYR_HEALTH_TIMEOUT`, varsayılan 600 sn), sonra `kyr-api` (`api healthcheck`), en son `caddy reload`.
+4. Sağlık denetimi geçmezse `current` önceki sürüme döner ve servisler onunla yeniden başlatılır (çıkış 3). Derleme hatası (çıkış 2) çalışan sürüme dokunmaz. Geri dönüş de başarısızsa çıkış 4.
+5. Son 3 sürüm (+ `current`, `prev`) tutulur, gerisi silinir.
+
+İlk kurulumda yönetici parolası: `sudo make -C /opt/kyr-analyzer admin-password` (hash'i `kyr.env`'e yazar), ardından:
 
 ```bash
-sudo ln -sf /opt/kyr-analyzer/deploy/host/99-kyr-analyzer.conf /etc/sysctl.d/99-kyr-analyzer.conf
-sudo sysctl --system
+sudo systemctl enable --now kyr-analyzer.target caddy
+sudo systemctl enable --now kyr-agent.path kyr-agent-check.timer
 ```
 
-```bash
-sysctl net.core.rmem_max
-```
+## 7. Servisler
 
-Beklenen: `net.core.rmem_max = 33554432`
+| Birim | Ne yapar |
+|---|---|
+| `kyr-collector.service` | syslog alıcısı (514/udp, 514/tcp, 601/tcp); `User=kyr`, yalnız `CAP_NET_BIND_SERVICE`; ClickHouse'a `127.0.0.1:9000` ile yazar |
+| `kyr-api.service` | HTTP API `127.0.0.1:8080` (dışarıya Caddy açar); `User=kyr`, yetkisiz |
+| `kyr-analyzer.target` | ikisini birlikte başlatır/durdurur (`make up` / `make down`) |
+| `caddy.service` | paneli (`current/web`) sunar ve `/api`'yi `127.0.0.1:8080`'e aktarır |
+| `clickhouse-server.service` | veritabanı, yalnız localhost |
+| `kyr-agent.path` / `kyr-agent.service` | panelden gelen işler (root) |
+| `kyr-agent-check.timer` | 6 saatte bir sürüm denetimi ve kalp atışı |
 
-## 4. Güvenlik duvarı (UFW açıksa)
+Servislerde `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges` vardır; yazılabilir yollar `ReadWritePaths` ile sınırlıdır.
 
-Not: Docker'ın yayınladığı portlar (514/udp, 514/tcp, 601/tcp) iptables'ta UFW kurallarından önce işlenir, yani UFW bu portları **engellemez**. Kaynak kısıtlaması gerekiyorsa `DOCKER-USER` zincirine kural ekleyin (ör. `sudo iptables -I DOCKER-USER -p udp --dport 514 ! -s <FortiGate-IP> -j DROP`) veya ağ seviyesinde filtreleyin. Aşağıdaki UFW kuralları host üzerindeki diğer servisler içindir.
+## 8. Güvenlik duvarı (UFW açıksa)
+
+Docker yokken UFW kuralları syslog portlarını da süzer; kaynak kısıtlaması doğrudan UFW ile yapılabilir (ör. `sudo ufw allow from <FortiGate-IP> to any port 514 proto udp`).
 
 ```bash
 sudo ufw allow 22/tcp
@@ -72,89 +117,46 @@ sudo ufw allow 514/tcp
 sudo ufw allow 601/tcp
 ```
 
-## 5. Docker userland proxy kapatma (gerçek kaynak IP için)
+ClickHouse (9000/8123) ve API (8080) yalnız localhost'u dinler; açmayın.
 
-Docker varsayılan olarak UDP yayınlanan portlar için `docker-proxy` kullanır; bu durumda collector tüm paketleri bridge ağ geçidinden (`172.18.0.1`) gelmiş görür ve `devices.source_ip` gerçek FortiGate adresini taşımaz. Kapatmak için:
+## 9. ClickHouse sistem log tabloları
+
+`deploy/clickhouse/config.d/system_logs.xml` sistem log tablolarına 3 günlük TTL verir ve `processors_profile_log`, `query_views_log`, `opentelemetry_span_log`, `session_log`, `query_thread_log`, `trace_log`'u kapatır; `kyr.xml` sunucu log dosyalarını 3 x 100M ile sınırlar. TTL yalnızca yeni oluşturulan tabloya uygulanır: ayar değiştikten sonra ClickHouse eski tabloyu `<ad>_0` (`_1`, ...) adıyla kenara alır ve yenisini açar. Kenara alınan tablolar artık yazılmaz; silinebilir:
 
 ```bash
-echo '{"userland-proxy": false}' | sudo tee /etc/docker/daemon.json
-sudo systemctl restart docker
+sudo make -C /opt/kyr-analyzer ch Q="SELECT name FROM system.tables WHERE database='system' AND match(name, '_log(_[0-9]+)?$') ORDER BY name"
+sudo make -C /opt/kyr-analyzer ch Q="DROP TABLE IF EXISTS system.query_log_0"   # her artık tablo için
 ```
 
-(Dosya zaten varsa anahtarı mevcut JSON'a ekleyin.) Ardından `make up` ile yığını yeniden başlatın.
+`config.d` değişiklikleri güncellemede kopyalanır ama ClickHouse otomatik yeniden başlatılmaz (günlükte uyarı çıkar); gerektiğinde `sudo systemctl restart clickhouse-server` (collector ve api de yeniden başlar).
 
-Önemli: FortiGate sürekli aynı kaynak/hedef portla UDP gönderdiği için çekirdekteki eski conntrack kaydı (docker-proxy'ye giden) yaşamaya devam eder ve kaynak IP düzelmez. Ayardan sonra UDP 514 kayıtlarını silin:
+## 10. Host ajanı (panelden güncelleme ve yedek)
 
-```bash
-sudo apt-get install -y conntrack
-sudo conntrack -D -p udp --dport 514
-```
+Panelin "Güncelleme" sayfası ve "Yedekler" bölümü, host'ta çalışan `kyr-agent` ile konuşur: API `/var/lib/kyr-analyzer/agent/requests/` dizinine istek dosyası yazar, `kyr-agent.path` birimi bunu görünce `kyr-agent.sh process` çalışır (güncelleme, denetim, yedek). `kyr-agent-check.timer` her 6 saatte bir yeni sürüm denetimi yapar ve ajanın canlı olduğunu `status.json`'a yazar. Ajan yapılandırması `/etc/kyr-analyzer/agent.env`'dedir (`KYR_DIR`, `KYR_BRANCH`, `KYR_GIT_USER`, `KYR_DATA_DIR`, `KYR_SERVICE_USER`, `KYR_CH_BACKUPS`, `KYR_KEEP_JOBS`, `KYR_KEEP_EXPORTS`).
 
-Doğrulama: `make ch Q="SELECT devid, source_ip FROM devices FINAL"` gerçek FortiGate adresini göstermeli.
-
-**Kalıcı koruma (önerilir):** Aynı sorun collector konteyneri her yeniden oluşturulduğunda (`make up` sonrası imaj değişikliği) ve sunucu açılışında da yaşanır: Docker'ın DNAT kuralı birkaç saniye yokken gelen UDP paketleri NAT'sız bir conntrack kaydı açar, trafik kesilmediği için kayıt hiç düşmez ve FortiGate logları konteynere ulaşmaz. `kyr-conntrack-fix` zamanlayıcısı bu bayat kayıtları dakikada bir temizler:
+Doğrulama:
 
 ```bash
-sudo cp /opt/kyr-analyzer/deploy/host/kyr-conntrack-fix.service /opt/kyr-analyzer/deploy/host/kyr-conntrack-fix.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now kyr-conntrack-fix.timer
-```
-
-```bash
-systemctl list-timers kyr-conntrack-fix.timer
-```
-
-## 6. ClickHouse sistem log tabloları
-
-`deploy/clickhouse/config.d/system_logs.xml` sistem log tablolarına 3 günlük TTL verir ve `processors_profile_log`, `query_views_log`, `opentelemetry_span_log`, `session_log`, `query_thread_log`, `trace_log`'u kapatır; `kyr.xml` sunucu log dosyalarını 3 x 100M ile sınırlar. TTL yalnızca yeni oluşturulan tabloya uygulanır: ayar değiştikten sonra ClickHouse eski tabloyu `<ad>_0` (`_1`, ...) adıyla kenara alır ve yenisini açar (yükseltmeden sonra `query_log_0`, `part_log_0`, `metric_log_0`, `text_log_0` ... gibi tabloların görünmesi beklenen davranıştır; yeni TTL bunlara uygulanmaz, elle silin). Kenara alınan tablolar ve kapatılan tablolar artık yazılmaz; silinebilir:
-
-```bash
-make ch Q="SELECT name FROM system.tables WHERE database='system' AND match(name, '_log(_[0-9]+)?$') ORDER BY name"
-make ch Q="DROP TABLE IF EXISTS system.query_log_0"   # her artık tablo için
-```
-
-## 7. Host ajanı (panelden güncelleme ve yedek)
-
-Panelin "Güncelleme" sayfası ve "Yedekler" bölümü, host'ta çalışan `kyr-agent` ile konuşur: API `data/agent/requests/` dizinine istek dosyası yazar, `kyr-agent.path` birimi bunu görünce `kyr-agent.sh process` çalışır (güncelleme, denetim, yedek). `kyr-agent-check.timer` her 6 saatte bir yeni sürüm denetimi yapar ve ajanın canlı olduğunu `status.json`'a yazar. `install.sh` bunların hepsini kurar; mevcut bir sunucuda elle kurulum:
-
-```bash
-# 1) Yapılandırma (KYR_GIT_USER: depo sahibi; deploy anahtarı onun ~/.ssh dizininde olmalı)
-sudo install -d -m 0755 /etc/kyr-analyzer
-sudo install -m 0644 /opt/kyr-analyzer/deploy/host/agent.env.example /etc/kyr-analyzer/agent.env
-sudoedit /etc/kyr-analyzer/agent.env          # KYR_DIR ve KYR_GIT_USER'i düzeltin
-
-# 2) Paylaşılan dizin: requests/ API'nin UID'ine (compose api.user, bugün 1000) ait olmalı.
-#    Bunu api konteyneri yeni compose ayarıyla başlamadan ÖNCE yapın; yoksa Docker dizini
-#    root'a ait oluşturur ve panel iş kuyruğa yazamaz (düzeltme: sudo chown 1000:1000 data/agent/requests).
-cd /opt/kyr-analyzer
-sudo mkdir -p data/agent/requests data/agent/jobs data/agent/exports data/geoip
-sudo chmod 0755 data/agent data/agent/requests data/agent/jobs data/agent/exports
-sudo chown 1000:1000 data/agent/requests data/geoip   # data/geoip: IP veritabanı (DB-IP), yalnız API yazar
-
-# 3) Birimler (<KYR_DIR> yer tutucusu depo yolu ile değiştirilir)
-for u in kyr-agent.service kyr-agent.path kyr-agent-check.service kyr-agent-check.timer; do
-  sed "s#<KYR_DIR>#/opt/kyr-analyzer#g" deploy/host/$u | sudo tee /etc/systemd/system/$u >/dev/null
-done
-sudo systemctl daemon-reload
-sudo systemctl enable --now kyr-agent.path kyr-agent-check.timer
-
-# 4) API'nin yeni compose ayarıyla (./data/agent:/data/agent) yeniden oluşturulması
-docker compose up -d --no-deps --force-recreate api
-```
-
-Kurulumdan sonra bir kez `sudo systemctl start kyr-agent-check.service` çalıştırın; `status.json` oluşmalı (aksi halde ajan en geç 2 dakika içinde yazar). Doğrulama:
-
-```bash
+sudo systemctl start kyr-agent-check.service
 systemctl list-timers kyr-agent-check.timer
-python3 -m json.tool data/agent/status.json | head -20
+sudo python3 -m json.tool /var/lib/kyr-analyzer/agent/status.json | head -20
 journalctl -u kyr-agent.service -u kyr-agent-check.service -n 30
 ```
 
-Ajan yalnızca sabit işleri (`check`, `update`, `backup`, `archive-prune`) çalıştırır; git komutlarını `KYR_GIT_USER` ile, `docker compose`, `make backup` ve `make archive-prune`'u root ile çalıştırır. `archive-prune` yalnız panelden/janitor'dan silinmiş işaretlenen logs arşivlerinin (`data/clickhouse/backups/archive/logs-<YYYYMMDD>.zip`) dosyalarını kaldırır; başka hiçbir dosyaya dokunmaz. İş günlükleri `data/agent/jobs/<id>.log` altındadır.
+Ajan yalnızca sabit işleri (`check`, `update`, `backup`, `archive-prune`) çalıştırır; git komutlarını `KYR_GIT_USER` ile, `kyr-release.sh deploy`, `make backup` ve `make archive-prune`'u root ile çalıştırır (derleme içeride `kyr-build`'e düşer). `update` başarısız olursa ağaç önceki commit'e döner; derleme hatasında çalışan sürüm hiç değişmez, sağlık hatasında önceki sürüme dönülür. `archive-prune` yalnız silinmiş işaretlenen logs arşivlerinin (`/var/lib/clickhouse/backups/archive/logs-<YYYYMMDD>.zip`) dosyalarını kaldırır. İş günlükleri `/var/lib/kyr-analyzer/agent/jobs/<id>.log` altındadır.
 
 Güvenlik notları:
 
-- **`KYR_GIT_USER` bu sunucuda fiilen root yetkisindedir.** Ajan root olarak depodaki `deploy/host/kyr-agent.sh` dosyasını çalıştırır ve `git pull` ile gelen kodu root olarak derler; depoya yazabilen kullanıcı root olarak komut çalıştırabilir. Bu kullanıcıyı yalnız sunucu yöneticisine verin (install.sh kurulumlarında depo ve kullanıcı root'tur).
-- Ajan her çalışmada `data/agent`, `data/agent/jobs` ve `data/agent/exports` dizinlerini `root:root` yapar; yalnız `requests/` API'nin UID'ine ait kalır. `status.json` geçici dosyası symlink izlenmeden açılır.
-- Panelden alınan yedek, `data/clickhouse/backups/` içindeki zip'e sabit bağ (hardlink) olarak `exports/`'a konur; ek disk kullanmaz. Sabit bağ kurulamazsa kopya yalnızca boş yer zip boyutu + 1 GiB'tan fazlaysa yapılır, aksi halde iş "yedek kopyası için boş disk yetersiz" hatasıyla biter.
-- `kyr-agent.path` ve `kyr-agent.service` birimlerinde `StartLimitIntervalSec=0` vardır; `process` modu kilidi en çok 900 sn bekler, `git fetch`/`pull` `KYR_GIT_TIMEOUT` (varsayılan 300 sn) ile sınırlıdır. Bu birimleri daha önce kurduysanız yukarıdaki 3. adımı yeniden çalıştırıp `sudo systemctl daemon-reload` yapın.
+- **`KYR_GIT_USER` bu sunucuda fiilen root yetkisindedir.** Ajan root olarak depodaki `deploy/host/kyr-agent.sh` ve `kyr-release.sh` dosyalarını çalıştırır; depoya yazabilen kullanıcı root olarak komut çalıştırabilir. `install.sh` kurulumlarında depo ve kullanıcı root'tur.
+- Ajan her çalışmada `agent`, `agent/jobs` ve `agent/exports` dizinlerini `root:root` yapar; yalnız `requests/` (ve `alerts/`) servis kullanıcısına aittir. `status.json` geçici dosyası symlink izlenmeden açılır.
+- `kyr-agent.path` ve `kyr-agent.service` birimlerinde `StartLimitIntervalSec=0` vardır; `process` modu kilidi en çok 900 sn bekler, `git fetch`/`pull` `KYR_GIT_TIMEOUT` (varsayılan 300 sn) ile sınırlıdır.
+
+## 11. Yönetim komutları
+
+```bash
+sudo kyr-admin reset-password <kullanıcı>   # yeni rastgele parola yazdırır
+sudo kyr-admin reset-totp <kullanıcı>       # 2FA'yı sıfırlar
+sudo kyr-admin hash-password                # bcrypt hash üretir (stdin'den parola)
+```
+
+`kyr-admin`, `kyr.env`'i okuyup etkin sürümün `api` ikilisini çağırır; yalnız root çalıştırabilir.
