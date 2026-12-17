@@ -23,6 +23,7 @@ type userJSON struct {
 	Disabled  bool   `json:"disabled"`
 	CreatedAt int64  `json:"created_at"`
 	LastLogin int64  `json:"last_login"`
+	TOTP      bool   `json:"totp_enabled"`
 }
 
 // decodeJSON Content-Type ve gövde sınırını denetleyip gövdeyi çözer; hata yanıtını yazar.
@@ -59,7 +60,7 @@ func (s *server) usersList(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(list, func(i, j int) bool { return list[i].Username < list[j].Username })
 	out := make([]userJSON, 0, len(list))
 	for _, u := range list {
-		out = append(out, userJSON{u.Username, string(u.Role), u.Disabled, ms(u.CreatedAt), ms(u.LastLogin)})
+		out = append(out, userJSON{u.Username, string(u.Role), u.Disabled, ms(u.CreatedAt), ms(u.LastLogin), u.TOTPEnabled})
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: out})
 }
@@ -315,7 +316,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	token, err := s.Auth.NewSession(cur.Username)
+	token, err := s.Auth.NewSessionFrom(cur.Username, auth.ClientIP(r), r.UserAgent())
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -233,6 +233,9 @@ var writeRoutes = []struct{ Method, Path string }{
 	{"GET", "/api/geoip"},
 	{"POST", "/api/geoip/update"},
 	{"POST", "/api/geoip/upload"},
+	{"GET", "/api/sessions"},
+	{"DELETE", "/api/sessions/x"},
+	{"POST", "/api/users/x/reset-totp"},
 }
 
 func TestViewerGets403OnEveryWrite(t *testing.T) {
@@ -257,7 +260,7 @@ func TestMe_ReturnsRole(t *testing.T) {
 	e := newEnv(t)
 	for user, role := range map[string]string{"admin": "yonetici", "izle": "izleyici"} {
 		w := e.do("GET", "/api/auth/me", "", "", e.loginAs(t, user, "dogru"))
-		if w.Code != 200 || w.Body.String() != `{"data":{"role":"`+role+`","username":"`+user+`"}}` {
+		if w.Code != 200 || w.Body.String() != `{"data":{"role":"`+role+`","totp_enabled":false,"username":"`+user+`"}}` {
 			t.Errorf("%s: %d %s", user, w.Code, w.Body)
 		}
 	}

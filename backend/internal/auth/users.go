@@ -29,6 +29,11 @@ type User struct {
 	CreatedAt         time.Time
 	PasswordChangedAt time.Time
 	LastLogin         time.Time
+	// TOTPSecret base32 (dolgusuz) TOTP sırrıdır; TOTPEnabled false iken boştur.
+	TOTPSecret  string
+	TOTPEnabled bool
+	// TOTPRecovery kullanılmamış kurtarma kodlarının SHA-256 hex özetleridir.
+	TOTPRecovery []string
 }
 
 // UserStore kullanıcıların kalıcı deposudur.

@@ -156,3 +156,39 @@ func TestUserStore_TouchLoginNeverUndoesAdminWrites(t *testing.T) {
 		t.Fatalf("silinen kullanıcı geri geldi: %+v", l)
 	}
 }
+
+func TestUserStore_TOTPFieldsRoundTrip(t *testing.T) {
+	conn := newTestDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if _, err := Migrate(ctx, conn, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	s := NewUserStore(conn)
+	u := auth.User{Username: "ali", PasswordHash: "$2a$h1", Role: auth.RoleViewer, TOTPSecret: "JBSWY3DPEHPK3PXP", TOTPEnabled: true,
+		TOTPRecovery: []string{"aa", "bb"}}
+	if err := s.PutUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	// TouchLogin alanları korur.
+	if err := s.TouchLogin(ctx, "ali", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.ListUsers(ctx)
+	if err != nil || len(l) != 1 {
+		t.Fatal(l, err)
+	}
+	g := l[0]
+	if g.TOTPSecret != u.TOTPSecret || !g.TOTPEnabled || len(g.TOTPRecovery) != 2 || g.TOTPRecovery[1] != "bb" {
+		t.Fatalf("TOTP alanları: %+v", g)
+	}
+	// Temizleme: boş sır, kapalı, kurtarma kodu yok.
+	g.TOTPSecret, g.TOTPEnabled, g.TOTPRecovery = "", false, nil
+	if err := s.PutUser(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	l, _ = s.ListUsers(ctx)
+	if l[0].TOTPEnabled || l[0].TOTPSecret != "" || len(l[0].TOTPRecovery) != 0 {
+		t.Fatalf("temizlenmedi: %+v", l[0])
+	}
+}
