@@ -167,6 +167,7 @@ const columns = helper.columns([
   helper.accessor("username", { id: "username", sortFn: "text" }),
   helper.accessor("role", { id: "role", sortFn: "text" }),
   helper.accessor((u) => (u.disabled ? 1 : 0), { id: "status", sortFn: "basic" }),
+  helper.accessor((u) => (u.totp_enabled ? 1 : 0), { id: "tfa", sortFn: "basic" }),
   helper.accessor((u) => u.last_login || 0, { id: "last_login", sortFn: "basic", sortDescFirst: true }),
 ]);
 
@@ -206,6 +207,8 @@ export function UsersPage() {
       const r = await apiPost<{ data: Secret }>(`${enc(u)}/reset-password`);
       if (r?.data?.password) setSecret(r.data.password);
     });
+
+  const resetTotp = (u: UserRow) => run(() => apiPost(`${enc(u)}/reset-totp`));
 
   const list = useMemo(() => users.data?.data ?? [], [users.data]);
   const table = useTable({ features, columns, data: list, getRowId: (u) => u.username });
@@ -269,6 +272,7 @@ export function UsersPage() {
                 {sortHeader("username", t("users.colUser"), undefined, true)}
                 {sortHeader("role", t("users.role"))}
                 {sortHeader("status", t("common.status"))}
+                {sortHeader("tfa", t("users.colTfa"))}
                 {sortHeader("last_login", t("users.colLastLogin"))}
                 <th className="h-10 w-12 border-b border-border bg-surface-2">
                   <span className="sr-only">{t("users.actions")}</span>
@@ -295,6 +299,9 @@ export function UsersPage() {
                     <td className="px-3 py-2">
                       <Badge variant={u.disabled ? "warning" : "success"}>{u.disabled ? t("users.disabled") : t("users.active")}</Badge>
                     </td>
+                    <td className="px-3 py-2">
+                      <Badge variant={u.totp_enabled ? "success" : "neutral"}>{u.totp_enabled ? t("users.tfaOn") : t("users.tfaOff")}</Badge>
+                    </td>
                     <td className="num px-3 py-2 text-muted">{u.last_login ? formatDateTime(u.last_login) : "—"}</td>
                     <td className="row-actions px-2 py-1 text-right">
                       <DropdownMenu>
@@ -316,6 +323,9 @@ export function UsersPage() {
                           <DropdownMenuItem onSelect={() => void toggleRole(u)}>{t("users.toggleRole")}</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => void toggleDisabled(u)}>{u.disabled ? t("users.enable") : t("users.disable")}</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => void reset(u)}>{t("users.reset")}</DropdownMenuItem>
+                          <DropdownMenuItem disabled={!u.totp_enabled || self} onSelect={() => void resetTotp(u)}>
+                            {t("users.resetTotp")}
+                          </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem disabled={self} className="text-danger" onSelect={() => setDeleting(u)}>
                             {t("common.delete")}

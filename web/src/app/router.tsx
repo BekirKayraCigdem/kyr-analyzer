@@ -14,6 +14,7 @@ const LogsPage = lazy(() => import("../features/logs/LogsPage").then((m) => ({ d
 const ThreatsPage = lazy(() => import("../features/threats/ThreatsPage").then((m) => ({ default: m.ThreatsPage })));
 const DevicesPage = lazy(() => import("../features/devices/DevicesPage").then((m) => ({ default: m.DevicesPage })));
 const SettingsPage = lazy(() => import("../features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const SecurityPage = lazy(() => import("../features/account/SecurityPage").then((m) => ({ default: m.SecurityPage })));
 const UpdatePage = lazy(() => import("../features/update/UpdatePage").then((m) => ({ default: m.UpdatePage })));
 
 // Her sayfa kendi Suspense sınırında: yüklenirken düzen (kenar çubuğu, üst çubuk) yerinde kalır.
@@ -53,6 +54,7 @@ export function AppRoutes() {
             <Route path="threats" element={page(<ThreatsPage />)} />
             <Route path="devices" element={page(<DevicesPage />)} />
             <Route path="settings" element={page(<SettingsPage />)} />
+            <Route path="account/security" element={page(<SecurityPage />)} />
             <Route path="update" element={page(<UpdatePage />)} />
             <Route path="settings/users" element={page(<SettingsPage initialTab="users" />)} />
           </Route>
