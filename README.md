@@ -287,6 +287,12 @@ docker compose exec api /api reset-password <kullanıcı>
 
 Komut yeni rastgele parolayı yazdırır; eski oturumlar en geç 30 sn içinde düşer.
 
+Kimlik doğrulayıcısını ve kurtarma kodlarını kaybeden (ve girişi tek `yonetici` olan) kullanıcının 2FA'sı da sunucudan sıfırlanabilir; sır, etkinlik durumu ve kurtarma kodları temizlenir, açık oturumlar düşer:
+
+```
+docker compose exec api /api reset-totp <kullanıcı>
+```
+
 ## İşletim
 
 ### Güncelleme (panelden)

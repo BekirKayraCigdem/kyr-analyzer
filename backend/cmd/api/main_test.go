@@ -91,6 +91,27 @@ func TestResetPassword(t *testing.T) {
 	}
 }
 
+func TestResetTOTP(t *testing.T) {
+	st := &memUsers{m: map[string]auth.User{"ali": {Username: "ali", PasswordHash: "h", Role: auth.RoleViewer,
+		TOTPSecret: "S", TOTPEnabled: true, TOTPRecovery: []string{"x"}}}}
+	at := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	var out bytes.Buffer
+	if err := resetTOTP(context.Background(), st, " Ali", func() time.Time { return at }, &out); err != nil {
+		t.Fatal(err)
+	}
+	u := st.m["ali"]
+	if u.TOTPSecret != "" || u.TOTPEnabled || len(u.TOTPRecovery) != 0 || u.PasswordHash != "h" || u.Role != auth.RoleViewer || !u.PasswordChangedAt.Equal(at) {
+		t.Fatalf("kullanıcı: %+v", u)
+	}
+	if !strings.Contains(out.String(), "ali") {
+		t.Fatalf("çıktı: %q", out.String())
+	}
+	err := resetTOTP(context.Background(), st, "yok", time.Now, &out)
+	if err == nil || !strings.Contains(err.Error(), "kullanıcı bulunamadı") {
+		t.Fatalf("eksik kullanıcı: %v", err)
+	}
+}
+
 func TestEnsureGeoLoop_RetriesUntilSuccess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -133,8 +133,8 @@ export type UserRow = {
   totp_enabled?: boolean;
 };
 
-// Oturum: zaman damgaları RFC3339 dizgesi; token hiç açığa çıkmaz (id = özetin ilk 16 hex karakteri).
-export type SessionRow = { id: string; created_at: string; last_seen: string; ip: string; user_agent: string; current: boolean };
+// Oturum: zaman damgaları unix milisaniye (sayı); token hiç açığa çıkmaz (id = özetin ilk 16 hex karakteri).
+export type SessionRow = { id: string; created_at: number; last_seen: number; ip: string; user_agent: string; current: boolean };
 export type AdminSessionRow = SessionRow & { username: string };
 
 export type UpdateCommit = { hash: string; date: string | null; subject: string };

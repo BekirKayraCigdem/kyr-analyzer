@@ -1,11 +1,15 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"kyr-analyzer/backend/internal/auth"
 )
+
+const loginTOTPTimeout = 5 * time.Second
 
 const tooManyMsg = "too many failed attempts, try again later"
 
@@ -28,8 +32,13 @@ func (s *server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 	// Kurtarma kodu tüketimi oku-değiştir-yaz: kullanıcı kilidi altında sıralanır.
 	s.usersMu.Lock()
 	defer s.usersMu.Unlock()
-	token, err := s.Auth.CompleteLogin(r.Context(), body.Challenge, body.Code, auth.ClientIP(r), r.UserAgent())
+	// Global kullanıcı kilidi tutulurken ClickHouse'u beklememek için kısa zaman aşımı.
+	ctx, cancel := context.WithTimeout(r.Context(), loginTOTPTimeout)
+	defer cancel()
+	token, err := s.Auth.CompleteLogin(ctx, body.Challenge, body.Code, auth.ClientIP(r), r.UserAgent())
 	switch {
+	case errors.Is(err, auth.ErrChallengeExpired):
+		writeError(w, http.StatusUnauthorized, auth.ErrChallengeExpired.Error())
 	case errors.Is(err, auth.ErrBadCode):
 		writeError(w, http.StatusUnauthorized, auth.ErrBadCode.Error())
 	case errors.Is(err, auth.ErrRateLimited):
@@ -84,6 +93,7 @@ func (s *server) totpWrite(w http.ResponseWriter, r *http.Request, u auth.User, 
 		s.fail(w, r, err)
 		return false
 	}
+	s.Auth.SetUser(u) // önbellek hemen yeni durumu görsün (parola-only giriş penceresi kalmasın)
 	err := s.refresh(r)
 	if dropOthers {
 		s.Auth.DropOtherSessions(u.Username, cookieToken(r))

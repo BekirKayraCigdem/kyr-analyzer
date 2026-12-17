@@ -840,6 +840,11 @@ export const tr = {
   "login.useRecovery": "Kurtarma kodu kullan",
   "login.useCode": "Doğrulama uygulaması kodu kullan",
   "login.back": "Girişe dön",
+  "login.expired": "Giriş süresi doldu. Parolanızı yeniden girin.",
+  "sec.revokeCurrentTitle": "Bu cihazın oturumu kapatılsın mı?",
+  "sec.revokeCurrentConfirm": "Şu an kullandığınız oturum bu. Hemen çıkış yapılacak.",
+  "users.resetTotpTitle": "2FA sıfırlansın mı?",
+  "users.resetTotpConfirm": "{name} kullanıcısının iki adımlı doğrulaması kapatılacak ve oturumları sonlandırılacak.",
   "login.verify": "Doğrula",
 } as const;
 

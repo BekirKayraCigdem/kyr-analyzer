@@ -24,8 +24,8 @@ export const DialogOverlay = forwardRef<ElementRef<typeof D.Overlay>, ComponentP
   },
 );
 
-export const DialogContent = forwardRef<ElementRef<typeof D.Content>, ComponentPropsWithoutRef<typeof D.Content>>(
-  function DialogContent({ className, children, ...p }, ref) {
+export const DialogContent = forwardRef<ElementRef<typeof D.Content>, ComponentPropsWithoutRef<typeof D.Content> & { hideClose?: boolean }>(
+  function DialogContent({ className, children, hideClose, ...p }, ref) {
     const { t } = useT();
     return (
       <D.Portal>
@@ -39,12 +39,14 @@ export const DialogContent = forwardRef<ElementRef<typeof D.Content>, ComponentP
           {...p}
         >
           {children}
-          <D.Close
-            aria-label={t("common.close")}
-            className="absolute right-3 top-3 grid h-7 w-7 place-items-center rounded-control border-0 bg-transparent p-0 text-muted hover:bg-surface-2 hover:text-fg"
-          >
-            <X size={16} aria-hidden="true" />
-          </D.Close>
+          {!hideClose && (
+            <D.Close
+              aria-label={t("common.close")}
+              className="absolute right-3 top-3 grid h-7 w-7 place-items-center rounded-control border-0 bg-transparent p-0 text-muted hover:bg-surface-2 hover:text-fg"
+            >
+              <X size={16} aria-hidden="true" />
+            </D.Close>
+          )}
         </D.Content>
       </D.Portal>
     );

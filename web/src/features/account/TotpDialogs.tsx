@@ -40,7 +40,7 @@ export function RecoveryCodesDialog({ codes, onClose }: { codes: string[]; onClo
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent aria-describedby={undefined} onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()} onInteractOutside={(e) => e.preventDefault()}>
+      <DialogContent aria-describedby={undefined} hideClose onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()} onInteractOutside={(e) => e.preventDefault()}>
         <DialogTitle>{t("sec.codesTitle")}</DialogTitle>
         <p className="m-0 text-sm text-muted">{t("sec.codesHelp")}</p>
         <ul aria-label={t("sec.recovery")} className="m-0 grid list-none grid-cols-2 gap-1 rounded-control border border-border bg-surface-2 p-3 pl-3">

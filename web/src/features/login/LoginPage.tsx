@@ -56,6 +56,13 @@ export function LoginPage() {
       try {
         await apiPost("/api/auth/login/totp", { challenge, code: code.trim() });
       } catch (err) {
+        if (err instanceof ApiError && err.status === 401 && err.message === "login expired, sign in again") {
+          // Meydan okuma bitti/tükendi: parola adımına dön.
+          back();
+          setError(t("login.expired"));
+          setBusy(false);
+          return;
+        }
         fail(err);
         return;
       }

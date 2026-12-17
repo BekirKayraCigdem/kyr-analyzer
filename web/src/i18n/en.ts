@@ -842,5 +842,10 @@ export const en: Record<TKey, string> = {
   "login.useRecovery": "Use a recovery code",
   "login.useCode": "Use an authenticator code",
   "login.back": "Back to sign in",
+  "login.expired": "The sign-in expired. Enter your password again.",
+  "sec.revokeCurrentTitle": "Sign out this device?",
+  "sec.revokeCurrentConfirm": "This is the session you are using now. You will be signed out immediately.",
+  "users.resetTotpTitle": "Reset 2FA?",
+  "users.resetTotpConfirm": "Two-factor authentication will be turned off for {name} and their sessions will be signed out.",
   "login.verify": "Verify",
 };

@@ -6,6 +6,7 @@ import { toast } from "../../components/ui/toaster";
 import { ApiError, apiDelete, apiGet, apiPost } from "../../api/client";
 import type { SessionRow } from "../../api/types";
 import { useMe } from "../../app/useMe";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Panel } from "../../components/Panel";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -71,6 +72,7 @@ function SessionsPanel() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [error, setError] = useState("");
+  const [confirming, setConfirming] = useState<SessionRow | null>(null);
   const q = useQuery({ queryKey: ["sessions"], queryFn: () => apiGet<{ data: SessionRow[] }>("/api/auth/sessions"), retry: false });
   const rows = q.data?.data ?? [];
   const fail = (e: unknown) => setError(e instanceof ApiError ? translateServerMessage(e.message, lang) : t("sec.failed"));
@@ -128,9 +130,23 @@ function SessionsPanel() {
         disabled={revoke.isPending}
         onRevoke={(s) => {
           setError("");
-          revoke.mutate(s);
+          if (s.current) setConfirming(s);
+          else revoke.mutate(s);
         }}
       />
+      {confirming && (
+        <ConfirmDialog
+          title={t("sec.revokeCurrentTitle")}
+          message={t("sec.revokeCurrentConfirm")}
+          confirmLabel={t("sec.revoke")}
+          onClose={() => setConfirming(null)}
+          onConfirm={() => {
+            const s = confirming;
+            setConfirming(null);
+            revoke.mutate(s);
+          }}
+        />
+      )}
     </Panel>
   );
 }

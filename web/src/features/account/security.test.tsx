@@ -35,9 +35,10 @@ afterEach(() => {
 });
 
 describe("fake sunucu sözleşmesi", () => {
-  it("oturum biçimi RFC3339 ve doğru türler", () => {
+  it("oturum zaman damgaları unix ms sayısıdır (backend biçimi); dizgi reddedilir", () => {
     expect(validSession(session())).toBe(true);
-    expect(validSession({ ...session(), created_at: 1_765_289_109_000 })).toBe(false);
+    expect(validSession({ ...session(), created_at: "2026-12-17T08:00:00Z" })).toBe(false);
+    expect(validSession({ ...session(), last_seen: "1765960000000" })).toBe(false);
     expect(validSession({ ...session(), current: "true" })).toBe(false);
   });
 });
@@ -65,6 +66,29 @@ describe("SecurityPage: 2FA", () => {
     expect(screen.getByRole("button", { name: "2FA'yı kapat" })).toBeInTheDocument();
   });
 
+  it("yanlış parolada (400) pencere açık kalır, oturum düşmez", async () => {
+    setup(<SecurityPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "2FA'yı aç" }));
+    const dlg = await screen.findByRole("dialog", { name: "2FA'yı aç" });
+    fireEvent.change(within(dlg).getByLabelText("6 haneli kod"), { target: { value: "123456" } });
+    fireEvent.change(within(dlg).getByLabelText("Mevcut parola"), { target: { value: "yanlis" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Aç" }));
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("Mevcut parola hatalı");
+    expect(screen.getByRole("dialog", { name: "2FA'yı aç" })).toBeInTheDocument();
+    expect(screen.queryByText("login-page")).toBeNull();
+  });
+
+  it("kurtarma kodları penceresinde X düğmesi yoktur (yalnız 'Kaydettim' kapatır)", async () => {
+    setup(<SecurityPage />, { totp: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Kurtarma kodlarını yenile" }));
+    const dlg = await screen.findByRole("dialog", { name: "Kurtarma kodlarını yenile" });
+    fireEvent.change(within(dlg).getByLabelText("6 haneli veya kurtarma kodu"), { target: { value: "654321" } });
+    fireEvent.change(within(dlg).getByLabelText("Mevcut parola"), { target: { value: "pw-correct-1" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Yeni kodlar üret" }));
+    const codes = await screen.findByRole("dialog", { name: "Kurtarma kodlarınızı kaydedin" });
+    expect(within(codes).queryByRole("button", { name: "Kapat" })).toBeNull();
+  });
+
   it("yanlış kodda hata gösterir ve kodları göstermez", async () => {
     setup(<SecurityPage />);
     fireEvent.click(await screen.findByRole("button", { name: "2FA'yı aç" }));
@@ -72,7 +96,7 @@ describe("SecurityPage: 2FA", () => {
     fireEvent.change(within(dlg).getByLabelText("6 haneli kod"), { target: { value: "000000" } });
     fireEvent.change(within(dlg).getByLabelText("Mevcut parola"), { target: { value: "pw-correct-1" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Aç" }));
-    expect(await within(dlg).findByRole("alert")).toHaveTextContent("invalid code");
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("Kod geçersiz");
     expect(screen.queryByRole("dialog", { name: "Kurtarma kodlarınızı kaydedin" })).toBeNull();
   });
 
@@ -104,6 +128,7 @@ describe("SecurityPage: oturumlar", () => {
     const f = setup(<SecurityPage />);
     expect(await screen.findByText("Bu cihaz")).toBeInTheDocument();
     expect(screen.getByText("Chrome")).toBeInTheDocument();
+    expect(screen.queryAllByText("—")).toHaveLength(0); // zaman damgaları (sayı) biçimlenir
     fireEvent.click(screen.getByRole("button", { name: "oooooooooooooooo oturumunu kapat" }));
     await waitFor(() => expect(screen.queryByText("Chrome")).toBeNull());
     expect(f.calls.some((c) => c.method === "DELETE" && c.url === "/api/auth/sessions/oooooooooooooooo")).toBe(true);
@@ -122,6 +147,9 @@ describe("SecurityPage: oturumlar", () => {
     setup(<SecurityPage />);
     await screen.findByText("Bu cihaz");
     fireEvent.click(screen.getByRole("button", { name: "cccccccccccccccc oturumunu kapat" }));
+    const dlg = await screen.findByRole("dialog", { name: "Bu cihazın oturumu kapatılsın mı?" });
+    expect(screen.queryByText("login-page")).toBeNull();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Oturumu kapat" }));
     expect(await screen.findByText("login-page")).toBeInTheDocument();
   });
 });
@@ -137,6 +165,9 @@ describe("yönetici görünümleri", () => {
     expect(screen.getByRole("columnheader", { name: "2FA" })).toBeInTheDocument();
     fireEvent.pointerDown(screen.getByRole("button", { name: "ayse için işlemler" }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "2FA'yı sıfırla" }));
+    const dlg = await screen.findByRole("dialog", { name: "2FA sıfırlansın mı?" });
+    expect(f.calls.some((c) => c.url.endsWith("/reset-totp"))).toBe(false);
+    fireEvent.click(within(dlg).getByRole("button", { name: "2FA'yı sıfırla" }));
     await waitFor(() => expect(f.calls.some((c) => c.method === "POST" && c.url === "/api/users/ayse/reset-totp")).toBe(true));
     await waitFor(() => expect(screen.getAllByText("Kapalı").length).toBeGreaterThan(0));
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
@@ -151,6 +182,14 @@ describe("yönetici görünümleri", () => {
     fireEvent.click(screen.getByRole("button", { name: "1111111111111111 oturumunu kapat" }));
     await waitFor(() => expect(f.calls.some((c) => c.method === "DELETE" && c.url === "/api/sessions/1111111111111111")).toBe(true));
     await waitFor(() => expect(screen.queryByText("ayse")).toBeNull());
+  });
+
+  it("Ayarlar > Oturumlar: kendi oturumunu kapatma onay ister ve girişe döner", async () => {
+    setup(<SettingsPage />, { sessions: [session({ id: "2222222222222222", username: "admin", current: true })] }, "/settings?tab=sessions");
+    fireEvent.click(await screen.findByRole("button", { name: "2222222222222222 oturumunu kapat" }));
+    const dlg = await screen.findByRole("dialog", { name: "Bu cihazın oturumu kapatılsın mı?" });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Oturumu kapat" }));
+    expect(await screen.findByText("login-page")).toBeInTheDocument();
   });
 
   it("izleyici Oturumlar sekmesini ve sekme düğmesini görmez", async () => {

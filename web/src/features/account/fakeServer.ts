@@ -1,6 +1,6 @@
-// Sahte sunucu: sözleşmedeki istek/yanıt biçimlerini zorlar (yanlış tür -> 400), böylece
+// Sahte sunucu (backend ile aynı durum kodları: parola/kod hatası 400, yalnız /login/totp 401): sözleşmedeki istek/yanıt biçimlerini zorlar (yanlış tür -> 400), böylece
 // istemci-sunucu uyuşmazlığı testlerde yakalanır. Yanıtlar {"data": ...} zarfındadır.
-export type FakeSession = { id: string; created_at: string; last_seen: string; ip: string; user_agent: string; current: boolean; username?: string };
+export type FakeSession = { id: string; created_at: number; last_seen: number; ip: string; user_agent: string; current: boolean; username?: string };
 export type Call = { method: string; url: string; body?: unknown };
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -8,10 +8,8 @@ export const ok = (data: unknown, status = 200) => json(status, { data });
 export const fail = (status: number, msg: string) => json(status, { error: msg });
 const none = () => new Response(null, { status: 204 });
 
-const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-
 export function session(over: Partial<FakeSession> = {}): FakeSession {
-  return { id: "aaaaaaaaaaaaaaaa", created_at: "2026-12-17T08:00:00Z", last_seen: "2026-12-17T09:30:00Z", ip: "10.0.0.5", user_agent: "Firefox", current: false, ...over };
+  return { id: "aaaaaaaaaaaaaaaa", created_at: 1_765_958_400_000, last_seen: 1_765_963_800_000, ip: "10.0.0.5", user_agent: "Firefox", current: false, ...over };
 }
 
 export type FakeOpts = {
@@ -46,8 +44,8 @@ export function makeFake(opts: FakeOpts = {}) {
       case "POST /api/auth/totp/recovery":
       case "POST /api/auth/totp/disable": {
         if (!isStr(b.password) || !isStr(b.code)) return fail(400, "invalid request body");
-        if (b.password !== "pw-correct-1") return fail(401, "current password is incorrect");
-        if (b.code === "000000") return fail(401, "invalid code");
+        if (b.password !== "pw-correct-1") return fail(400, "current password is incorrect");
+        if (b.code === "000000") return fail(400, "invalid code");
         if (url.endsWith("/disable")) {
           st.totp = false;
           return none();
@@ -89,6 +87,6 @@ export function makeFake(opts: FakeOpts = {}) {
 export function validSession(s: Record<string, unknown>): boolean {
   return (
     typeof s.id === "string" && typeof s.ip === "string" && typeof s.user_agent === "string" && typeof s.current === "boolean" &&
-    typeof s.created_at === "string" && RFC3339.test(s.created_at) && typeof s.last_seen === "string" && RFC3339.test(s.last_seen)
+    Number.isInteger(s.created_at) && Number.isInteger(s.last_seen)
   );
 }

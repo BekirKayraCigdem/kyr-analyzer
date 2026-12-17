@@ -343,3 +343,57 @@ func TestPendingSetupExpires(t *testing.T) {
 }
 
 var _ = bcrypt.MinCost
+
+func TestTOTPLogin_PerUserLimitSurvivesOtherLogins(t *testing.T) {
+	a, clk, _, _ := totpEnv(t)
+	// İki meydan okuma x 5 yanlış kod, her seferinde başka IP: IP sınırı değil kullanıcı sınırı dolar.
+	n := 0
+	for c := 0; c < 2; c++ {
+		ch := challengeFor(t, a, "20.0.0."+string(rune('1'+c)))
+		for i := 0; i < 5; i++ {
+			n++
+			ip := "21.0.0." + string(rune('a'+n))
+			if _, err := a.CompleteLogin(bg, ch, "000000", ip, "ua"); !errors.Is(err, ErrBadCode) {
+				t.Fatalf("deneme %d: %v", n, err)
+			}
+		}
+	}
+	ch := challengeFor(t, a, "20.0.0.9")
+	if _, err := a.CompleteLogin(bg, ch, TOTPCode(secretT, clk.now().Unix()), "21.0.1.1", "ua"); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("kullanıcı sınırı (doğru kod bile): %v", err)
+	}
+	// Pencere dolunca açılır; başarılı giriş sayacı sıfırlar.
+	clk.advance(failWindow + time.Second)
+	ch = challengeFor(t, a, "20.0.0.9")
+	if _, err := a.CompleteLogin(bg, ch, TOTPCode(secretT, clk.now().Unix()), "21.0.1.1", "ua"); err != nil {
+		t.Fatalf("pencere sonrası: %v", err)
+	}
+	if len(a.fails["totp:admin"]) != 0 {
+		t.Fatalf("sayaç temizlenmedi: %v", a.fails["totp:admin"])
+	}
+}
+
+func TestSetUser_NextLoginSeesNewState(t *testing.T) {
+	a, _, fs := newTestStore(t, false)
+	u := fs.users["admin"]
+	u.TOTPSecret, u.TOTPEnabled = secretT, true
+	a.SetUser(u) // depo/önbellek yenilemesi olmadan
+	if r, err := a.LoginWith(bg, "admin", "dogru", "1.1.1.1", "ua"); err != nil || r.Challenge == "" || r.Token != "" {
+		t.Fatalf("meydan okuma beklenirdi: %+v %v", r, err)
+	}
+}
+
+func TestTOTPLogin_DeadChallengeIsDistinct(t *testing.T) {
+	a, clk, _, _ := totpEnv(t)
+	if _, err := a.CompleteLogin(bg, "nope", "000000", "1.1.1.1", "ua"); !errors.Is(err, ErrChallengeExpired) || !errors.Is(err, ErrBadCode) {
+		t.Fatalf("yok: %v", err)
+	}
+	ch := challengeFor(t, a, "1.1.1.2")
+	if _, err := a.CompleteLogin(bg, ch, "000000", "1.1.1.2", "ua"); errors.Is(err, ErrChallengeExpired) || !errors.Is(err, ErrBadCode) {
+		t.Fatalf("yanlış kod ayrı olmalı: %v", err)
+	}
+	clk.advance(challengeTTL + time.Second)
+	if _, err := a.CompleteLogin(bg, ch, "000000", "1.1.1.2", "ua"); !errors.Is(err, ErrChallengeExpired) {
+		t.Fatalf("süresi dolmuş: %v", err)
+	}
+}

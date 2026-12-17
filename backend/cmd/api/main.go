@@ -1,4 +1,4 @@
-// Komut api, kyr-analyzer REST API sunucusudur (alt komutlar: healthcheck, hash-password, reset-password).
+// Komut api, kyr-analyzer REST API sunucusudur (alt komutlar: healthcheck, hash-password, reset-password, reset-totp).
 package main
 
 import (
@@ -58,6 +58,16 @@ func main() {
 			}
 			if err := resetPasswordCLI(os.Args[2], os.Stdout); err != nil {
 				fmt.Fprintln(os.Stderr, "reset-password:", err)
+				os.Exit(1)
+			}
+			return
+		case "reset-totp":
+			if len(os.Args) != 3 {
+				fmt.Fprintln(os.Stderr, "kullanım: api reset-totp <kullanıcı>")
+				os.Exit(1)
+			}
+			if err := resetTOTPCLI(os.Args[2], os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, "reset-totp:", err)
 				os.Exit(1)
 			}
 			return
@@ -330,6 +340,47 @@ func resetPasswordCLI(username string, out io.Writer) error {
 	}
 	defer conn.Close()
 	return resetPassword(ctx, store.NewUserStore(conn), username, time.Now, out)
+}
+
+// resetTOTPCLI kullanıcının 2FA'sını temizler (sırrı, etkinliği ve kurtarma kodlarını).
+func resetTOTPCLI(username string, out io.Writer) error {
+	cfg, err := config.LoadAPI()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	defer cancel()
+	conn, err := connect(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), store.Options{
+		Addr: cfg.ClickHouseAddr, Database: cfg.ClickHouseDB, User: cfg.ClickHouseUser, Password: cfg.ClickHousePassword,
+		Settings: writerSettings(),
+	})
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return resetTOTP(ctx, store.NewUserStore(conn), username, time.Now, out)
+}
+
+// resetTOTP 2FA alanlarını temizler ve password_changed_at'i şimdiye alır (açık oturumlar düşer).
+func resetTOTP(ctx context.Context, us auth.UserStore, username string, now func() time.Time, out io.Writer) error {
+	name := auth.NormalizeName(username)
+	list, err := us.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range list {
+		if u.Username != name {
+			continue
+		}
+		u.TOTPSecret, u.TOTPEnabled, u.TOTPRecovery = "", false, nil
+		u.PasswordChangedAt = now()
+		if err := us.PutUser(ctx, u); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(out, "2FA sıfırlandı: %s\n", name)
+		return err
+	}
+	return fmt.Errorf("kullanıcı bulunamadı: %s", name)
 }
 
 // resetPassword yeni parola üretir, password_changed_at'i şimdiye alır (açık oturumlar düşer).

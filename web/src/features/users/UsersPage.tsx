@@ -16,6 +16,7 @@ import { useMe } from "../../app/useMe";
 import { Panel } from "../../components/Panel";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
 import { Field, FormError } from "../../components/ui/field";
@@ -183,6 +184,7 @@ export function UsersPage() {
   const [adding, setAdding] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<UserRow | null>(null);
+  const [resettingTotp, setResettingTotp] = useState<UserRow | null>(null);
   const users = useQuery({
     queryKey: ["users"],
     queryFn: () => apiGet<{ data: UserRow[] }>("/api/users"),
@@ -323,7 +325,7 @@ export function UsersPage() {
                           <DropdownMenuItem onSelect={() => void toggleRole(u)}>{t("users.toggleRole")}</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => void toggleDisabled(u)}>{u.disabled ? t("users.enable") : t("users.disable")}</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => void reset(u)}>{t("users.reset")}</DropdownMenuItem>
-                          <DropdownMenuItem disabled={!u.totp_enabled || self} onSelect={() => void resetTotp(u)}>
+                          <DropdownMenuItem disabled={!u.totp_enabled || self} onSelect={() => setResettingTotp(u)}>
                             {t("users.resetTotp")}
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
@@ -352,6 +354,19 @@ export function UsersPage() {
         />
       )}
       {secret && <PasswordDialog password={secret} onClose={() => setSecret(null)} />}
+      {resettingTotp && (
+        <ConfirmDialog
+          title={t("users.resetTotpTitle")}
+          message={t("users.resetTotpConfirm", { name: resettingTotp.username })}
+          confirmLabel={t("users.resetTotp")}
+          onClose={() => setResettingTotp(null)}
+          onConfirm={() => {
+            const u = resettingTotp;
+            setResettingTotp(null);
+            void resetTotp(u);
+          }}
+        />
+      )}
       {deleting && (
         <DeleteDialog
           user={deleting}

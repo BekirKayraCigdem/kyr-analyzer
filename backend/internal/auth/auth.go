@@ -23,9 +23,11 @@ import (
 const CookieName = "kyr_session"
 
 const (
-	maxFails   = 5
-	failWindow = 15 * time.Minute
-	bcryptCost = 12
+	maxFails = 5
+	// totpUserFails ikinci adımda bir kullanıcı için pencere içinde izin verilen deneme sayısı.
+	totpUserFails = 10
+	failWindow    = 15 * time.Minute
+	bcryptCost    = 12
 )
 
 var (
@@ -37,6 +39,9 @@ var (
 	ErrTOTPRequired = errors.New("totp code required")
 	// ErrBadCode ikinci adım kodu ya da giriş meydan okuması geçersiz.
 	ErrBadCode = errors.New("invalid or expired code")
+	// ErrChallengeExpired meydan okuma yok, süresi dolmuş, tükenmiş ya da hesap durumu değişmiş; web
+	// parola adımına döner. errors.Is(err, ErrBadCode) de doğrudur.
+	ErrChallengeExpired error = challengeExpired{}
 )
 
 const (
@@ -114,6 +119,7 @@ type Auth struct {
 	challenges map[string]challenge    // token -> TOTP giriş adımı
 	pending    map[string]pendingSetup // kullanıcı -> henüz onaylanmamış TOTP sırrı
 	usedSteps  map[stepKey]struct{}    // kabul edilmiş (kullanıcı, adım) çiftleri: tekrar kullanım engeli
+	gen        uint64                  // SetUser ile artar; eski bir RefreshUsers okumasının önbelleği ezmesini önler
 }
 
 type ctxKey struct{}
@@ -156,6 +162,9 @@ func (a *Auth) Hash(pw string) (string, error) {
 
 // RefreshUsers kullanıcı önbelleğini depodan yeniler.
 func (a *Auth) RefreshUsers(ctx context.Context) error {
+	a.mu.Lock()
+	gen := a.gen
+	a.mu.Unlock()
 	list, err := a.store.ListUsers(ctx)
 	if err != nil {
 		return err
@@ -165,7 +174,9 @@ func (a *Auth) RefreshUsers(ctx context.Context) error {
 		m[u.Username] = u
 	}
 	a.mu.Lock()
-	a.users = m
+	if a.gen == gen { // okuma sırasında SetUser çalıştıysa okuma eskimiş olabilir: ezme
+		a.users = m
+	}
 	now := a.now()
 	for t, s := range a.sessions {
 		if !now.Before(s.exp) {
@@ -175,6 +186,14 @@ func (a *Auth) RefreshUsers(ctx context.Context) error {
 	a.pruneTOTP(now)
 	a.mu.Unlock()
 	return nil
+}
+
+// SetUser kullanıcıyı önbelleğe eşzamanlı yazar (depoya PutUser sonrası); sonraki giriş yeni durumu görür.
+func (a *Auth) SetUser(u User) {
+	a.mu.Lock()
+	a.users[u.Username] = u
+	a.gen++
+	a.mu.Unlock()
 }
 
 // Run önbelleği 30 sn'de bir yeniler; ctx bitince döner.
@@ -371,18 +390,27 @@ func (a *Auth) CompleteLogin(ctx context.Context, chalToken, code, clientIP, ua 
 	a.mu.Lock()
 	now := a.now()
 	c, ok := a.challenges[chalToken]
+	var ukey string
 	if !ok || !now.Before(c.exp) || c.attempts >= challengeAttempts {
 		delete(a.challenges, chalToken)
 		a.mu.Unlock()
-		return "", ErrBadCode
+		return "", ErrChallengeExpired
 	}
+	// Kullanıcı başına sayaç: başka hesapların girişleri IP sayacını sıfırlasa da bu sıfırlanmaz.
+	a.prune(now)
+	ukey = "totp:" + c.username
+	if len(a.fails[ukey]) >= totpUserFails {
+		a.mu.Unlock()
+		return "", ErrRateLimited
+	}
+	a.fails[ukey] = append(a.fails[ukey], now)
 	c.attempts++
 	a.challenges[chalToken] = c
 	cur, found := a.users[c.username]
 	if !found || cur.Disabled || !cur.TOTPEnabled || cur.PasswordHash != c.pwHash {
 		delete(a.challenges, chalToken)
 		a.mu.Unlock()
-		return "", ErrBadCode
+		return "", ErrChallengeExpired
 	}
 	a.mu.Unlock()
 
@@ -393,7 +421,7 @@ func (a *Auth) CompleteLogin(ctx context.Context, chalToken, code, clientIP, ua 
 	}
 	if fresh == nil || fresh.Disabled || !fresh.TOTPEnabled || fresh.PasswordHash != c.pwHash {
 		a.dropChallenge(chalToken)
-		return "", ErrBadCode
+		return "", ErrChallengeExpired
 	}
 	good, remaining, recovery := a.CheckCode(*fresh, code)
 	if !good {
@@ -421,6 +449,7 @@ func (a *Auth) CompleteLogin(ctx context.Context, chalToken, code, clientIP, ua 
 	if err != nil {
 		return "", ErrBadCode
 	}
+	a.ClearAttempts(ukey)
 	a.finishLogin(ctx, c.username)
 	return token, nil
 }
@@ -732,3 +761,8 @@ func (a *Auth) ClearAttempts(key string) {
 	delete(a.fails, key)
 	a.mu.Unlock()
 }
+
+type challengeExpired struct{}
+
+func (challengeExpired) Error() string        { return "login expired, sign in again" }
+func (challengeExpired) Is(target error) bool { return target == ErrBadCode }

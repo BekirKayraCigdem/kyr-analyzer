@@ -4,10 +4,7 @@ import { useT } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import type { AdminSessionRow, SessionRow } from "../../api/types";
 
-const when = (iso: string) => {
-  const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? "—" : formatDateTime(ms);
-};
+const when = (ms: number) => (ms ? formatDateTime(ms) : "—");
 
 // Oturum tablosu: kendi listesi ve yönetici (tüm kullanıcılar) görünümü ortak kullanır.
 export function SessionsTable({ rows, showUser, onRevoke, disabled }: { rows: (SessionRow | AdminSessionRow)[]; showUser?: boolean; onRevoke: (s: SessionRow) => void; disabled?: boolean }) {
