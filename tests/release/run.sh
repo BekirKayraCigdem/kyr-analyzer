@@ -22,6 +22,7 @@ LOG="$T/calls.log"; : > "$LOG"
 cat > "$T/go/bin/go" <<'F'
 #!/usr/bin/env bash
 [ ! -e BREAK ] || { echo "sahte derleme hatasi" >&2; exit 1; }
+echo "go: downloading example.com/mod v1.0.0 (stdout gurultusu)"
 out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
 mark=$(cat VERSION_MARK)
 cat > "$out" <<EOF
@@ -36,9 +37,12 @@ chmod +x "$out"
 F
 cat > "$T/node/bin/npm" <<'F'
 #!/usr/bin/env bash
+# Gercek npm/vite gibi stdout'a ilerleme yazar: kyr-release.sh build bunu stdout'a sizdirmamali.
+echo "npm $* (stdout gurultusu)"
 case "$1" in
-  ci) exit 0 ;;
-  run) mkdir -p dist/assets && cat ../backend/VERSION_MARK > dist/index.html ;;
+  ci) echo "added 254 packages in 3s" ;;
+  run) echo "vite v7 building for production..."; mkdir -p dist/assets && cat ../backend/VERSION_MARK > dist/index.html
+       echo "dist/index.html  0.46 kB" ;;
 esac
 F
 cat > "$T/fakebin/systemctl" <<F
@@ -84,12 +88,15 @@ prv() { readlink "$T/lib/prev" 2>/dev/null || true; }
 # --- build
 s1=$(sha)
 out=$(run_rel build 2>"$T/err"); rc=$?
-check "build: cikis 0, stdout sha" test "$rc" -eq 0 -a "$out" = "$s1"
+check "build: cikis 0, stdout YALNIZ sha (go/npm stdout'u stderr'e)" test "$rc" -eq 0 -a "$out" = "$s1"
+check "build: derleme ciktisi stderr'de" grep -q "vite v7 building" "$T/err"
 check "build: surum dizini tam" bash -c 'd=$1; [ -x "$d/collector" ] && [ -x "$d/api" ] && [ -f "$d/web/index.html" ] && [ -f "$d/deploy/systemd/kyr-api.service" ] && [ -f "$d/.complete" ] && grep -q "^commit=" "$d/VERSION"' _ "$T/lib/releases/$s1"
 check "build: web isaretli" test "$(cat "$T/lib/releases/$s1/web/index.html")" = v1
 check "build: gecici derleme dizini silindi" test ! -e "$T/cache/build"
 out=$(run_rel build 2>&1 >/dev/null)
 check "build: ikinci kez atlanir" grep -q "zaten derlenmiş" <<<"$out"
+out=$(run_rel build 2>/dev/null)
+check "build (atlanan): stdout yalniz sha" test "$out" = "$s1"
 echo "kirli" >> "$R/backend/VERSION_MARK"
 run_rel build >/dev/null 2>&1
 check "build: yalniz commit edilmis agac derlenir" test "$(cat "$T/lib/releases/$s1/web/index.html")" = v1
@@ -189,6 +196,20 @@ set_env WEB_PORT 80; set_env KYR_TLS_MODE bozuk
 commit v7
 run_rel deploy >"$T/out" 2>&1; rc=$?
 check "deploy gecersiz Caddy ayari: geri donus (3)" test "$rc $(cur)" = "3 releases/$s6"
+
+# --- make update: basarisiz dagitimda depo onceki commit'e doner (ajanin update isiyle ayni)
+U="$T/upd"; git clone -q --bare "$R" "$U/origin.git"; git clone -q "$U/origin.git" "$U/w"
+cp "$ROOT/Makefile" "$U/w/Makefile"
+git -C "$U/w" add Makefile; git -C "$U/w" -c user.email=t@t -c user.name=t commit -qm mk
+git -C "$U/w" push -q origin HEAD
+uprev=$(git -C "$U/w" rev-parse HEAD)
+git clone -q "$U/origin.git" "$U/x"; echo yeni > "$U/x/yeni.txt"; git -C "$U/x" add yeni.txt
+git -C "$U/x" -c user.email=t@t -c user.name=t commit -qm yeni; git -C "$U/x" push -q origin HEAD
+make -s -C "$U/w" update NEED_ROOT=: RELEASE="bash -c 'exit 3' _" >"$T/out" 2>&1; rc=$?
+check "make update basarisiz: hata, HEAD geri" bash -c '[ "$1" -ne 0 ] && [ "$2" = "$3" ] && grep -q "Error 3" "$4"' _ "$rc" "$(git -C "$U/w" rev-parse HEAD)" "$uprev" "$T/out"
+check "make update basarisiz: mesaj" grep -q "depo önceki commit'e döndü" "$T/out"
+make -s -C "$U/w" update NEED_ROOT=: RELEASE="bash -c 'exit 0' _" >"$T/out" 2>&1; rc=$?
+check "make update basarili: yeni commit" test "$rc $(git -C "$U/w" rev-parse HEAD)" = "0 $(git -C "$U/x" rev-parse HEAD)"
 
 check "kyr-release.sh 0755" test "$(git -C "$ROOT" ls-files -s deploy/host/kyr-release.sh | cut -d' ' -f1)" = 100755
 check "kyr-admin 0755" test "$(git -C "$ROOT" ls-files -s deploy/host/kyr-admin | cut -d' ' -f1)" = 100755

@@ -69,14 +69,21 @@ current_sha() { local t; t=$(readlink "$KYR_LIB/current" 2>/dev/null || true); p
 prev_sha()    { local t; t=$(readlink "$KYR_LIB/prev" 2>/dev/null || true); printf '%s' "${t##*/}"; }
 
 # --- build ---------------------------------------------------------------------
+# cmd_build: stdout'a YALNIZ sürüm kimliğini (sha) yazar; derleme araçlarının (go, npm, vite) tüm çıktısı
+# stderr'e gider. install.sh, ajan ve Makefile sha'yı $(... build) ile yakalar.
 cmd_build() {
+  build_release 3>&1 1>&2
+}
+
+# build_release: cmd_build'in gövdesi; stdout stderr'e yönlendirilmiş, sha fd 3'e yazılır.
+build_release() {
   local sha rel b out
   [ -d "$KYR_DIR/.git" ] || die "$KYR_DIR bir git deposu değil"
   sha=$(kgit rev-parse --short=12 HEAD) || die "HEAD okunamadı"
   rel="$KYR_LIB/releases/$sha"
   if [ -f "$rel/.complete" ]; then
     log "sürüm zaten derlenmiş: $sha"
-    printf '%s\n' "$sha"
+    printf '%s\n' "$sha" >&3
     return 0
   fi
   [ -x "$KYR_GOROOT/bin/go" ] || die "Go bulunamadı ($KYR_GOROOT/bin/go); install.sh'i yeniden çalıştırın"
@@ -122,7 +129,7 @@ cmd_build() {
   touch "$rel/.complete"
   as_builder rm -rf "$b"
   log "derlendi: $rel"
-  printf '%s\n' "$sha"
+  printf '%s\n' "$sha" >&3
 }
 
 # --- yapılandırma eşitleme --------------------------------------------------------
