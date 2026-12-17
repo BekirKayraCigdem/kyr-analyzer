@@ -133,6 +133,7 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/health", hf(s.health), public)
 	route("POST", "/api/auth/login", hf(s.login), public)
 	route("POST", "/api/auth/logout", hf(s.logout), public) // oturumsuz da 204 + çerez temizliği
+	route("POST", "/api/auth/login/totp", hf(s.loginTOTP), public)
 	route("GET", "/api/auth/me", hf(s.me), authed)
 	route("GET", "/api/stats/summary", hf(s.summary), authed)
 	route("GET", "/api/stats/timeseries", hf(s.timeseries), authed)
@@ -154,6 +155,16 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/settings", hf(s.settingsGet), authed)
 	route("PUT", "/api/settings", hf(s.settingsPut), adminOnly)
 	route("POST", "/api/auth/password", hf(s.changePassword), authed)
+	route("POST", "/api/auth/totp/setup", hf(s.totpSetup), authed)
+	route("POST", "/api/auth/totp/enable", hf(s.totpEnable), authed)
+	route("POST", "/api/auth/totp/disable", hf(s.totpDisable), authed)
+	route("POST", "/api/auth/totp/recovery", hf(s.totpRecovery), authed)
+	route("GET", "/api/auth/sessions", hf(s.sessionsMine), authed)
+	route("POST", "/api/auth/sessions/revoke-others", hf(s.sessionsRevokeOthers), authed)
+	route("DELETE", "/api/auth/sessions/{id}", hf(s.sessionRevokeMine), authed)
+	route("GET", "/api/sessions", hf(s.sessionsAll), adminOnly)
+	route("DELETE", "/api/sessions/{id}", hf(s.sessionRevokeAny), adminOnly)
+	route("POST", "/api/users/{name}/reset-totp", hf(s.usersResetTOTP), adminOnly)
 	route("GET", "/api/users", hf(s.usersList), adminOnly)
 	route("POST", "/api/users", hf(s.usersCreate), adminOnly)
 	route("PATCH", "/api/users/{name}", hf(s.usersPatch), adminOnly)
@@ -191,7 +202,7 @@ func NewRouter(o Options) http.Handler {
 			w.Header().Set("Allow", allow)
 			writeJSON(w, http.StatusMethodNotAllowed, errBody{"yöntem desteklenmiyor"})
 		}
-		if !strings.HasSuffix(path, "/unknown") && path != "/api/logs/counts" && path != "/api/logs/count" {
+		if !strings.HasSuffix(path, "/unknown") && path != "/api/logs/counts" && path != "/api/logs/count" && path != "/api/auth/sessions/revoke-others" {
 			mux.HandleFunc(path, notAllowed)
 			continue
 		}

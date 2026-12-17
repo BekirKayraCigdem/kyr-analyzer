@@ -55,7 +55,7 @@ type userRow struct {
 	deleted bool
 }
 
-const userCols = "username, password_hash, toString(role), disabled, deleted, created_at, password_changed_at, last_login"
+const userCols = "username, password_hash, toString(role), disabled, deleted, created_at, password_changed_at, last_login, totp_secret, totp_enabled, totp_recovery"
 
 func (s *UserStore) read(ctx context.Context, where string, args ...any) ([]userRow, error) {
 	rows, err := s.conn.Query(ctx, "SELECT "+userCols+" FROM users FINAL "+where+" ORDER BY username", args...)
@@ -70,11 +70,12 @@ func (s *UserStore) read(ctx context.Context, where string, args ...any) ([]user
 			role         string
 			dis, del     uint8
 			cr, pw, last time.Time
+			tenabled     uint8
 		)
-		if err := rows.Scan(&r.Username, &r.PasswordHash, &role, &dis, &del, &cr, &pw, &last); err != nil {
+		if err := rows.Scan(&r.Username, &r.PasswordHash, &role, &dis, &del, &cr, &pw, &last, &r.TOTPSecret, &tenabled, &r.TOTPRecovery); err != nil {
 			return nil, err
 		}
-		r.Role, r.Disabled, r.deleted = auth.Role(role), dis != 0, del != 0
+		r.Role, r.Disabled, r.deleted, r.TOTPEnabled = auth.Role(role), dis != 0, del != 0, tenabled != 0
 		r.CreatedAt, r.PasswordChangedAt, r.LastLogin = fromDB(cr), fromDB(pw), fromDB(last)
 		out = append(out, r)
 	}
@@ -102,7 +103,7 @@ func b2u(b bool) uint8 {
 }
 
 func (s *UserStore) insert(ctx context.Context, u auth.User, deleted bool) error {
-	batch, err := s.conn.PrepareBatch(ctx, "INSERT INTO users (username, password_hash, role, disabled, deleted, created_at, updated_at, password_changed_at, last_login)")
+	batch, err := s.conn.PrepareBatch(ctx, "INSERT INTO users (username, password_hash, role, disabled, deleted, created_at, updated_at, password_changed_at, last_login, totp_secret, totp_enabled, totp_recovery)")
 	if err != nil {
 		return err
 	}
@@ -110,8 +111,13 @@ func (s *UserStore) insert(ctx context.Context, u auth.User, deleted bool) error
 	if created.IsZero() {
 		created = time.Now()
 	}
+	recovery := u.TOTPRecovery
+	if recovery == nil {
+		recovery = []string{}
+	}
 	if err := batch.Append(u.Username, u.PasswordHash, string(u.Role), b2u(u.Disabled), b2u(deleted),
-		toDB(created), s.next(), toDB(u.PasswordChangedAt), toDB(u.LastLogin)); err != nil {
+		toDB(created), s.next(), toDB(u.PasswordChangedAt), toDB(u.LastLogin),
+		u.TOTPSecret, b2u(u.TOTPEnabled), recovery); err != nil {
 		_ = batch.Abort()
 		return err
 	}

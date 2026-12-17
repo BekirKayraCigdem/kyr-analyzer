@@ -161,6 +161,15 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
               >
                 {t("topbar.changePassword")}
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false);
+                  navigate("/account/security");
+                }}
+              >
+                {t("sec.menu")}
+              </button>
               <button type="button" onClick={logout}>
                 {t("topbar.logout")}
               </button>

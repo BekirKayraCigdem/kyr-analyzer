@@ -98,11 +98,25 @@ const PREFIX: [string, string][] = [
   ["sunucuda dosya bulunamadı: ", "file not found on server: "],
 ];
 
+// Backend'in yeni (İngilizce) iletileri: Türkçe arayüzde gösterilirken çevrilir.
+const TR_FROM_EN: Record<string, string> = {
+  "invalid or expired code": "Kod geçersiz ya da süresi dolmuş",
+  "login expired, sign in again": "Giriş süresi doldu, yeniden giriş yapın",
+  "current password is incorrect": "Mevcut parola hatalı",
+  "invalid code": "Kod geçersiz",
+  "no pending 2FA setup; start setup again": "Bekleyen 2FA kurulumu yok; kurulumu yeniden başlatın",
+  "2FA is already enabled": "2FA zaten açık",
+  "2FA is not enabled": "2FA açık değil",
+  "too many failed attempts, try again later": "Çok fazla başarısız deneme, daha sonra tekrar deneyin",
+  "session not found": "Oturum bulunamadı",
+  "use disable to turn off your own 2FA": "Kendi 2FA'nızı kapatmak için \"Devre dışı bırak\"ı kullanın",
+};
+
 // "k: 1 ile disk toplamı arasında olmalı (en çok N GB)"
 const DISK_RE = /^(.*): 1 ile disk toplamı arasında olmalı \(en çok (\d+) GB\)$/;
 
 export function translateServerMessage(msg: string, lang: Lang): string {
-  if (lang === "tr") return msg;
+  if (lang === "tr") return TR_FROM_EN[msg] ?? msg;
   const exact = EXACT[msg];
   if (exact !== undefined) return exact;
   const m = DISK_RE.exec(msg);

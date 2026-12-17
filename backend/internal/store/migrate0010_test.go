@@ -48,7 +48,8 @@ func TestMigrate0010_0011(t *testing.T) {
 		"users": {"username": "String", "password_hash": "String", "role": "Enum8('yonetici' = 1, 'izleyici' = 2)",
 			"disabled": "UInt8", "deleted": "UInt8", "created_at": "DateTime64(3, 'UTC')",
 			"updated_at": "DateTime64(3, 'UTC')", "password_changed_at": "DateTime64(3, 'UTC')",
-			"last_login": "DateTime64(3, 'UTC')"},
+			"last_login":  "DateTime64(3, 'UTC')",
+			"totp_secret": "String", "totp_enabled": "UInt8", "totp_recovery": "Array(String)"}, // 0020
 		"unknown_senders": {"day": "Date", "source_ip": "IPv6", "devid": "String",
 			"devname": "SimpleAggregateFunction(anyLast, String)", "cnt": "SimpleAggregateFunction(sum, UInt64)",
 			"first_seen": "SimpleAggregateFunction(min, DateTime64(3, 'UTC'))",

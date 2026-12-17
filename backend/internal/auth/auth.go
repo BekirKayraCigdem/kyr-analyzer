@@ -4,11 +4,14 @@ package auth
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,9 +23,11 @@ import (
 const CookieName = "kyr_session"
 
 const (
-	maxFails   = 5
-	failWindow = 15 * time.Minute
-	bcryptCost = 12
+	maxFails = 5
+	// totpUserFails ikinci adımda bir kullanıcı için pencere içinde izin verilen deneme sayısı.
+	totpUserFails = 10
+	failWindow    = 15 * time.Minute
+	bcryptCost    = 12
 )
 
 var (
@@ -30,6 +35,21 @@ var (
 	ErrInvalid = errors.New("kullanıcı adı veya parola hatalı")
 	// ErrRateLimited çok fazla başarısız deneme.
 	ErrRateLimited = errors.New("çok fazla başarısız deneme")
+	// ErrTOTPRequired parola doğru ama ikinci adım (TOTP) gerekiyor; Login bu durumda oturum vermez.
+	ErrTOTPRequired = errors.New("totp code required")
+	// ErrBadCode ikinci adım kodu ya da giriş meydan okuması geçersiz.
+	ErrBadCode = errors.New("invalid or expired code")
+	// ErrChallengeExpired meydan okuma yok, süresi dolmuş, tükenmiş ya da hesap durumu değişmiş; web
+	// parola adımına döner. errors.Is(err, ErrBadCode) de doğrudur.
+	ErrChallengeExpired error = challengeExpired{}
+)
+
+const (
+	challengeTTL      = 5 * time.Minute
+	challengeAttempts = 5
+	pendingTTL        = 10 * time.Minute
+	lastSeenEvery     = time.Minute
+	maxUserAgent      = 256
 )
 
 // Config kimlik doğrulama ayarlarıdır.
@@ -44,6 +64,43 @@ type session struct {
 	username string
 	issued   time.Time
 	exp      time.Time
+	lastSeen time.Time
+	ip, ua   string
+}
+
+// challenge parola doğrulandıktan sonra TOTP kodu bekleyen kısa ömürlü giriş adımıdır.
+type challenge struct {
+	username string
+	pwHash   string // verildiği andaki parola özeti; değişirse geçersiz
+	exp      time.Time
+	attempts int
+}
+
+type pendingSetup struct {
+	secret string
+	exp    time.Time
+}
+
+type stepKey struct {
+	user string
+	step int64
+}
+
+// SessionInfo oturumun dışarıya açılan (tokensiz) özetidir.
+type SessionInfo struct {
+	ID        string
+	Username  string
+	CreatedAt time.Time
+	LastSeen  time.Time
+	IP        string
+	UserAgent string
+	Current   bool
+}
+
+// SessionID tokenın SHA-256 özetinin ilk 16 hex karakteridir.
+func SessionID(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])[:16]
 }
 
 // Auth eşzamanlı kullanım için güvenlidir.
@@ -58,6 +115,11 @@ type Auth struct {
 	users    map[string]User
 	sessions map[string]session     // token -> oturum
 	fails    map[string][]time.Time // IP -> pencere içindeki başarısız deneme zamanları
+
+	challenges map[string]challenge    // token -> TOTP giriş adımı
+	pending    map[string]pendingSetup // kullanıcı -> henüz onaylanmamış TOTP sırrı
+	usedSteps  map[stepKey]struct{}    // kabul edilmiş (kullanıcı, adım) çiftleri: tekrar kullanım engeli
+	gen        uint64                  // SetUser ile artar; eski bir RefreshUsers okumasının önbelleği ezmesini önler
 }
 
 type ctxKey struct{}
@@ -82,6 +144,10 @@ func New(cfg Config, users UserStore, now func() time.Time) *Auth {
 		users:    map[string]User{},
 		sessions: map[string]session{},
 		fails:    map[string][]time.Time{},
+
+		challenges: map[string]challenge{},
+		pending:    map[string]pendingSetup{},
+		usedSteps:  map[stepKey]struct{}{},
 	}
 }
 
@@ -96,6 +162,9 @@ func (a *Auth) Hash(pw string) (string, error) {
 
 // RefreshUsers kullanıcı önbelleğini depodan yeniler.
 func (a *Auth) RefreshUsers(ctx context.Context) error {
+	a.mu.Lock()
+	gen := a.gen
+	a.mu.Unlock()
 	list, err := a.store.ListUsers(ctx)
 	if err != nil {
 		return err
@@ -105,15 +174,26 @@ func (a *Auth) RefreshUsers(ctx context.Context) error {
 		m[u.Username] = u
 	}
 	a.mu.Lock()
-	a.users = m
+	if a.gen == gen { // okuma sırasında SetUser çalıştıysa okuma eskimiş olabilir: ezme
+		a.users = m
+	}
 	now := a.now()
 	for t, s := range a.sessions {
 		if !now.Before(s.exp) {
 			delete(a.sessions, t)
 		}
 	}
+	a.pruneTOTP(now)
 	a.mu.Unlock()
 	return nil
+}
+
+// SetUser kullanıcıyı önbelleğe eşzamanlı yazar (depoya PutUser sonrası); sonraki giriş yeni durumu görür.
+func (a *Auth) SetUser(u User) {
+	a.mu.Lock()
+	a.users[u.Username] = u
+	a.gen++
+	a.mu.Unlock()
 }
 
 // Run önbelleği 30 sn'de bir yeniler; ctx bitince döner.
@@ -171,15 +251,35 @@ func (a *Auth) prune(now time.Time) {
 	}
 }
 
+// LoginResult başarılı parola doğrulamasının sonucudur: Token (oturum) ya da Challenge (TOTP gerekli).
+type LoginResult struct {
+	Token     string
+	Challenge string
+}
+
 // Login bilgileri doğrular ve yeni oturum tokenı döndürür. Kullanıcı adı küçük harfe
-// çevrilir ve kırpılır; devre dışı kullanıcı ErrInvalid alır.
+// çevrilir ve kırpılır; devre dışı kullanıcı ErrInvalid alır. TOTP açık kullanıcı için
+// oturum vermez, ErrTOTPRequired döner (LoginWith ile meydan okuma alınır).
 func (a *Auth) Login(ctx context.Context, user, pass, clientIP string) (string, error) {
+	r, err := a.LoginWith(ctx, user, pass, clientIP, "")
+	if err != nil {
+		return "", err
+	}
+	if r.Challenge != "" {
+		return "", ErrTOTPRequired
+	}
+	return r.Token, nil
+}
+
+// LoginWith Login gibidir; oturuma istemci IP'si ve user agent kaydeder, TOTP açık kullanıcıda
+// Token yerine Challenge döndürür.
+func (a *Auth) LoginWith(ctx context.Context, user, pass, clientIP, userAgent string) (LoginResult, error) {
 	user = NormalizeName(user)
 	a.mu.Lock()
 	a.prune(a.now())
 	if len(a.fails[clientIP]) >= maxFails {
 		a.mu.Unlock()
-		return "", ErrRateLimited
+		return LoginResult{}, ErrRateLimited
 	}
 	// Denemeyi bcrypt'ten önce kilit altında rezerve et; paralel istekler sınırı aşamasın.
 	a.fails[clientIP] = append(a.fails[clientIP], a.now())
@@ -193,63 +293,330 @@ func (a *Auth) Login(ctx context.Context, user, pass, clientIP string) (string, 
 
 	passOK := bcrypt.CompareHashAndPassword(hash, []byte(pass)) == nil
 	if !userOK || !passOK {
-		return "", ErrInvalid
+		return LoginResult{}, ErrInvalid
 	}
 	if a.afterVerify != nil {
 		a.afterVerify()
 	}
 	// bcrypt sürerken kullanıcı devre dışı bırakıldı, silindi ya da parolası değiştirildiyse oturum açma.
 	// Yeniden doğrulama ve oturum üretimi tek kritik bölümde: araya DropSessions/RefreshUsers giremez.
-	token, err := a.revalidateAndIssue(user, u.PasswordHash, clientIP)
+	token, chal, err := a.revalidateAndIssue(user, u.PasswordHash, clientIP, userAgent, false)
 	if err != nil {
-		return "", err
+		return LoginResult{}, err
 	}
+	if chal != "" {
+		// Yalnızca parola doğru: oturum yok, IP sayacı sıfırlanmaz.
+		return LoginResult{Challenge: chal}, nil
+	}
+	a.finishLogin(ctx, user)
+	return LoginResult{Token: token}, nil
+}
+
+// finishLogin son giriş zamanını yazar ve önbelleği günceller.
+func (a *Auth) finishLogin(ctx context.Context, user string) {
 	at := a.now()
 	if err := a.store.TouchLogin(ctx, user, at); err != nil {
 		slog.Warn("son giriş zamanı yazılamadı", "user", user, "err", err)
-	} else {
-		a.mu.Lock()
-		if cu, ok := a.users[user]; ok {
-			cu.LastLogin = at
-			a.users[user] = cu
-		}
-		a.mu.Unlock()
+		return
 	}
-	return token, nil
+	a.mu.Lock()
+	if cu, ok := a.users[user]; ok {
+		cu.LastLogin = at
+		a.users[user] = cu
+	}
+	a.mu.Unlock()
 }
 
 // revalidateAndIssue önbellekteki kullanıcının hâlâ etkin ve aynı parola özetiyle durduğunu
-// doğrular ve aynı a.mu bölümünde oturum açar.
-func (a *Auth) revalidateAndIssue(user, hash, clientIP string) (string, error) {
+// doğrular ve aynı a.mu bölümünde oturum (ya da, TOTP açıksa ve second=false ise meydan okuma) açar.
+func (a *Auth) revalidateAndIssue(user, hash, clientIP, ua string, second bool) (token, chal string, err error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
-		return "", err
+		return "", "", err
 	}
-	token := hex.EncodeToString(b)
+	token = hex.EncodeToString(b)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cur, ok := a.users[user]
 	if !ok || cur.Disabled || cur.PasswordHash != hash {
-		return "", ErrInvalid
+		return "", "", ErrInvalid
 	}
 	now := a.now()
-	a.sessions[token] = session{username: user, issued: now, exp: now.Add(a.cfg.SessionTTL)}
+	if cur.TOTPEnabled && !second {
+		a.pruneTOTP(now)
+		a.challenges[token] = challenge{username: user, pwHash: hash, exp: now.Add(challengeTTL)}
+		return "", token, nil
+	}
+	a.sessions[token] = newSessionRec(user, now, a.cfg.SessionTTL, clientIP, ua)
 	delete(a.fails, clientIP)
+	return token, "", nil
+}
+
+func newSessionRec(user string, now time.Time, ttl time.Duration, ip, ua string) session {
+	if len(ua) > maxUserAgent {
+		ua = ua[:maxUserAgent]
+	}
+	return session{username: user, issued: now, exp: now.Add(ttl), lastSeen: now, ip: ip, ua: ua}
+}
+
+// pruneTOTP süresi dolmuş meydan okuma, bekleyen kurulum ve eski adım kayıtlarını siler. mu tutulmalı.
+func (a *Auth) pruneTOTP(now time.Time) {
+	for t, c := range a.challenges {
+		if !now.Before(c.exp) {
+			delete(a.challenges, t)
+		}
+	}
+	for u, p := range a.pending {
+		if !now.Before(p.exp) {
+			delete(a.pending, u)
+		}
+	}
+	cur := now.Unix() / totpStep
+	for k := range a.usedSteps {
+		if k.step < cur-2 {
+			delete(a.usedSteps, k)
+		}
+	}
+}
+
+// CompleteLogin meydan okuma + kodla girişi tamamlar ve oturum tokenı döndürür. Kod 6 haneli TOTP
+// ya da kurtarma kodudur. Her deneme IP sınırına sayılır; meydan okuma 5 yanlış kodda ya da 5 dakikada
+// geçersiz olur. Kurtarma kodu tüketimi depoya yazar: çağıran kullanıcı yazma kilidini tutmalıdır
+// (eşzamanlı isteklerde kod yalnız bir kez geçer).
+func (a *Auth) CompleteLogin(ctx context.Context, chalToken, code, clientIP, ua string) (string, error) {
+	if err := a.ReserveAttempt(clientIP); err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	now := a.now()
+	c, ok := a.challenges[chalToken]
+	var ukey string
+	if !ok || !now.Before(c.exp) || c.attempts >= challengeAttempts {
+		delete(a.challenges, chalToken)
+		a.mu.Unlock()
+		return "", ErrChallengeExpired
+	}
+	// Kullanıcı başına sayaç: başka hesapların girişleri IP sayacını sıfırlasa da bu sıfırlanmaz.
+	a.prune(now)
+	ukey = "totp:" + c.username
+	if len(a.fails[ukey]) >= totpUserFails {
+		a.mu.Unlock()
+		return "", ErrRateLimited
+	}
+	a.fails[ukey] = append(a.fails[ukey], now)
+	c.attempts++
+	a.challenges[chalToken] = c
+	cur, found := a.users[c.username]
+	if !found || cur.Disabled || !cur.TOTPEnabled || cur.PasswordHash != c.pwHash {
+		delete(a.challenges, chalToken)
+		a.mu.Unlock()
+		return "", ErrChallengeExpired
+	}
+	a.mu.Unlock()
+
+	// Güncel durumu (kurtarma kodları dahil) depodan oku; önbellek eskimiş olabilir.
+	fresh, err := a.freshUser(ctx, c.username)
+	if err != nil {
+		return "", err
+	}
+	if fresh == nil || fresh.Disabled || !fresh.TOTPEnabled || fresh.PasswordHash != c.pwHash {
+		a.dropChallenge(chalToken)
+		return "", ErrChallengeExpired
+	}
+	good, remaining, recovery := a.CheckCode(*fresh, code)
+	if !good {
+		a.mu.Lock()
+		if cc, ok := a.challenges[chalToken]; ok && cc.attempts >= challengeAttempts {
+			delete(a.challenges, chalToken)
+		}
+		a.mu.Unlock()
+		return "", ErrBadCode
+	}
+	if recovery {
+		fresh.TOTPRecovery = remaining
+		if err := a.store.PutUser(ctx, *fresh); err != nil {
+			return "", err
+		}
+		a.mu.Lock()
+		if cu, ok := a.users[c.username]; ok {
+			cu.TOTPRecovery = remaining
+			a.users[c.username] = cu
+		}
+		a.mu.Unlock()
+	}
+	a.dropChallenge(chalToken)
+	token, _, err := a.revalidateAndIssue(c.username, c.pwHash, clientIP, ua, true)
+	if err != nil {
+		return "", ErrBadCode
+	}
+	a.ClearAttempts(ukey)
+	a.finishLogin(ctx, c.username)
 	return token, nil
 }
 
-// NewSession kullanıcı için parolasız yeni oturum açar (parola değişiminden sonra çerez yenilemek için).
-func (a *Auth) NewSession(username string) (string, error) { return a.newSession(username) }
+func (a *Auth) dropChallenge(t string) {
+	a.mu.Lock()
+	delete(a.challenges, t)
+	a.mu.Unlock()
+}
 
-func (a *Auth) newSession(username string) (string, error) {
+func (a *Auth) freshUser(ctx context.Context, name string) (*User, error) {
+	list, err := a.store.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].Username == name {
+			return &list[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// CheckCode kodu kullanıcının TOTP sırrına ya da kurtarma kodlarına karşı doğrular. Kabul edilen
+// TOTP adımı kullanıcı için işaretlenir (tekrar kullanılamaz). Kurtarma kodu eşleşirse recovery=true
+// ve kalan özetler döner; kalıcı yazım çağırana aittir (kilit altında yapmalıdır).
+func (a *Auth) CheckCode(u User, code string) (ok bool, remaining []string, recovery bool) {
+	c := strings.ReplaceAll(strings.TrimSpace(code), " ", "")
+	if isTOTPShape(c) {
+		return a.useStep(u.Username, u.TOTPSecret, c), nil, false
+	}
+	n := normalizeRecovery(code)
+	if len(n) != recoveryLen {
+		return false, nil, false
+	}
+	h := hashRecovery(n)
+	idx := -1
+	for i, s := range u.TOTPRecovery {
+		if subtle.ConstantTimeCompare([]byte(s), []byte(h)) == 1 && idx < 0 {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return false, nil, false
+	}
+	rest := make([]string, 0, len(u.TOTPRecovery)-1)
+	rest = append(rest, u.TOTPRecovery[:idx]...)
+	rest = append(rest, u.TOTPRecovery[idx+1:]...)
+	return true, rest, true
+}
+
+// useStep kodu doğrular ve adımı atomik olarak tüketir.
+func (a *Auth) useStep(user, secret, code string) bool {
+	if secret == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	step, ok := totpMatchStep(secret, code, now.Unix())
+	if !ok {
+		return false
+	}
+	k := stepKey{user, step}
+	if _, used := a.usedSteps[k]; used {
+		return false
+	}
+	a.pruneTOTP(now)
+	a.usedSteps[k] = struct{}{}
+	return true
+}
+
+// BeginTOTPSetup kullanıcı için yeni bekleyen sır üretir (10 dk geçerli, öncekinin yerine geçer).
+func (a *Auth) BeginTOTPSetup(username string) (secret, otpURL string, err error) {
+	secret, err = GenerateTOTPSecret()
+	if err != nil {
+		return "", "", err
+	}
+	a.mu.Lock()
+	a.pending[username] = pendingSetup{secret: secret, exp: a.now().Add(pendingTTL)}
+	a.mu.Unlock()
+	return secret, TOTPURL(username, secret), nil
+}
+
+// PendingTOTPSecret kullanıcının süresi dolmamış bekleyen sırrını döndürür.
+func (a *Auth) PendingTOTPSecret(username string) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p, ok := a.pending[username]
+	if !ok || !a.now().Before(p.exp) {
+		delete(a.pending, username)
+		return "", false
+	}
+	return p.secret, true
+}
+
+// ClearPendingTOTP bekleyen kurulumu siler.
+func (a *Auth) ClearPendingTOTP(username string) {
+	a.mu.Lock()
+	delete(a.pending, username)
+	a.mu.Unlock()
+}
+
+// ListSessions süresi dolmamış oturumları, en son açılan başta olacak biçimde döndürür.
+// all=false ise yalnız username'in oturumları; currentToken'a karşılık gelen Current=true olur.
+func (a *Auth) ListSessions(username string, all bool, currentToken string) []SessionInfo {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	out := []SessionInfo{}
+	for t, s := range a.sessions {
+		if !now.Before(s.exp) || (!all && s.username != username) {
+			continue
+		}
+		out = append(out, SessionInfo{ID: SessionID(t), Username: s.username, CreatedAt: s.issued, LastSeen: s.lastSeen,
+			IP: s.ip, UserAgent: s.ua, Current: t == currentToken})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// RevokeSession public id'li oturumu siler; owner boş değilse yalnız o kullanıcının oturumu silinir.
+// Bulunamazsa false.
+func (a *Auth) RevokeSession(id, owner string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for t, s := range a.sessions {
+		if SessionID(t) == id && (owner == "" || s.username == owner) {
+			delete(a.sessions, t)
+			return true
+		}
+	}
+	return false
+}
+
+// DropOtherSessions keepToken dışındaki tüm oturumları siler.
+func (a *Auth) DropOtherSessions(username, keepToken string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for t, s := range a.sessions {
+		if s.username == username && t != keepToken {
+			delete(a.sessions, t)
+		}
+	}
+}
+
+// NewSession kullanıcı için parolasız yeni oturum açar (parola değişiminden sonra çerez yenilemek için).
+func (a *Auth) NewSession(username string) (string, error) { return a.newSession(username, "", "") }
+
+// NewSessionFrom NewSession gibidir; istemci IP'si ve user agent'ı kaydeder.
+func (a *Auth) NewSessionFrom(username, ip, ua string) (string, error) {
+	return a.newSession(username, ip, ua)
+}
+
+func (a *Auth) newSession(username, ip, ua string) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
 	token := hex.EncodeToString(b)
-	now := a.now()
 	a.mu.Lock()
-	a.sessions[token] = session{username: username, issued: now, exp: now.Add(a.cfg.SessionTTL)}
+	a.sessions[token] = newSessionRec(username, a.now(), a.cfg.SessionTTL, ip, ua)
 	a.mu.Unlock()
 	return token, nil
 }
@@ -263,6 +630,12 @@ func (a *Auth) DropSessions(username string) {
 			delete(a.sessions, t)
 		}
 	}
+	for t, c := range a.challenges {
+		if c.username == username {
+			delete(a.challenges, t)
+		}
+	}
+	delete(a.pending, username)
 }
 
 // Logout oturumu siler.
@@ -285,6 +658,10 @@ func (a *Auth) lookup(token string) (User, bool) {
 	if !a.now().Before(s.exp) || !found || u.Disabled || s.issued.Before(u.PasswordChangedAt) {
 		delete(a.sessions, token)
 		return User{}, false
+	}
+	if now := a.now(); now.Sub(s.lastSeen) >= lastSeenEvery {
+		s.lastSeen = now
+		a.sessions[token] = s
 	}
 	return u, true
 }
@@ -384,3 +761,8 @@ func (a *Auth) ClearAttempts(key string) {
 	delete(a.fails, key)
 	a.mu.Unlock()
 }
+
+type challengeExpired struct{}
+
+func (challengeExpired) Error() string        { return "login expired, sign in again" }
+func (challengeExpired) Is(target error) bool { return target == ErrBadCode }

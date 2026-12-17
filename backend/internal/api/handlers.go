@@ -47,7 +47,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "geçersiz istek gövdesi")
 		return
 	}
-	token, err := s.Auth.Login(r.Context(), body.Username, body.Password, auth.ClientIP(r))
+	res, err := s.Auth.LoginWith(r.Context(), body.Username, body.Password, auth.ClientIP(r), r.UserAgent())
 	switch {
 	case errors.Is(err, auth.ErrInvalid):
 		writeError(w, http.StatusUnauthorized, auth.ErrInvalid.Error())
@@ -55,8 +55,11 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "çok fazla başarısız deneme, daha sonra tekrar deneyin")
 	case err != nil:
 		s.fail(w, r, err)
+	case res.Challenge != "":
+		// Parola doğru ama 2FA açık: çerez yok, yalnız meydan okuma.
+		writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"totp_required": true, "challenge": res.Challenge}})
 	default:
-		s.Auth.SetCookie(w, token)
+		s.Auth.SetCookie(w, res.Token)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -71,7 +74,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) me(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.FromContext(r.Context())
-	writeJSON(w, http.StatusOK, envelope{Data: map[string]string{"username": u.Username, "role": string(u.Role)}})
+	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"username": u.Username, "role": string(u.Role), "totp_enabled": u.TOTPEnabled}})
 }
 
 // parseLimit boş değer için def, geçersiz için *query.Error döndürür.

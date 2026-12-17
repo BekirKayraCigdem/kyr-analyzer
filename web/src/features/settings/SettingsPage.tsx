@@ -15,11 +15,12 @@ import { DiskStatus } from "./DiskStatus";
 import { AlertsTab } from "./AlertsTab";
 import { StorageTab } from "./StorageTab";
 import { BackupsTab } from "./BackupsTab";
+import { AdminSessions } from "./AdminSessions";
 import { UsersPage } from "../users/UsersPage";
 import { GeoipSection } from "./GeoipSection";
 import { SettingsForm } from "./SettingsForm";
 
-type Tab = "general" | "storage" | "users" | "backups" | "alerts";
+type Tab = "general" | "storage" | "users" | "backups" | "alerts" | "sessions";
 
 // Genel sekmesinin bölümleri: sol alt gezinti her birine odak taşır (ve görünür alana kaydırır).
 const SECTIONS: { id: string; label: TKey; icon: LucideIcon; adminOnly?: boolean }[] = [
@@ -67,7 +68,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const { isAdmin, isViewer } = useMe();
   const [search, setSearch] = useSearchParams();
   const q = search.get("tab");
-  const tab: Tab = q === "general" || q === "storage" || q === "users" || q === "backups" || q === "alerts" ? q : initialTab; // sekme URL'de tutulur (?tab=)
+  const tab: Tab = q === "general" || q === "storage" || q === "users" || q === "backups" || q === "alerts" || q === "sessions" ? q : initialTab; // sekme URL'de tutulur (?tab=)
   const setTab = (t: Tab) =>
     setSearch((prev) => {
       const p = new URLSearchParams(prev);
@@ -115,12 +116,14 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
           {tabBtn("users", "nav.sub.users")}
           {tabBtn("backups", "nav.sub.backups")}
           {tabBtn("alerts", "nav.sub.alerts")}
+          {tabBtn("sessions", "nav.sub.sessions")}
         </AdminOnly>
       </div>
       {active === "storage" && <StorageTab onOpenRetention={() => setTab("general")} />}
       {active === "users" && <UsersPage />}
       {active === "backups" && <BackupsTab />}
       {active === "alerts" && <AlertsTab />}
+      {active === "sessions" && <AdminSessions />}
       {active === "general" && (
         <div className="grid gap-4 md:grid-cols-[200px_minmax(0,1fr)]">
           <SubNav visible={visible} />

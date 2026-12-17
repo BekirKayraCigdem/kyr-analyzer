@@ -280,7 +280,7 @@ func TestAuthFlow(t *testing.T) {
 	}
 	ck := w.Result().Cookies()[0]
 	w = e.do("GET", "/api/auth/me", "", "", ck)
-	if w.Code != 200 || w.Body.String() != `{"data":{"role":"yonetici","username":"admin"}}` {
+	if w.Code != 200 || w.Body.String() != `{"data":{"role":"yonetici","totp_enabled":false,"username":"admin"}}` {
 		t.Fatalf("me: %d %s", w.Code, w.Body)
 	}
 	if w = e.do("POST", "/api/auth/logout", "", "", ck); w.Code != 204 {

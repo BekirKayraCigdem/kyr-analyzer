@@ -123,14 +123,19 @@ export type SettingsState = { values: Record<string, unknown>; applied: Record<s
 export type Rule = { type: string; subtype: string; action: string };
 
 export type Role = "yonetici" | "izleyici";
-export type Me = { username: string; role: Role };
+export type Me = { username: string; role: Role; totp_enabled?: boolean };
 export type UserRow = {
   username: string;
   role: Role;
   disabled: boolean;
   created_at: number;
   last_login: number;
+  totp_enabled?: boolean;
 };
+
+// Oturum: zaman damgaları unix milisaniye (sayı); token hiç açığa çıkmaz (id = özetin ilk 16 hex karakteri).
+export type SessionRow = { id: string; created_at: number; last_seen: number; ip: string; user_agent: string; current: boolean };
+export type AdminSessionRow = SessionRow & { username: string };
 
 export type UpdateCommit = { hash: string; date: string | null; subject: string };
 export type UpdateJobName = "check" | "update" | "backup";

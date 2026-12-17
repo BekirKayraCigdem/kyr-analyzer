@@ -90,4 +90,82 @@ describe("LoginPage", () => {
     fill();
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/$/));
   });
+
+  describe("iki adımlı giriş", () => {
+    const CH = "a".repeat(64);
+    // Sözleşme: parola doğruysa 200 {"data":{"totp_required":true,"challenge"}}; çerez yalnız /login/totp ile gelir.
+    function fake(opts: { code?: string; expired?: boolean } = {}) {
+      const calls: { url: string; body: Record<string, unknown> }[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          calls.push({ url, body });
+          if (url === "/api/auth/login") {
+            if (typeof body.username !== "string" || typeof body.password !== "string") return new Response(JSON.stringify({ error: "bad body" }), { status: 400 });
+            return new Response(JSON.stringify({ data: { totp_required: true, challenge: CH } }), { status: 200 });
+          }
+          if (url === "/api/auth/login/totp") {
+            if (body.challenge !== CH || typeof body.code !== "string") return new Response(JSON.stringify({ error: "bad body" }), { status: 400 });
+            if (opts.expired) return new Response(JSON.stringify({ error: "login expired, sign in again" }), { status: 401 });
+            if (body.code === (opts.code ?? "123456")) return new Response(null, { status: 204 });
+            return new Response(JSON.stringify({ error: "invalid or expired code" }), { status: 401 });
+          }
+          return new Response(null, { status: 404 });
+        }),
+      );
+      return calls;
+    }
+
+    it("parola -> kod adımı -> kod gönderilir -> yönlendirir", async () => {
+      const calls = fake();
+      setup("/login?next=%2Flogs");
+      fill();
+      const code = await screen.findByLabelText("Kod");
+      expect(screen.getByText("Doğrulama uygulamanızdaki 6 haneli kodu girin")).toBeInTheDocument();
+      expect(code).toHaveAttribute("autocomplete", "one-time-code");
+      expect(screen.queryByTestId("where")).toBeNull(); // henüz yönlenmedi
+      fireEvent.change(code, { target: { value: "123456" } });
+      fireEvent.click(screen.getByRole("button", { name: "Doğrula" }));
+      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/logs"));
+      expect(calls.map((c) => c.url)).toEqual(["/api/auth/login", "/api/auth/login/totp"]);
+      expect(calls[1].body).toEqual({ challenge: CH, code: "123456" });
+    });
+
+    it("kurtarma kodu yolu", async () => {
+      const calls = fake({ code: "abcde-fghjk" });
+      setup();
+      fill();
+      await screen.findByLabelText("Kod");
+      fireEvent.click(screen.getByRole("button", { name: "Kurtarma kodu kullan" }));
+      fireEvent.change(await screen.findByLabelText("Kurtarma kodu"), { target: { value: "abcde-fghjk" } });
+      fireEvent.click(screen.getByRole("button", { name: "Doğrula" }));
+      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/$/));
+      expect(calls[1].body).toEqual({ challenge: CH, code: "abcde-fghjk" });
+    });
+
+    it("meydan okuma süresi dolunca parola adımına döner ve mesaj gösterir", async () => {
+      fake({ expired: true });
+      setup();
+      fill();
+      fireEvent.change(await screen.findByLabelText("Kod"), { target: { value: "123456" } });
+      fireEvent.click(screen.getByRole("button", { name: "Doğrula" }));
+      expect(await screen.findByLabelText("Parola")).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent("Giriş süresi doldu");
+      expect(screen.queryByTestId("where")).toBeNull();
+    });
+
+    it("yanlış kodda hata gösterir, yönlenmez; geri bağlantısı ilk adıma döner", async () => {
+      fake();
+      setup();
+      fill();
+      fireEvent.change(await screen.findByLabelText("Kod"), { target: { value: "999999" } });
+      fireEvent.click(screen.getByRole("button", { name: "Doğrula" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Kod geçersiz ya da süresi dolmuş");
+      expect(screen.queryByTestId("where")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Girişe dön" }));
+      expect(await screen.findByLabelText("Parola")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
 });
