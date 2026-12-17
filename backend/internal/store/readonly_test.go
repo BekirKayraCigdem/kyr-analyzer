@@ -22,7 +22,7 @@ func TestReadonlyAPIConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn, err := Open(ctx, Options{
-		Addr: os.Getenv("KYR_TEST_CLICKHOUSE"), Database: db, User: "kyr", Password: os.Getenv("CLICKHOUSE_PASSWORD"),
+		Addr: os.Getenv("KYR_TEST_CLICKHOUSE"), Database: db, User: testUser(), Password: os.Getenv("CLICKHOUSE_PASSWORD"),
 		Settings: clickhouse.Settings{
 			"max_execution_time":                 17,
 			"max_memory_usage":                   1 << 30,

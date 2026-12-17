@@ -35,7 +35,7 @@ func TestJanitor_ArchiveRestorePinRelease(t *testing.T) {
 		}
 	}
 	db := NewCHStore(conn)
-	arch := NewCHArchiver(conn)
+	arch := testArchiver(t, conn)
 	j := NewJanitor(db, func(context.Context) (uint64, error) { return 0, nil }, nil, nil)
 	j.RawDays = func(context.Context) (int64, error) { return 4, nil } // 6 ve 5 gün önce dolar
 	j.Archiver, j.Pinned = arch, arch.Pinned
@@ -150,6 +150,20 @@ func TestJanitor_ArchiveRestorePinRelease(t *testing.T) {
 	}
 }
 
+// testArchiver arşivleri Disk('backups') altında test veritabanına özel bir dizine yazar
+// (test/<veritabanı>/archive/): aynı ClickHouse'u paylaşan üretim arşivleriyle (archive/logs-<gün>.zip)
+// ve önceki test koşularıyla çakışmaz.
+func testArchiver(t *testing.T, conn driver.Conn) *CHArchiver {
+	t.Helper()
+	var db string
+	if err := conn.QueryRow(context.Background(), "SELECT currentDatabase()").Scan(&db); err != nil {
+		t.Fatal(err)
+	}
+	a := NewCHArchiver(conn)
+	a.dir = "test/" + db + "/archive/"
+	return a
+}
+
 // seedDay logs'a n satır yazar. Arşiv dosyaları (archive/logs-<id>.zip) testler arasında aynı diski paylaşır;
 // bu yüzden her test kendine ait mutlak bir gün (YYYYMMDD) kullanır; "" canlı veri için dünü verir.
 func seedDay(t *testing.T, conn driver.Conn, day string, n int) (id string) {
@@ -174,7 +188,7 @@ func TestArchive_RestoreAfterCodecChange(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
 	id := seedDay(t, conn, "20250110", 400)
-	arch := NewCHArchiver(conn)
+	arch := testArchiver(t, conn)
 	if err := arch.Archive(ctx, id); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +217,7 @@ func TestArchive_ConcurrentRestoreNoDuplicates(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
 	id := seedDay(t, conn, "20250111", 2000)
-	arch := NewCHArchiver(conn)
+	arch := testArchiver(t, conn)
 	if err := arch.Archive(ctx, id); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +257,7 @@ func TestArchive_ExistingFileWithoutRecordIsError(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
 	id := seedDay(t, conn, "20250112", 100)
-	arch := NewCHArchiver(conn)
+	arch := testArchiver(t, conn)
 	if err := arch.Archive(ctx, id); err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +289,7 @@ func TestArchive_DeleteRefusedWhileActive(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
 	id := seedDay(t, conn, "20250113", 100)
-	arch := NewCHArchiver(conn)
+	arch := testArchiver(t, conn)
 	if err := arch.Archive(ctx, id); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +303,7 @@ func TestJanitor_ExpiredPinRearchivesAndUnpins(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
 	id := seedDay(t, conn, "20250114", 100)
-	arch := NewCHArchiver(conn)
+	arch := testArchiver(t, conn)
 	if err := arch.Archive(ctx, id); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +330,7 @@ func TestJanitor_CapCountsArchivesIntegration(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
 	old, newer := seedDay(t, conn, "20250115", 300), seedDay(t, conn, "20250116", 300)
-	arch := NewCHArchiver(conn)
+	arch := testArchiver(t, conn)
 	for _, id := range []string{old, newer} {
 		if err := arch.Archive(ctx, id); err != nil {
 			t.Fatal(err)

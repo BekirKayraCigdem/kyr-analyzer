@@ -14,6 +14,18 @@ import (
 	"kyr-analyzer/backend/migrations"
 )
 
+// testUser entegrasyon testlerinin ClickHouse kullanıcısıdır: KYR_TEST_CLICKHOUSE_USER, yoksa
+// CLICKHOUSE_USER, yoksa kyr. Yerel (Docker'sız) kurulumda install.sh --dev yalnız kyr_test_*
+// veritabanlarına yetkili kyr_test kullanıcısını açar.
+func testUser() string {
+	for _, k := range []string{"KYR_TEST_CLICKHOUSE_USER", "CLICKHOUSE_USER"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return "kyr"
+}
+
 func newTestDB(t *testing.T) driver.Conn {
 	t.Helper()
 	addr := os.Getenv("KYR_TEST_CLICKHOUSE")
@@ -23,7 +35,7 @@ func newTestDB(t *testing.T) driver.Conn {
 	pass := os.Getenv("CLICKHOUSE_PASSWORD")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	admin, err := store.Open(ctx, store.Options{Addr: addr, Database: "default", User: "kyr", Password: pass})
+	admin, err := store.Open(ctx, store.Options{Addr: addr, Database: "default", User: testUser(), Password: pass})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +51,7 @@ func newTestDB(t *testing.T) driver.Conn {
 		_ = admin.Exec(c, "DROP DATABASE IF EXISTS "+name+" SYNC")
 		_ = admin.Close()
 	})
-	conn, err := store.Open(ctx, store.Options{Addr: addr, Database: name, User: "kyr", Password: pass})
+	conn, err := store.Open(ctx, store.Options{Addr: addr, Database: name, User: testUser(), Password: pass})
 	if err != nil {
 		t.Fatal(err)
 	}

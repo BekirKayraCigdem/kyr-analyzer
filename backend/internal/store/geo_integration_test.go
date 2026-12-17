@@ -26,7 +26,7 @@ func geoReader(t *testing.T) (*Reader, driver.Conn, func() query.Filter) {
 	var db string
 	q1(t, ctx, conn, "SELECT currentDatabase()", &db)
 	r := NewReader(conn)
-	if err := r.EnsureGeoDicts(ctx, db, "kyr", os.Getenv("CLICKHOUSE_PASSWORD")); err != nil {
+	if err := r.EnsureGeoDicts(ctx, db, testUser(), os.Getenv("CLICKHOUSE_PASSWORD")); err != nil {
 		t.Fatal(err)
 	}
 	return r, conn, func() query.Filter {
@@ -374,7 +374,7 @@ func TestImportGeo_PerQuerySettingsAndMatchingDict(t *testing.T) {
 	defer cancel()
 	var db string
 	q1(t, ctx, conn0, "SELECT currentDatabase()", &db)
-	small, err := Open(ctx, Options{Addr: os.Getenv("KYR_TEST_CLICKHOUSE"), Database: db, User: "kyr", Password: os.Getenv("CLICKHOUSE_PASSWORD"),
+	small, err := Open(ctx, Options{Addr: os.Getenv("KYR_TEST_CLICKHOUSE"), Database: db, User: testUser(), Password: os.Getenv("CLICKHOUSE_PASSWORD"),
 		Settings: clickhouse.Settings{"max_execution_time": 1, "max_memory_usage": 64 << 20}})
 	if err != nil {
 		t.Fatal(err)
@@ -439,7 +439,7 @@ func TestBackupExcludesGeoDictsAndStage(t *testing.T) {
 	}
 	var except string
 	for _, l := range strings.Split(string(mk), "\n") {
-		if i := strings.Index(l, "BACKUP DATABASE kyr "); i >= 0 {
+		if i := strings.Index(l, "BACKUP DATABASE $(CH_DB) "); i >= 0 {
 			if j := strings.Index(l, " EXCEPT TABLES "); j >= 0 {
 				k := strings.Index(l, " TO Disk")
 				except = l[j:k]

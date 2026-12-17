@@ -115,17 +115,18 @@ func isCHCode(err error, code int32) bool {
 // CHArchiver Archiver'ın ClickHouse uygulamasıdır.
 type CHArchiver struct {
 	conn  driver.Conn
+	dir   string // Disk('backups') altındaki arşiv dizini; üretimde "archive/" (testler veritabanına özel alt dizin kullanır)
 	now   func() time.Time
 	locks idLock // eşzamanlı restore/release'e karşı
 }
 
 func NewCHArchiver(conn driver.Conn) *CHArchiver {
-	return &CHArchiver{conn: conn, now: time.Now}
+	return &CHArchiver{conn: conn, dir: "archive/", now: time.Now}
 }
 
 var _ Archiver = (*CHArchiver)(nil)
 
-func archivePath(id string) string { return "archive/logs-" + id + ".zip" }
+func (a *CHArchiver) archivePath(id string) string { return a.dir + "logs-" + id + ".zip" }
 
 func (a *CHArchiver) db(ctx context.Context) (string, error) {
 	var d string
@@ -160,7 +161,7 @@ func (a *CHArchiver) Archive(ctx context.Context, id string) error {
 		return err
 	}
 	// id doğrulandı (8 rakam); db ClickHouse'tan gelir.
-	q := fmt.Sprintf("BACKUP TABLE `%s`.logs PARTITIONS '%s' TO Disk('backups','%s')", db, id, archivePath(id))
+	q := fmt.Sprintf("BACKUP TABLE `%s`.logs PARTITIONS '%s' TO Disk('backups','%s')", db, id, a.archivePath(id))
 	var bid, status string
 	err = a.conn.QueryRow(ctx, q).Scan(&bid, &status)
 	switch {
@@ -178,7 +179,7 @@ func (a *CHArchiver) Archive(ctx context.Context, id string) error {
 		if ok, herr := a.has(ctx, id); herr == nil && ok {
 			return nil
 		}
-		return fmt.Errorf("archive %s: %w: %s", id, ErrExists, archivePath(id))
+		return fmt.Errorf("archive %s: %w: %s", id, ErrExists, a.archivePath(id))
 	default:
 		return fmt.Errorf("archive %s: %w", id, err)
 	}
@@ -209,7 +210,7 @@ func (a *CHArchiver) Restore(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	q := fmt.Sprintf("RESTORE TABLE `%s`.logs PARTITIONS '%s' FROM Disk('backups','%s') SETTINGS allow_non_empty_tables=1, allow_different_table_def=1", db, id, archivePath(id))
+	q := fmt.Sprintf("RESTORE TABLE `%s`.logs PARTITIONS '%s' FROM Disk('backups','%s') SETTINGS allow_non_empty_tables=1, allow_different_table_def=1", db, id, a.archivePath(id))
 	var bid, status string
 	if err := a.conn.QueryRow(ctx, q).Scan(&bid, &status); err != nil {
 		if isCHCode(err, codeBackupNotFound) {
