@@ -1,43 +1,93 @@
 #!/usr/bin/env bash
-# kyr-analyzer tek komutla kurulum betiği (Ubuntu 22.04 / 24.04).
+# kyr-analyzer tek komutla kurulum betiği (Ubuntu 22.04 / 24.04, amd64/arm64) — Docker kullanmaz.
 #
-# Kullanım:
-#   sudo bash install.sh git@github.com:<kullanici>/<repo>.git [--dry-run] [--no-docker-install]
-#                        [--tls off|internal|acme] [--domain <ad>] [--email <eposta>]
+# Tek komut (özel repo, salt okunur fine-grained GitHub token ile):
+#   curl -fsSL -H "Authorization: Bearer <TOKEN>" \
+#     https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh \
+#     | sudo KYR_GITHUB_TOKEN=<TOKEN> bash
+# Seçenek vermek için: ... | sudo KYR_GITHUB_TOKEN=<TOKEN> bash -s -- --tls internal
+#
+# Diğer kullanımlar:
+#   sudo bash install.sh [REPO] [seçenekler]
+#     REPO: https://github.com/<kullanici>/<repo>.git (varsayılan: BekirKayraCigdem/kyr-analyzer)
+#           git@github.com:<kullanici>/<repo>.git     (deploy key akışı: anahtar üretilir, GitHub'a eklenir)
+#           /yerel/yol veya file:///yerel/yol        (test: yerel bir git deposundan kurar)
 #
 # Ortam değişkenleri:
-#   KYR_REPO                repo adresi ($1 yerine)
-#   KYR_DIR                 kurulum dizini (varsayılan /opt/kyr-analyzer)
-#   KYR_ADMIN_PASSWORD      TTY yokken yönetici parolası (yoksa rastgele üretilir)
-#   KYR_OS_RELEASE          os-release dosya yolu (test için)
-#   KYR_SSH_DIR             ssh dizini (varsayılan /root/.ssh)
+#   KYR_GITHUB_TOKEN    özel repo için token (yalnız root okuyabilen /etc/kyr-analyzer/git-credentials'a yazılır)
+#   KYR_REPO            repo adresi ($1 yerine)
+#   KYR_BRANCH          izlenen dal (--branch yerine; varsayılan main)
+#   KYR_DIR             kod dizini (varsayılan /opt/kyr-analyzer)
+#   KYR_ADMIN_PASSWORD  TTY yokken yönetici parolası (yoksa rastgele üretilir ve bir kez gösterilir)
+#   KYR_OS_RELEASE      os-release dosya yolu (test için)
+#   KYR_SSH_DIR         ssh dizini (varsayılan /root/.ssh; deploy key akışı)
 #
-# Her adım idempotenttir: kurulu sunucuda yeniden çalıştırmak yalnızca günceller/onarır,
-# hiçbir şeyi silmez (git reset/clean yok, mevcut .env'e dokunulmaz).
+# Kurulan: ClickHouse 26.3 (resmi apt deposu, sürüm sabitli), Caddy 2 (resmi apt deposu), derleme için
+# Go ve Node.js (SHA-256 doğrulamalı arşivler, /usr/local), kyr-collector/kyr-api systemd servisleri
+# (kyr kullanıcısı), host ajanı (panelden güncelleme/yedek) ve kyr-admin komutu.
+#
+# Her adım idempotenttir: kurulu sunucuda yeniden çalıştırmak yalnızca günceller/onarır; veriyi silmez,
+# mevcut kyr.env/agent.env/users.d parolalarını yeniden üretmez veya ezmez (git reset/clean yok).
 set -euo pipefail
 
-TOTAL_STEPS=11
+TOTAL_STEPS=12
 KYR_DIR="${KYR_DIR:-/opt/kyr-analyzer}"
+KYR_ETC="${KYR_ETC:-/etc/kyr-analyzer}"
+KYR_LIB="${KYR_LIB:-/usr/local/lib/kyr-analyzer}"
+KYR_DATA="${KYR_DATA:-/var/lib/kyr-analyzer}"
+KYR_CACHE="${KYR_CACHE:-/var/cache/kyr-analyzer}"
+CH_ETC="${KYR_CH_ETC:-/etc/clickhouse-server}"
 OS_RELEASE="${KYR_OS_RELEASE:-/etc/os-release}"
 SSH_DIR="${KYR_SSH_DIR:-/root/.ssh}"
+ENV_FILE="$KYR_ETC/kyr.env"
+AGENT_ENV_FILE="$KYR_ETC/agent.env"
+TEST_ENV_FILE="$KYR_ETC/test.env"
+CRED_FILE="$KYR_ETC/git-credentials"
 DEPLOY_KEY="$SSH_DIR/kyr_deploy"
 SSH_ALIAS="github-kyr"
-DAEMON_JSON="${KYR_DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}"
-AGENT_ENV_FILE="${KYR_AGENT_ENV_FILE:-/etc/kyr-analyzer/agent.env}"
-API_UID=1000
+SERVICE_USER=kyr
+BUILD_USER=kyr-build
+DEFAULT_REPO="https://github.com/BekirKayraCigdem/kyr-analyzer.git"
 APT_OPTS=(-o DPkg::Lock::Timeout=300)
-# GitHub'ın yayımladığı ed25519 host anahtarı (ilk bağlantıda körü körüne güvenmemek için sabitlendi).
+KEYRINGS=/etc/apt/keyrings
+
+# --- Sabitlenmiş sürümler ve doğrulama değerleri ----------------------------------
+# ClickHouse: resmi depo, 26.3.* (preferences.d ile sabit + apt-mark hold). Anahtar parmak izi doğrulanır.
+CH_SERIES=26.3
+CH_KEY_URL=https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key
+CH_KEY_FPR=3A9EA1193A97B548BE1457D48919F6BD2B48D754
+CH_PACKAGES=(clickhouse-server clickhouse-client clickhouse-common-static)
+# Caddy 2: resmi Cloudsmith deposu.
+CADDY_KEY_URL=https://dl.cloudsmith.io/public/caddy/stable/gpg.key
+CADDY_KEY_FPR=65760C51EDEA2017CEA2CA15155B6D79CA56EA34
+# Go: backend/go.mod "go 1.27" satırının en son yaması (go.dev/dl SHA-256 değerleri).
+GO_VERSION=1.27.5
+GO_SHA256_amd64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+GO_SHA256_arm64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
+# Node.js 22 LTS (yalnız web derlemesi; sürümün SHASUMS256.txt dosyasıyla doğrulanır).
+NODE_VERSION=22.24.0
+GOROOT_DIR=/usr/local/go
+NODE_DIR=/usr/local/lib/nodejs
+# GitHub'ın yayımladığı ed25519 host anahtarı (deploy key akışı; ilk bağlantıda körü körüne güvenmemek için).
 # Kaynak: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
 GITHUB_HOST_KEY='github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
 
 DRY_RUN=0
-DOCKER_INSTALL=1
+DEV=0
+INTERACTIVE=0
 REPO_URL=""
+REPO_EXPLICIT=0
+REPO_KIND=""
+BRANCH="${KYR_BRANCH:-main}"
 CODENAME=""
+ARCH=""
+GITHUB_TOKEN=""
 GENERATED_PASSWORD=""
+RELEASE_SHA=""
 TLS_MODE=off
 TLS_DOMAIN=""
 TLS_EMAIL=""
+CH_RESTART=0
 
 log()  { printf '%s\n' "$*"; }
 warn() { printf '%s\n' "$*" >&2; }
@@ -55,21 +105,23 @@ run() {
   fi
 }
 
-# run_ok: run gibi, ama hata (ör. eşleşen kayıt yok) betiği durdurmaz.
+# run_ok: run gibi, ama hata betiği durdurmaz.
 run_ok() {
   if [ "$DRY_RUN" -eq 1 ]; then run "$@"; else "$@" || true; fi
 }
 
-# run_in <dizin> <komut...>: dizine geçerek çalıştırır.
-run_in() {
-  local dir=$1
-  shift
+# note: --dry-run'da yapılacak işi açıklar.
+note() { printf '  + %s\n' "$*"; }
+
+# write_file <yol> <mod> <içerik>: dosyayı atomik yazar; --dry-run'da yalnızca gösterir (sırlar için kullanmayın).
+write_file() {
   if [ "$DRY_RUN" -eq 1 ]; then
-    printf '  + (cd %q && ' "$dir"
-    printf '%q ' "$@"
-    printf ')\n'
+    printf '  + yaz %q (%s): %s\n' "$1" "$2" "$3"
   else
-    (cd "$dir" && "$@")
+    install -d -m 0755 "$(dirname "$1")"
+    printf '%s\n' "$3" > "$1.tmp"
+    chmod "$2" "$1.tmp"
+    mv -f "$1.tmp" "$1"
   fi
 }
 
@@ -77,19 +129,29 @@ rand_hex() { # rand_hex <bayt>
   od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
 }
 
+sha256_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+
 usage() {
   cat <<USAGE
-Kullanım: sudo bash install.sh git@github.com:<kullanici>/<repo>.git [seçenekler]
+Kullanım: sudo bash install.sh [REPO] [seçenekler]
+          curl ... install.sh | sudo KYR_GITHUB_TOKEN=<token> bash -s -- [seçenekler]
+
+REPO (varsayılan: $DEFAULT_REPO):
+  https://github.com/<kullanici>/<repo>.git   (özel repo: KYR_GITHUB_TOKEN ile)
+  git@github.com:<kullanici>/<repo>.git       (deploy key akışı)
+  /yerel/yol | file:///yerel/yol              (test için yerel git deposu)
 
 Seçenekler:
-  --dry-run             Komutları çalıştırmadan yalnızca yazdırır
-  --no-docker-install   Docker'ın kurulu olduğunu varsayar, kurmaz
-  --tls MOD             HTTPS modu: off (varsayılan), internal (Caddy iç CA), acme (Let's Encrypt)
-  --domain AD           internal/acme için alan adı (internal'da varsayılan: sunucunun ilk IP'si)
-  --email EPOSTA        acme için Let's Encrypt e-postası
-  -h, --help            Bu yardım
+  --dry-run        Komutları çalıştırmadan yalnızca yazdırır (hiçbir şey yazılmaz)
+  --tls MOD        HTTPS modu: off (varsayılan), internal (Caddy iç CA), acme (Let's Encrypt)
+  --domain AD      internal/acme için alan adı (internal'da varsayılan: sunucunun ilk IP'si)
+  --email EPOSTA   acme için Let's Encrypt e-postası
+  --branch DAL     izlenecek dal (varsayılan: main)
+  --dev            Geliştirici kurulumu: kyr_test ClickHouse kullanıcısı (make test-integration),
+                   gcc (go test -race) ve Go/Node PATH'e eklenir
+  -h, --help       Bu yardım
 
-Ortam: KYR_REPO, KYR_DIR (varsayılan /opt/kyr-analyzer), KYR_ADMIN_PASSWORD
+Ortam: KYR_GITHUB_TOKEN, KYR_REPO, KYR_BRANCH, KYR_DIR (varsayılan /opt/kyr-analyzer), KYR_ADMIN_PASSWORD
 USAGE
 }
 
@@ -97,10 +159,12 @@ parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --dry-run) DRY_RUN=1 ;;
-      --no-docker-install) DOCKER_INSTALL=0 ;;
+      --dev) DEV=1 ;;
       --tls) [ $# -ge 2 ] || die "--tls için değer gerekli"; TLS_MODE=$2; shift ;;
       --domain) [ $# -ge 2 ] || die "--domain için değer gerekli"; TLS_DOMAIN=$2; shift ;;
       --email) [ $# -ge 2 ] || die "--email için değer gerekli"; TLS_EMAIL=$2; shift ;;
+      --branch) [ $# -ge 2 ] || die "--branch için değer gerekli"; BRANCH=$2; shift ;;
+      --no-docker-install) die "--no-docker-install kaldırıldı: kurulum artık Docker kullanmıyor" ;;
       -h|--help) usage; exit 0 ;;
       -*) usage >&2; die "bilinmeyen seçenek: $1" ;;
       *)
@@ -110,7 +174,9 @@ parse_args() {
     esac
     shift
   done
-  [ -n "$REPO_URL" ] || REPO_URL="${KYR_REPO:-}"
+  if [ -z "$REPO_URL" ] && [ -n "${KYR_REPO:-}" ]; then REPO_URL=$KYR_REPO; fi
+  if [ -n "$REPO_URL" ]; then REPO_EXPLICIT=1; fi
+  [[ "$BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]] || die "geçersiz dal adı: '$BRANCH'"
   validate_tls
 }
 
@@ -131,28 +197,26 @@ validate_tls() {
   [[ -z "$TLS_EMAIL" || "$TLS_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || die "geçersiz --email: '$TLS_EMAIL'"
 }
 
-# ensure_tls_env <.env>: KYR_TLS_MODE/DOMAIN/EMAIL yalnızca eksikse eklenir (mevcut değer ezilmez).
-ensure_tls_env() {
-  local envf=$1 key val
-  for key in KYR_TLS_MODE KYR_TLS_DOMAIN KYR_TLS_EMAIL; do
-    case $key in
-      KYR_TLS_MODE) val=$TLS_MODE ;;
-      KYR_TLS_DOMAIN) val=$TLS_DOMAIN ;;
-      *) val=$TLS_EMAIL ;;
-    esac
-    if [ "$DRY_RUN" -eq 1 ]; then
-      printf '  + .env'"'"'de yoksa eklenir: %s=%s\n' "$key" "$val"
-    elif ! grep -q "^$key=" "$envf"; then
-      printf '%s=%s\n' "$key" "$val" >> "$envf"
-    fi
-  done
+# classify_repo: REPO_URL'i doğrular, REPO_KIND'ı (ssh|https|local) belirler, https'i .git ile normalleştirir.
+classify_repo() {
+  local u=$REPO_URL
+  if [[ "$u" =~ ^git@github\.com:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.git$ ]]; then
+    REPO_KIND=ssh
+  elif [[ "$u" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+    REPO_KIND=https
+    [[ "$u" == *.git ]] || REPO_URL="$u.git"
+  elif [[ "$u" =~ ^(file://)?/[A-Za-z0-9._/-]+$ ]]; then
+    REPO_KIND=local
+  else
+    die "geçersiz repo adresi: '$u' (beklenen: https://github.com/<kullanici>/<repo>.git, git@github.com:<kullanici>/<repo>.git veya yerel yol)"
+  fi
 }
 
-# Adım 1: root + Ubuntu + repo adresi doğrulaması
+# Adım 1: root, Ubuntu sürümü, mimari, systemd, repo adresi, token
 preflight() {
-  step 1 "Ön kontroller (root, Ubuntu sürümü, repo adresi)"
+  step 1 "Ön kontroller (root, Ubuntu sürümü, mimari, repo)"
   if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
-    die "bu betik root olarak çalıştırılmalı: sudo bash install.sh <repo>"
+    die "bu betik root olarak çalıştırılmalı: sudo bash install.sh"
   fi
   [ -r "$OS_RELEASE" ] || die "$OS_RELEASE okunamadı; yalnızca Ubuntu 22.04 ve 24.04 desteklenir"
   local id version
@@ -165,128 +229,269 @@ preflight() {
     ubuntu:24.04) CODENAME=noble ;;
     *) die "desteklenmeyen sistem (${id:-?} ${version:-?}); yalnızca Ubuntu 22.04 ve 24.04 desteklenir" ;;
   esac
-  [ -n "$REPO_URL" ] || { usage >&2; die "repo adresi gerekli (argüman veya KYR_REPO)"; }
-  if ! [[ "$REPO_URL" =~ ^git@github\.com:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.git$ ]]; then
-    die "geçersiz repo adresi: '$REPO_URL' (beklenen biçim: git@github.com:<kullanici>/<repo>.git)"
+  ARCH=$(dpkg --print-architecture 2>/dev/null || echo unknown)
+  case "$ARCH" in
+    amd64|arm64) ;;
+    *) die "desteklenmeyen mimari: $ARCH (amd64 veya arm64)" ;;
+  esac
+  if [ "$DRY_RUN" -eq 0 ] && [ ! -d /run/systemd/system ]; then
+    die "systemd çalışmıyor; kurulum systemd servisleri gerektirir"
   fi
-  log "Ubuntu $version ($CODENAME), repo: $REPO_URL, dizin: $KYR_DIR"
+
+  # Repo verilmediyse ve kod dizini zaten bir klonsa onun origin'i kullanılır (yeniden çalıştırma).
+  if [ "$REPO_EXPLICIT" -eq 0 ]; then
+    local origin=""
+    if [ -d "$KYR_DIR/.git" ]; then origin=$(kgit remote get-url origin 2>/dev/null || true); fi
+    if [ -n "$origin" ]; then
+      REPO_URL=${origin/@$SSH_ALIAS:/@github.com:}
+    else
+      REPO_URL=$DEFAULT_REPO
+    fi
+  fi
+  classify_repo
+
+  # Token: ortamdan alınır, alt süreçlere aktarılmaz, asla yazdırılmaz.
+  GITHUB_TOKEN=${KYR_GITHUB_TOKEN:-}
+  unset KYR_GITHUB_TOKEN
+  if [ -n "$GITHUB_TOKEN" ]; then
+    [[ "$GITHUB_TOKEN" =~ ^[A-Za-z0-9_]+$ ]] || die "KYR_GITHUB_TOKEN beklenmeyen karakter içeriyor"
+    [ "$REPO_KIND" = https ] || die "KYR_GITHUB_TOKEN yalnız https://github.com/... repo adresiyle kullanılır"
+  fi
+  log "Ubuntu $version ($CODENAME, $ARCH), repo: $REPO_URL ($REPO_KIND), dal: $BRANCH, dizin: $KYR_DIR"
+  [ "$DEV" -eq 0 ] || log "Geliştirici kurulumu (--dev)"
+  [ "$DRY_RUN" -eq 1 ] || check_ports
 }
 
-# Adım 2: Docker CE + araçlar (kurulu paketler atlanır)
-install_packages() {
-  step 2 "Paketler (Docker CE + compose plugin, git, make, conntrack, openssl)"
+# check_ports: 80/514/601 başka bir süreçteyse (ör. eski Docker yığını) uyarır.
+check_ports() {
+  command -v ss >/dev/null 2>&1 || return 0
+  local line
+  while IFS= read -r line; do
+    case "$line" in
+      *'"caddy"'*|*'"collector"'*) ;;
+      *) warn "UYARI: port kullanımda: $line"
+         warn "       Eski Docker kurulumu çalışıyorsa önce durdurun (README: 'Docker kurulumundan geçiş')." ;;
+    esac
+  done < <(ss -Hlntup 2>/dev/null | awk '$5 ~ /:(80|443|514|601)$/' || true)
+}
+
+# Adım 2: temel paketler (kurulu olanlar atlanır)
+install_base_packages() {
+  step 2 "Temel paketler (git, make, curl, gnupg, python3 ...)"
   export DEBIAN_FRONTEND=noninteractive
-  local pkg missing=()
-  for pkg in git make conntrack ca-certificates curl openssl openssh-client python3; do
+  local pkg missing=() pkgs=(git make ca-certificates curl gnupg openssl openssh-client python3 tar xz-utils iproute2)
+  [ "$DEV" -eq 0 ] || pkgs+=(gcc)
+  for pkg in "${pkgs[@]}"; do
     if ! dpkg -s "$pkg" >/dev/null 2>&1; then missing+=("$pkg"); fi
   done
   if [ "${#missing[@]}" -gt 0 ]; then
     run apt-get "${APT_OPTS[@]}" update
-    run apt-get "${APT_OPTS[@]}" install -y "${missing[@]}"
+    run apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "${missing[@]}"
   else
     log "Temel paketler zaten kurulu."
   fi
-
-  if [ "$DOCKER_INSTALL" -eq 0 ]; then
-    log "--no-docker-install: Docker kurulumu atlandı."
-    if [ "$DRY_RUN" -eq 0 ]; then
-      if ! { command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; }; then
-        die "--no-docker-install verildi ama docker veya compose plugin bulunamadı"
-      fi
-    fi
-    configure_docker_daemon
-    return 0
-  fi
-  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
-    log "Docker ve compose plugin zaten kurulu."
-    configure_docker_daemon
-    return 0
-  fi
-  if dpkg -s docker.io >/dev/null 2>&1; then
-    die "docker.io paketi kurulu; Docker CE ile çakışır. Kaldırın veya --no-docker-install kullanıp compose plugin'ini kendiniz kurun"
-  fi
-  local arch
-  arch=$(dpkg --print-architecture 2>/dev/null || echo amd64)
-  run install -m 0755 -d /etc/apt/keyrings
-  run curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-  run chmod a+r /etc/apt/keyrings/docker.asc
-  write_file /etc/apt/sources.list.d/docker.list \
-    "deb [arch=$arch signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $CODENAME stable"
-  run apt-get "${APT_OPTS[@]}" update
-  run apt-get "${APT_OPTS[@]}" install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
-    run usermod -aG docker "$SUDO_USER"
-  fi
-  run systemctl enable --now docker
-  configure_docker_daemon
 }
 
-# merge_daemon_json: daemon.json'a "userland-proxy": false birleştirir (diğer anahtarlar korunur).
-# Çıkış: 0 = değişti (veya değişecek, --dry-run), 3 = değişmedi, 1 = hata (dosyaya dokunulmaz).
-merge_daemon_json() {
-  # --dry-run'da python3 henüz kurulmamış olabilir: değişecekmiş gibi davran.
-  if [ "$DRY_RUN" -eq 1 ] && ! command -v python3 >/dev/null 2>&1; then return 0; fi
-  python3 - "$DAEMON_JSON" "$DRY_RUN" <<'PY'
-import json, os, shutil, sys
-path, dry = sys.argv[1], sys.argv[2] == "1"
-data = {}
-if os.path.exists(path):
-    try:
-        with open(path) as f:
-            text = f.read()
-        data = json.loads(text) if text.strip() else {}
-        if not isinstance(data, dict):
-            raise ValueError("kök nesne değil")
-    except ValueError as e:
-        print("HATA: %s geçersiz JSON (%s); dosyaya dokunulmadı, elle düzeltin" % (path, e), file=sys.stderr)
-        sys.exit(1)
-if data.get("userland-proxy") is False:
-    sys.exit(3)
-if dry:
-    sys.exit(0)
-data["userland-proxy"] = False
-if os.path.exists(path):
-    shutil.copy2(path, path + ".bak")
-os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-tmp = path + ".tmp"
-with open(tmp, "w") as f:
-    json.dump(data, f, indent=2)
-    f.write("\n")
-os.replace(tmp, path)
-PY
+# add_apt_key <url> <parmak-izi> <keyring>: anahtarı indirir, parmak izini doğrular, keyring'e yazar.
+add_apt_key() {
+  local url=$1 fpr=$2 keyring=$3 tmp got
+  if [ -s "$keyring" ]; then
+    log "Anahtar mevcut: $keyring"
+    return 0
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "curl $url -> parmak izi $fpr doğrulanır -> gpg --dearmor > $keyring"
+    return 0
+  fi
+  tmp=$(mktemp)
+  curl -fsSL --retry 3 "$url" -o "$tmp" || { rm -f "$tmp"; die "anahtar indirilemedi: $url"; }
+  got=$(gpg --show-keys --with-colons "$tmp" 2>/dev/null | awk -F: '$1=="fpr"{print $10}')
+  if ! grep -qx "$fpr" <<<"$got"; then
+    rm -f "$tmp"
+    die "anahtar parmak izi uyuşmuyor ($url): beklenen $fpr"
+  fi
+  install -d -m 0755 "$KEYRINGS"
+  gpg --dearmor < "$tmp" > "$keyring.tmp"
+  chmod 0644 "$keyring.tmp"
+  mv -f "$keyring.tmp" "$keyring"
+  rm -f "$tmp"
+  log "Anahtar doğrulandı: $keyring ($fpr)"
 }
 
-# Docker userland proxy kapatma (gerçek kaynak IP için; INSTALL.md §5). Yalnızca değiştiyse docker yeniden başlatılır.
-configure_docker_daemon() {
-  local rc=0
-  merge_daemon_json || rc=$?
-  case "$rc" in
-    0)
-      if [ "$DRY_RUN" -eq 1 ]; then
-        log "  + $DAEMON_JSON: \"userland-proxy\": false birleştirilir (mevcut anahtarlar korunur, .bak yedeği alınır)"
-      else
-        log "$DAEMON_JSON güncellendi (userland-proxy: false)."
-      fi
-      run systemctl restart docker
-      run_ok conntrack -D -p udp --dport 514
-      ;;
-    3) log "$DAEMON_JSON: userland-proxy zaten kapalı, değişmedi." ;;
-    *) exit 1 ;;
+# Adım 3: ClickHouse 26.3 (sabitli) ve Caddy depoları + paketleri
+install_server_packages() {
+  step 3 "ClickHouse $CH_SERIES ve Caddy (resmi apt depoları)"
+  add_apt_key "$CH_KEY_URL" "$CH_KEY_FPR" "$KEYRINGS/clickhouse.gpg"
+  add_apt_key "$CADDY_KEY_URL" "$CADDY_KEY_FPR" "$KEYRINGS/caddy-stable.gpg"
+  local changed=0
+  if ensure_file /etc/apt/sources.list.d/clickhouse.list 0644 \
+      "deb [arch=$ARCH signed-by=$KEYRINGS/clickhouse.gpg] https://packages.clickhouse.com/deb stable main"; then changed=1; fi
+  if ensure_file /etc/apt/sources.list.d/caddy-stable.list 0644 \
+      "deb [signed-by=$KEYRINGS/caddy-stable.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"; then changed=1; fi
+  if ensure_file /etc/apt/preferences.d/kyr-clickhouse 0644 "$(printf 'Package: %s\nPin: version %s.*\nPin-Priority: 1001' "${CH_PACKAGES[*]}" "$CH_SERIES")"; then changed=1; fi
+
+  local ver need=()
+  ver=$(dpkg-query -W -f='${Version}' clickhouse-server 2>/dev/null || true)
+  if [ -n "$ver" ] && [[ "$ver" != "$CH_SERIES".* ]]; then
+    die "clickhouse-server $ver kurulu; bu sürüm $CH_SERIES.* ister. Elle yükseltme/düşürme kararı verin, betik dokunmadı"
+  fi
+  local pkg
+  for pkg in "${CH_PACKAGES[@]}" caddy; do
+    dpkg -s "$pkg" >/dev/null 2>&1 || need+=("$pkg")
+  done
+  if [ "${#need[@]}" -gt 0 ]; then
+    run apt-get "${APT_OPTS[@]}" update
+    run apt-get "${APT_OPTS[@]}" install -y "${need[@]}"
+  elif [ "$changed" -eq 1 ]; then
+    run apt-get "${APT_OPTS[@]}" update
+  else
+    log "ClickHouse ve Caddy zaten kurulu."
+  fi
+  run apt-mark hold "${CH_PACKAGES[@]}"
+}
+
+# ensure_file <yol> <mod> <içerik>: içerik farklıysa yazar; değiştiyse 0, aynıysa 1.
+ensure_file() {
+  if [ -f "$1" ] && [ "$(cat "$1")" = "$3" ]; then return 1; fi
+  write_file "$1" "$2" "$3"
+  return 0
+}
+
+# Adım 4: Go ve Node.js (derleme araçları; doğrulanmış arşivler)
+install_toolchains() {
+  step 4 "Derleme araçları (Go $GO_VERSION, Node.js $NODE_VERSION)"
+  install_go
+  install_node
+  if [ "$DEV" -eq 1 ]; then
+    write_file /etc/profile.d/kyr-dev.sh 0644 "export PATH=\"\$PATH:$GOROOT_DIR/bin:$NODE_DIR/bin\""
+  fi
+}
+
+install_go() {
+  local cur want="go$GO_VERSION" sha tmp
+  cur=$("$GOROOT_DIR/bin/go" env GOVERSION 2>/dev/null || true)
+  if [ "$cur" = "$want" ]; then log "Go zaten kurulu: $cur"; return 0; fi
+  if [ "$ARCH" = arm64 ]; then sha=$GO_SHA256_arm64; else sha=$GO_SHA256_amd64; fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "https://go.dev/dl/$want.linux-$ARCH.tar.gz indirilir, SHA-256 $sha doğrulanır, $GOROOT_DIR'e açılır"
+    return 0
+  fi
+  tmp=$(mktemp -d)
+  curl -fsSL --retry 3 "https://go.dev/dl/$want.linux-$ARCH.tar.gz" -o "$tmp/go.tgz" || die "Go indirilemedi"
+  printf '%s  %s\n' "$sha" "$tmp/go.tgz" | sha256sum -c --quiet - || die "Go arşivi SHA-256 doğrulaması başarısız"
+  tar -C "$tmp" -xzf "$tmp/go.tgz"
+  rm -rf "$GOROOT_DIR.old"
+  if [ -d "$GOROOT_DIR" ]; then mv "$GOROOT_DIR" "$GOROOT_DIR.old"; fi
+  mv "$tmp/go" "$GOROOT_DIR"
+  rm -rf "$GOROOT_DIR.old" "$tmp"
+  log "Go kuruldu: $("$GOROOT_DIR/bin/go" env GOVERSION)${cur:+ (önceki: $cur)}"
+}
+
+install_node() {
+  local cur want="v$NODE_VERSION" narch file base tmp
+  cur=$("$NODE_DIR/bin/node" --version 2>/dev/null || true)
+  if [ "$cur" = "$want" ]; then log "Node.js zaten kurulu: $cur"; return 0; fi
+  if [ "$ARCH" = arm64 ]; then narch=arm64; else narch=x64; fi
+  file="node-$want-linux-$narch.tar.xz"
+  base="https://nodejs.org/dist/$want"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "$base/$file indirilir, $base/SHASUMS256.txt ile doğrulanır, $NODE_DIR'e açılır"
+    return 0
+  fi
+  tmp=$(mktemp -d)
+  curl -fsSL --retry 3 "$base/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt" || die "Node.js SHASUMS256.txt indirilemedi"
+  curl -fsSL --retry 3 "$base/$file" -o "$tmp/$file" || die "Node.js indirilemedi"
+  grep -E "^[0-9a-f]{64}  $file\$" "$tmp/SHASUMS256.txt" > "$tmp/sum" || die "SHASUMS256.txt'de $file yok"
+  (cd "$tmp" && sha256sum -c --quiet sum) || die "Node.js arşivi SHA-256 doğrulaması başarısız"
+  mkdir -p "$tmp/node"
+  tar -C "$tmp/node" --strip-components=1 -xJf "$tmp/$file"
+  install -d -m 0755 "$(dirname "$NODE_DIR")"
+  rm -rf "$NODE_DIR.old"
+  if [ -d "$NODE_DIR" ]; then mv "$NODE_DIR" "$NODE_DIR.old"; fi
+  mv "$tmp/node" "$NODE_DIR"
+  chown -R root:root "$NODE_DIR"
+  rm -rf "$NODE_DIR.old" "$tmp"
+  log "Node.js kuruldu: $("$NODE_DIR/bin/node" --version)${cur:+ (önceki: $cur)}"
+}
+
+# Adım 5: sistem kullanıcıları ve dizinler
+prepare_users_dirs() {
+  step 5 "Sistem kullanıcıları ($SERVICE_USER, $BUILD_USER) ve dizinler"
+  if id "$SERVICE_USER" >/dev/null 2>&1; then
+    log "Kullanıcı mevcut: $SERVICE_USER"
+  else
+    run useradd --system --user-group --home-dir "$KYR_DATA" --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
+  fi
+  if id "$BUILD_USER" >/dev/null 2>&1; then
+    log "Kullanıcı mevcut: $BUILD_USER"
+  else
+    run useradd --system --user-group --home-dir "$KYR_CACHE" --no-create-home --shell /usr/sbin/nologin "$BUILD_USER"
+  fi
+  local d="$KYR_DATA"
+  # Ajan dizini: requests/ yalnız servis kullanıcısına yazılabilir; status.json, jobs/, exports/ ajanındır (root).
+  run install -d -m 0755 -o root -g root "$d" "$d/agent" "$d/agent/jobs" "$d/agent/exports"
+  run install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$d/agent/requests"
+  # spool: yazılmamış satırlar; geoip: DB-IP dosyaları; alerts: uyarı ayarları (sırlar, 0700).
+  run install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$d/spool" "$d/geoip"
+  run install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$d/alerts"
+  run install -d -m 0755 -o root -g root "$KYR_ETC" "$KYR_LIB" "$KYR_LIB/releases"
+  run install -d -m 0755 -o "$BUILD_USER" -g "$BUILD_USER" "$KYR_CACHE"
+}
+
+# --- Repo erişimi -----------------------------------------------------------------------
+kgit() { git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" "$@"; }
+
+# git@github.com:o/r.git -> git@github-kyr:o/r.git
+alias_url() { printf '%s' "${REPO_URL/@github.com:/@$SSH_ALIAS:}"; }
+
+# clone_url: klonda kullanılacak adres (ssh'te takma ad, yerelde yol).
+clone_url() {
+  case "$REPO_KIND" in
+    ssh) alias_url ;;
+    local) printf '%s' "${REPO_URL#file://}" ;;
+    *) printf '%s' "$REPO_URL" ;;
   esac
 }
 
-# write_file <yol> <içerik>: dosyayı (üzerine yazarak) yazar; --dry-run'da yalnızca gösterir.
-write_file() {
+# same_origin <origin>: klonun origin'i istenen repo mu (ssh takma adı ve https .git farkı yok sayılır).
+same_origin() {
+  local o=${1/@$SSH_ALIAS:/@github.com:} want=$REPO_URL
+  o=${o%.git}; want=${want%.git}
+  o=${o#file://}; want=${want#file://}
+  [ "$o" = "$want" ]
+}
+
+# setup_https_credentials: token verildiyse root'a özel kimlik dosyasına yazar (yazdırılmaz, argümana girmez).
+setup_https_credentials() {
+  [ "$REPO_KIND" = https ] || return 0
+  if [ -z "$GITHUB_TOKEN" ]; then
+    if [ -f "$CRED_FILE" ]; then log "Kayıtlı GitHub kimliği kullanılacak: $CRED_FILE"; else log "Token verilmedi; repo herkese açık varsayılıyor."; fi
+    return 0
+  fi
   if [ "$DRY_RUN" -eq 1 ]; then
-    printf '  + yaz %q: %s\n' "$1" "$2"
+    note "$CRED_FILE yazılır (0600 root; token gösterilmez), git credential.helper=store ile kullanılır"
+    return 0
+  fi
+  install -d -m 0755 "$KYR_ETC"
+  ( umask 077; printf 'https://x-access-token:%s@github.com\n' "$GITHUB_TOKEN" > "$CRED_FILE.tmp" )
+  chown root:root "$CRED_FILE.tmp"
+  chmod 0600 "$CRED_FILE.tmp"
+  mv -f "$CRED_FILE.tmp" "$CRED_FILE"
+  GITHUB_TOKEN=""
+  log "GitHub kimliği kaydedildi: $CRED_FILE (0600 root)"
+}
+
+# git_https: kimlik dosyası varsa onu kullanan git (sistem yardımcıları devre dışı, etkileşimli istem yok).
+git_https() {
+  if [ "$REPO_KIND" = https ] && [ -f "$CRED_FILE" ]; then
+    GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c credential.helper="store --file=$CRED_FILE" "$@"
   else
-    printf '%s\n' "$2" > "$1"
+    GIT_TERMINAL_PROMPT=0 git "$@"
   fi
 }
 
-# Adım 3: deploy key, ssh config, sabitlenmiş known_hosts, git ls-remote
-setup_repo_access() {
-  step 3 "Repo erişimi (deploy key, ssh config, GitHub host anahtarı)"
+# Deploy key akışı: anahtar, ssh config, sabitlenmiş known_hosts, git ls-remote
+setup_ssh_access() {
   local cfg="$SSH_DIR/config" known="$SSH_DIR/known_hosts"
   run install -d -m 0700 "$SSH_DIR"
 
@@ -299,7 +504,7 @@ setup_repo_access() {
   if [ -f "$cfg" ] && grep -Eq "^[[:space:]]*Host[[:space:]]+(.*[[:space:]])?$SSH_ALIAS([[:space:]]|\$)" "$cfg"; then
     log "ssh config'te Host $SSH_ALIAS zaten var."
   elif [ "$DRY_RUN" -eq 1 ]; then
-    printf '  + %s dosyasına Host %s bloğu eklenir (IdentityFile %s)\n' "$cfg" "$SSH_ALIAS" "$DEPLOY_KEY"
+    note "$cfg dosyasına Host $SSH_ALIAS bloğu eklenir (IdentityFile $DEPLOY_KEY)"
   else
     {
       printf '\nHost %s\n' "$SSH_ALIAS"
@@ -315,7 +520,7 @@ setup_repo_access() {
   if [ -f "$known" ] && grep -qxF "$GITHUB_HOST_KEY" "$known"; then
     log "GitHub host anahtarı known_hosts'ta zaten var."
   elif [ "$DRY_RUN" -eq 1 ]; then
-    printf '  + %s dosyasına sabitlenmiş GitHub ed25519 host anahtarı eklenir\n' "$known"
+    note "$known dosyasına sabitlenmiş GitHub ed25519 host anahtarı eklenir"
   else
     printf '\n%s\n' "$GITHUB_HOST_KEY" >> "$known"
     chmod 600 "$known"
@@ -348,19 +553,16 @@ setup_repo_access() {
     log "----------------------------------------------------------------"
     log "GitHub repo → Settings → Deploy keys → Add (yazma izni gerekmez)"
     if [ "$attempt" -lt 3 ]; then
-      [ -t 0 ] || die "etkileşimli terminal yok; anahtarı ekleyip betiği yeniden çalıştırın"
+      [ "$INTERACTIVE" -eq 1 ] || die "etkileşimli terminal yok; anahtarı ekleyip betiği yeniden çalıştırın"
       read -r -p "Eklediğinizde Enter'a basın... " _ || die "girdi alınamadı"
     fi
   done
   die "repo erişimi sağlanamadı; deploy key'i ekleyip betiği yeniden çalıştırın"
 }
 
-# git@github.com:o/r.git -> git@github-kyr:o/r.git
-alias_url() { printf '%s' "${REPO_URL/@github.com:/@$SSH_ALIAS:}"; }
-
-# Klonun üst dizini root'a ait değilse (örn. canlı sunucuda kullanıcıya ait), root'un git işlemleri
-# (başarılı ya da hatalı çıkış fark etmez) sahipliği bozmasın diye çıkışta sahibine geri verilir.
-# data/ ve .env budanır: hiçbir zaman chown edilmez (data/ altında servis bazlı sahipler var).
+# Klonun üst dizini root'a ait değilse (örn. geliştirici makinesinde kullanıcıya ait), root'un git
+# işlemleri (başarılı ya da hatalı çıkış fark etmez) sahipliği bozmasın diye çıkışta sahibine geri verilir.
+# data/ ve .env (eski Docker kurulumundan kalan) budanır: hiçbir zaman chown edilmez.
 CLONE_UID="" CLONE_GID=""
 restore_clone_ownership() {
   local rc=$?
@@ -376,22 +578,22 @@ register_ownership_trap() {
   trap restore_clone_ownership EXIT
 }
 
-kgit() { git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" "$@"; }
-
-# Adım 4: klonla veya güncelle (reset/clean yok)
+# Adım 6: repo erişimi ve klonlama/güncelleme (reset/clean yok)
 clone_repo() {
-  step 4 "Repo klonlama/güncelleme ($KYR_DIR)"
+  step 6 "Repo erişimi ve klonlama/güncelleme ($KYR_DIR)"
+  case "$REPO_KIND" in
+    ssh) setup_ssh_access ;;
+    https) setup_https_credentials ;;
+    local) log "Yerel repo: ${REPO_URL#file://}" ;;
+  esac
   local url
-  url=$(alias_url)
+  url=$(clone_url)
   if [ -d "$KYR_DIR/.git" ]; then
-    # root olarak, sahip farkı için safe.directory ile (deploy key root'un ~/.ssh'ında olduğundan sahip kullanıcıya geçilmez).
     local current
     current=$(kgit remote get-url origin 2>/dev/null || true)
-    if [ "${current/@$SSH_ALIAS:/@github.com:}" != "$REPO_URL" ]; then
-      die "$KYR_DIR başka bir repoya ait (origin: ${current:-yok}); dokunulmadı"
-    fi
+    same_origin "$current" || die "$KYR_DIR başka bir repoya ait (origin: ${current:-yok}); dokunulmadı"
     register_ownership_trap
-    if [ -n "$(kgit status --porcelain)" ]; then
+    if [ -n "$(kgit status --porcelain --untracked-files=no)" ]; then
       die "$KYR_DIR içinde commit edilmemiş değişiklikler var; güncelleme yapılmadı. Değişiklikleri commit/stash edip betiği yeniden çalıştırın"
     fi
     kgit rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1 \
@@ -399,22 +601,36 @@ clone_repo() {
     if [ "$current" != "$url" ]; then
       run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" remote set-url origin "$url"
     fi
-    run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" pull --ff-only
+    if [ "$REPO_KIND" = https ] && { [ -f "$CRED_FILE" ] || [ "$DRY_RUN" -eq 1 ]; }; then
+      run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" config credential.helper "store --file=$CRED_FILE"
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+      run git -c safe.directory="$KYR_DIR" -C "$KYR_DIR" pull --ff-only
+    else
+      git_https -c safe.directory="$KYR_DIR" -C "$KYR_DIR" pull --ff-only \
+        || die "git pull başarısız (ağ, kimlik veya ileri sarılamayan dal)"
+    fi
   elif [ -e "$KYR_DIR" ] && [ -n "$(ls -A "$KYR_DIR" 2>/dev/null || true)" ]; then
     die "$KYR_DIR boş değil ve bir git reposu değil; dokunulmadı"
   else
-    run git clone "$url" "$KYR_DIR"
+    if [ "$DRY_RUN" -eq 1 ]; then
+      run git clone --branch "$BRANCH" "$url" "$KYR_DIR"
+    else
+      if ! git_https clone --branch "$BRANCH" "$url" "$KYR_DIR"; then
+        if [ "$REPO_KIND" = https ] && [ ! -f "$CRED_FILE" ]; then
+          die "klonlanamadı. Repo özelse token verin: ... | sudo KYR_GITHUB_TOKEN=<token> bash (README: 'Kurulum')"
+        fi
+        die "klonlanamadı ($REPO_URL, dal $BRANCH)"
+      fi
+      if [ "$REPO_KIND" = https ] && [ -f "$CRED_FILE" ]; then
+        kgit config credential.helper "store --file=$CRED_FILE"
+      fi
+    fi
   fi
 }
 
-# Adım 5: sysctl
-install_sysctl() {
-  step 5 "UDP tampon ayarları (sysctl)"
-  run ln -sf "$KYR_DIR/deploy/host/99-kyr-analyzer.conf" /etc/sysctl.d/99-kyr-analyzer.conf
-  run sysctl --system
-}
-
-# env_get <dosya> <anahtar>: .env değerini (tek/çift tırnaksız) yazar.
+# --- Yapılandırma ------------------------------------------------------------------------
+# env_get <dosya> <anahtar>: değeri (tek/çift tırnaksız) yazar.
 env_get() {
   local v
   v=$(grep -m1 "^$2=" "$1" 2>/dev/null | cut -d= -f2- || true)
@@ -422,49 +638,261 @@ env_get() {
   printf '%s' "$v"
 }
 
-# Adım 6: .env (mevcut olana asla dokunulmaz, sırlar yazdırılmaz)
-configure_env() {
-  local dir=${1:-$KYR_DIR}
-  step 6 ".env yapılandırması"
-  if [ -f "$dir/.env" ]; then
-    log ".env zaten var; mevcut değerlere dokunulmadı."
-    ensure_tls_env "$dir/.env"
-    return 0
-  fi
-  if [ "$DRY_RUN" -eq 1 ]; then
-    printf '  + cp .env.example .env; CLICKHOUSE_PASSWORD rastgele (openssl rand -hex 16 eşdeğeri) atanır; chmod 600\n'
-    ensure_tls_env "$dir/.env"
-    return 0
-  fi
-  if [ -n "$(ls -A "$dir/data/clickhouse" 2>/dev/null || true)" ]; then
-    warn "UYARI: data/clickhouse dolu ama .env yok; yeni CLICKHOUSE_PASSWORD mevcut veritabanıyla uyuşmayabilir (eski .env'i geri yükleyin)."
-  fi
-  local pw
-  pw=$(rand_hex 16)
-  ( umask 077; sed "s/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=$pw/" "$dir/.env.example" > "$dir/.env" )
-  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then chown "$SUDO_USER": "$dir/.env"; fi
-  ensure_tls_env "$dir/.env"
-  log ".env oluşturuldu (CLICKHOUSE_PASSWORD rastgele üretildi)."
+env_has() { grep -q "^$2=" "$1" 2>/dev/null; }
+
+# Docker kurulumundan (KYR_DIR/.env) taşınan anahtarlar.
+IMPORT_KEYS=(CLICKHOUSE_PASSWORD DEVICE_DEFAULT_TZ KYR_ADMIN_USER KYR_ADMIN_PASSWORD_HASH KYR_TLS_MODE KYR_TLS_DOMAIN
+  KYR_TLS_EMAIL KYR_SESSION_TTL KYR_COOKIE_SECURE KYR_QUERY_TIMEOUT KYR_BATCH_MAX_ROWS KYR_BATCH_MAX_WAIT
+  KYR_QUEUE_SIZE KYR_SPOOL_MAX_BYTES KYR_STATS_INTERVAL WEB_PORT)
+
+# set_env_key <dosya> <anahtar> <değer>: anahtarı değiştirir ya da ekler (sırlar yazdırılmaz).
+set_env_key() {
+  local f=$1 k=$2 v=$3 rest
+  rest=$(grep -v "^$k=" "$f" || true)
+  { [ -z "$rest" ] || printf '%s\n' "$rest"; printf '%s=%s\n' "$k" "$v"; } > "$f.tmp"
+  chmod --reference="$f" "$f.tmp" 2>/dev/null || true
+  chown --reference="$f" "$f.tmp" 2>/dev/null || true
+  mv -f "$f.tmp" "$f"
 }
 
-# Adım 7: yönetici parolası → bcrypt hash → .env (make admin-password ile aynı yöntem)
+# configure_env [örnek]: kyr.env yoksa örnekten üretir (rastgele CLICKHOUSE_PASSWORD, --tls değerleri,
+# varsa eski .env'den taşınan değerler); varsa yalnız eksik anahtarları ekler. Mevcut değer asla ezilmez.
+configure_env() {
+  local example=${1:-$KYR_DIR/deploy/kyr.env.example} key line val old="$KYR_DIR/.env"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    if [ -f "$ENV_FILE" ]; then
+      note "$ENV_FILE mevcut; yalnız eksik anahtarlar eklenir (mevcut değerlere dokunulmaz)"
+    else
+      note "$ENV_FILE oluşturulur (root:$SERVICE_USER 0640): CLICKHOUSE_PASSWORD rastgele (32 hex), KYR_TLS_MODE=$TLS_MODE KYR_TLS_DOMAIN=$TLS_DOMAIN KYR_TLS_EMAIL=$TLS_EMAIL"
+      note "eski Docker kurulumunun $old dosyası varsa CLICKHOUSE_PASSWORD, yönetici hash'i ve TLS ayarları taşınır"
+    fi
+    return 0
+  fi
+  [ -f "$example" ] || die "$example yok"
+  if [ ! -f "$ENV_FILE" ]; then
+    install -d -m 0755 "$(dirname "$ENV_FILE")"
+    ( umask 077; cp "$example" "$ENV_FILE.tmp" )
+    set_env_key "$ENV_FILE.tmp" CLICKHOUSE_PASSWORD "$(rand_hex 16)"
+    set_env_key "$ENV_FILE.tmp" KYR_TLS_MODE "$TLS_MODE"
+    set_env_key "$ENV_FILE.tmp" KYR_TLS_DOMAIN "$TLS_DOMAIN"
+    set_env_key "$ENV_FILE.tmp" KYR_TLS_EMAIL "$TLS_EMAIL"
+    if [ -f "$old" ]; then
+      for key in "${IMPORT_KEYS[@]}"; do
+        line=$(grep -m1 "^$key=" "$old" || true)
+        [ -n "$line" ] || continue
+        val=${line#*=}
+        [ -n "$val" ] && [ "$val" != "''" ] || continue
+        set_env_key "$ENV_FILE.tmp" "$key" "$val"
+      done
+      log "Eski Docker kurulumunun $old değerleri taşındı (CLICKHOUSE_PASSWORD, yönetici, TLS)."
+    fi
+    mv -f "$ENV_FILE.tmp" "$ENV_FILE"
+    log "$ENV_FILE oluşturuldu (CLICKHOUSE_PASSWORD rastgele üretildi veya taşındı)."
+  else
+    log "$ENV_FILE zaten var; mevcut değerlere dokunulmadı."
+    [ -n "$(env_get "$ENV_FILE" CLICKHOUSE_PASSWORD)" ] || die "$ENV_FILE içinde CLICKHOUSE_PASSWORD yok; elle düzeltin"
+    local cur
+    cur=$(env_get "$ENV_FILE" KYR_TLS_MODE)
+    if [ -n "$cur" ] && [ "$cur" != "$TLS_MODE" ] && [ "$TLS_MODE" != off ]; then
+      warn "UYARI: kyr.env'de KYR_TLS_MODE=$cur; --tls $TLS_MODE uygulanmadı (değiştirmek için kyr.env'i düzenleyip: sudo make -C $KYR_DIR install-release)"
+    fi
+    # Eksik anahtarlar örnekten (TLS için bayraklardan) eklenir.
+    while IFS= read -r line; do
+      key=${line%%=*}
+      env_has "$ENV_FILE" "$key" && continue
+      case "$key" in
+        KYR_TLS_MODE) val=$TLS_MODE ;;
+        KYR_TLS_DOMAIN) val=$TLS_DOMAIN ;;
+        KYR_TLS_EMAIL) val=$TLS_EMAIL ;;
+        *) val=${line#*=} ;;
+      esac
+      printf '%s=%s\n' "$key" "$val" >> "$ENV_FILE"
+      log "kyr.env'e eklendi: $key"
+    done < <(grep -E '^[A-Z_]+=' "$example")
+  fi
+  if getent group "$SERVICE_USER" >/dev/null 2>&1; then chown root:"$SERVICE_USER" "$ENV_FILE"; fi
+  chmod 0640 "$ENV_FILE"
+}
+
+# write_agent_env: agent.env yazar (mevcut olana dokunulmaz). Git kullanıcısı = klonun sahibi.
+write_agent_env() {
+  if [ -f "$AGENT_ENV_FILE" ]; then
+    log "$AGENT_ENV_FILE zaten var; dokunulmadı."
+    return 0
+  fi
+  local git_user=root
+  if [ "$DRY_RUN" -eq 0 ] && [ -d "$KYR_DIR" ]; then git_user=$(stat -c %U "$KYR_DIR"); fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "$AGENT_ENV_FILE yazılır (KYR_DIR=$KYR_DIR, KYR_BRANCH=$BRANCH, KYR_GIT_USER=klon sahibi, KYR_DATA_DIR=$KYR_DATA)"
+    return 0
+  fi
+  install -d -m 0755 "$(dirname "$AGENT_ENV_FILE")"
+  sed -e "s#^KYR_DIR=.*#KYR_DIR=$KYR_DIR#" \
+      -e "s#^KYR_BRANCH=.*#KYR_BRANCH=$BRANCH#" \
+      -e "s#^KYR_GIT_USER=.*#KYR_GIT_USER=$git_user#" \
+      -e "s#^KYR_DATA_DIR=.*#KYR_DATA_DIR=$KYR_DATA#" \
+      -e "s#^KYR_SERVICE_USER=.*#KYR_SERVICE_USER=$SERVICE_USER#" \
+      "$KYR_DIR/deploy/host/agent.env.example" > "$AGENT_ENV_FILE.tmp"
+  chmod 0644 "$AGENT_ENV_FILE.tmp"
+  mv -f "$AGENT_ENV_FILE.tmp" "$AGENT_ENV_FILE"
+  log "$AGENT_ENV_FILE yazıldı (git kullanıcısı: $git_user)."
+}
+
+# write_test_env: --dev için kyr_test kimlik bilgileri (mevcut olana dokunulmaz).
+write_test_env() {
+  [ "$DEV" -eq 1 ] || return 0
+  if [ -f "$TEST_ENV_FILE" ]; then
+    log "$TEST_ENV_FILE zaten var; dokunulmadı."
+    return 0
+  fi
+  local grp=root
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then grp=$(id -gn "$SUDO_USER" 2>/dev/null || echo root); fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "$TEST_ENV_FILE yazılır (root:$grp 0640): KYR_TEST_CLICKHOUSE=127.0.0.1:9000, KYR_TEST_CLICKHOUSE_USER=kyr_test, rastgele parola"
+    return 0
+  fi
+  ( umask 077
+    printf '# make test-integration (yerel ClickHouse, yalnız kyr_test_* veritabanları). install.sh --dev yazdı.\n'
+    printf 'KYR_TEST_CLICKHOUSE=127.0.0.1:9000\nKYR_TEST_CLICKHOUSE_USER=kyr_test\nCLICKHOUSE_PASSWORD=%s\n' "$(rand_hex 16)"
+  ) > "$TEST_ENV_FILE.tmp"
+  chown root:"$grp" "$TEST_ENV_FILE.tmp"
+  chmod 0640 "$TEST_ENV_FILE.tmp"
+  mv -f "$TEST_ENV_FILE.tmp" "$TEST_ENV_FILE"
+  log "$TEST_ENV_FILE yazıldı (grup: $grp)."
+}
+
+# Adım 7: kyr.env, agent.env, test.env (--dev), sysctl
+configure_host() {
+  step 7 "Yapılandırma (kyr.env, agent.env, sysctl)"
+  configure_env
+  write_agent_env
+  write_test_env
+  local src="$KYR_DIR/deploy/host/99-kyr-analyzer.conf" dst=/etc/sysctl.d/99-kyr-analyzer.conf
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "$src -> $dst (UDP tamponları), sysctl --load"
+  elif [ -f "$dst" ] && [ ! -L "$dst" ] && cmp -s "$src" "$dst"; then
+    log "sysctl ayarları güncel."
+  else
+    rm -f "$dst"
+    install -m 0644 "$src" "$dst"
+    sysctl --load="$dst" >/dev/null || warn "UYARI: sysctl uygulanamadı (konteyner olabilir); yeniden başlatmada uygulanır"
+  fi
+}
+
+# render_users_xml <şablon> <hedef> <anahtar=değer>...: @ANAHTAR@ yer tutucularını doldurur.
+render_users_xml() {
+  local tmpl=$1 dst=$2 kv args=()
+  shift 2
+  for kv in "$@"; do args+=(-e "s#@${kv%%=*}@#${kv#*=}#g"); done
+  ( umask 077; sed "${args[@]}" "$tmpl" > "$dst.tmp" )
+  if getent group clickhouse >/dev/null 2>&1; then chown root:clickhouse "$dst.tmp"; fi
+  chmod 0640 "$dst.tmp"
+  mv -f "$dst.tmp" "$dst"
+}
+
+# configure_ch_users: users.d/kyr.xml (ve --dev'de kyr-test.xml) yoksa üretir; varsa dokunmaz.
+configure_ch_users() {
+  local ud="$CH_ETC/users.d" tmpl="$KYR_DIR/deploy/clickhouse"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "$ud/kyr.xml yoksa üretilir (root:clickhouse 0640): kyr = sha256(kyr.env CLICKHOUSE_PASSWORD), access_management; default = yalnız localhost, rastgele parola"
+    [ "$DEV" -eq 0 ] || note "$ud/kyr-test.xml yoksa üretilir: kyr_test, yalnız kyr_test_* veritabanları"
+    return 0
+  fi
+  install -d -m 0755 "$ud"
+  if [ -f "$ud/kyr.xml" ]; then
+    log "$ud/kyr.xml zaten var; dokunulmadı."
+  else
+    render_users_xml "$tmpl/users.d.kyr.xml.tmpl" "$ud/kyr.xml" \
+      "KYR_SHA256=$(sha256_of "$(env_get "$ENV_FILE" CLICKHOUSE_PASSWORD)")" \
+      "DEFAULT_SHA256=$(sha256_of "$(rand_hex 24)")"
+    CH_RESTART=1
+    log "$ud/kyr.xml yazıldı."
+  fi
+  if [ "$DEV" -eq 1 ]; then
+    if [ -f "$ud/kyr-test.xml" ]; then
+      log "$ud/kyr-test.xml zaten var; dokunulmadı."
+    else
+      render_users_xml "$tmpl/users.d.kyr-test.xml.tmpl" "$ud/kyr-test.xml" \
+        "KYR_TEST_SHA256=$(sha256_of "$(env_get "$TEST_ENV_FILE" CLICKHOUSE_PASSWORD)")"
+      CH_RESTART=1
+      log "$ud/kyr-test.xml yazıldı."
+    fi
+  fi
+}
+
+# ch_query <sql>: kyr kullanıcısıyla yerel ClickHouse'a sorgu (parola ortamdan; argümanda görünmez).
+ch_query() {
+  CLICKHOUSE_PASSWORD=$(env_get "$ENV_FILE" CLICKHOUSE_PASSWORD) clickhouse-client --host 127.0.0.1 -u kyr -q "$1"
+}
+
+# Adım 8: ClickHouse yapılandırması, kullanıcılar, servis ve kyr veritabanı
+configure_clickhouse() {
+  step 8 "ClickHouse yapılandırması (yalnız 127.0.0.1), kullanıcılar ve kyr veritabanı"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "$KYR_DIR/deploy/clickhouse/config.d/*.xml -> $CH_ETC/config.d/ (kopya)"
+  else
+    local rc=0
+    KYR_CH_CONFIG_DIR="$CH_ETC/config.d" release_cmd sync-clickhouse "$KYR_DIR/deploy" || rc=$?
+    case "$rc" in
+      0) CH_RESTART=1 ;;
+      10) log "ClickHouse config.d güncel." ;;
+      *) die "ClickHouse yapılandırması kopyalanamadı" ;;
+    esac
+  fi
+  configure_ch_users
+  run systemctl enable clickhouse-server.service
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "yapılandırma değiştiyse veya servis kapalıysa: systemctl restart clickhouse-server; hazır olması beklenir"
+    note "CREATE DATABASE IF NOT EXISTS kyr"
+    return 0
+  fi
+  if [ "$CH_RESTART" -eq 1 ] || ! systemctl is-active --quiet clickhouse-server.service; then
+    log "clickhouse-server yeniden başlatılıyor"
+    systemctl restart clickhouse-server.service
+  fi
+  local i
+  for i in $(seq 120); do
+    if ch_query "SELECT 1" >/dev/null 2>&1; then break; fi
+    [ "$i" -lt 120 ] || { ch_query "SELECT 1" || true; die "ClickHouse 120 sn içinde kyr kullanıcısıyla yanıt vermedi (journalctl -u clickhouse-server; kyr.env parolası users.d/kyr.xml ile uyuşmuyor olabilir)"; }
+    sleep 1
+  done
+  ch_query "CREATE DATABASE IF NOT EXISTS kyr" || die "kyr veritabanı oluşturulamadı"
+  log "ClickHouse hazır: $(ch_query 'SELECT version()')"
+}
+
+# release_cmd <komut...>: depodaki deploy/host/kyr-release.sh'i bu kurulumun yollarıyla çalıştırır.
+release_cmd() {
+  local script="$KYR_DIR/deploy/host/kyr-release.sh"
+  env KYR_DIR="$KYR_DIR" KYR_LIB="$KYR_LIB" KYR_ETC="$KYR_ETC" KYR_CACHE="$KYR_CACHE" \
+    KYR_BUILD_USER="$BUILD_USER" KYR_GOROOT="$GOROOT_DIR" KYR_NODEROOT="$NODE_DIR" bash "$script" "$@"
+}
+
+# Adım 9: HEAD'i derle (kyr-build kullanıcısıyla; çalışan sürüme dokunmaz)
+build_release() {
+  step 9 "Sürüm derleme (Go collector/api, React web) -> $KYR_LIB/releases/<sha>"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "KYR_DIR=$KYR_DIR bash $KYR_DIR/deploy/host/kyr-release.sh build"
+    return 0
+  fi
+  RELEASE_SHA=$(release_cmd build) || die "derleme başarısız"
+  log "Derlenen sürüm: $RELEASE_SHA"
+}
+
+# Adım 10: yönetici parolası → bcrypt hash → kyr.env
 set_admin_password() {
-  step 7 "Yönetici parolası"
-  local envf="$KYR_DIR/.env"
-  if [ "$DRY_RUN" -eq 0 ] && [ -n "$(env_get "$envf" KYR_ADMIN_PASSWORD_HASH)" ]; then
+  step 10 "Yönetici parolası"
+  if [ "$DRY_RUN" -eq 0 ] && [ -n "$(env_get "$ENV_FILE" KYR_ADMIN_PASSWORD_HASH)" ]; then
     log "KYR_ADMIN_PASSWORD_HASH zaten ayarlı; dokunulmadı."
     return 0
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
-    log "  + parola: TTY varsa iki kez sorulur (read -s); yoksa KYR_ADMIN_PASSWORD veya rastgele üretilir"
-    run_in "$KYR_DIR" docker compose build api
-    log "  + parola stdin'den: docker compose run --rm --no-deps -T --entrypoint /api api hash-password"
-    log "  + hash .env'e KYR_ADMIN_PASSWORD_HASH='...' (tek tırnaklı) olarak yazılır"
+    note "parola: TTY varsa iki kez sorulur (read -s); yoksa KYR_ADMIN_PASSWORD veya rastgele üretilip bir kez gösterilir"
+    note "parola stdin'den: $KYR_LIB/releases/<sha>/api hash-password"
+    note "hash kyr.env'e KYR_ADMIN_PASSWORD_HASH='...' (tek tırnaklı) olarak yazılır"
     return 0
   fi
-
   local pw="" pw2=""
-  if [ -t 0 ]; then
+  if [ "$INTERACTIVE" -eq 1 ]; then
     while [ -z "$pw" ]; do
       read -r -s -p "Yönetici parolası: " pw || die "girdi alınamadı"; echo
       read -r -s -p "Yönetici parolası (tekrar): " pw2 || die "girdi alınamadı"; echo
@@ -482,148 +910,89 @@ set_admin_password() {
     pw=$(rand_hex 10)
     GENERATED_PASSWORD=$pw
   fi
-
-  (cd "$KYR_DIR" && docker compose build api)
   local hash
-  hash=$(cd "$KYR_DIR" && printf '%s\n' "$pw" | docker compose run --rm --no-deps -T --entrypoint /api api hash-password) \
-    || die "parola hash'lenemedi"
+  hash=$(printf '%s\n' "$pw" | "$KYR_LIB/releases/$RELEASE_SHA/api" hash-password) || die "parola hash'lenemedi"
   pw="" pw2=""
   [[ "$hash" == \$2* ]] || die "beklenmeyen hash çıktısı"
-  local rest
-  rest=$(grep -v '^KYR_ADMIN_PASSWORD_HASH=' "$envf" || true)
-  {
-    [ -z "$rest" ] || printf '%s\n' "$rest"
-    printf "KYR_ADMIN_PASSWORD_HASH='%s'\n" "$hash"
-  } > "$envf"
-  log ".env güncellendi (KYR_ADMIN_PASSWORD_HASH)."
+  set_env_key "$ENV_FILE" KYR_ADMIN_PASSWORD_HASH "'$hash'"
+  log "kyr.env güncellendi (KYR_ADMIN_PASSWORD_HASH)."
   if [ -n "$GENERATED_PASSWORD" ]; then
     log ""
     log "################################################################"
     log "BU PAROLAYI ŞİMDİ KAYDEDİN (yalnızca hash saklanır, kurtarılamaz)"
-    log "  Kullanıcı: $(env_get "$envf" KYR_ADMIN_USER)"
+    log "  Kullanıcı: $(env_get "$ENV_FILE" KYR_ADMIN_USER)"
     log "  Parola   : $GENERATED_PASSWORD"
     log "################################################################"
   fi
 }
 
-# Adım 8: veri dizinleri ve sahiplik
-# clickhouse: uid 101; collector ve api: compose'ta user "1000:1000"; caddy (web) root çalışır.
-prepare_data_dirs() {
-  step 8 "Veri dizinleri ve sahiplik"
-  local d="$KYR_DIR/data"
-  run mkdir -p "$d/clickhouse" "$d/spool" "$d/caddy" "$d/logs" "$d/logs/clickhouse"
-  run chown 101:101 "$d/clickhouse" "$d/logs/clickhouse"
-  run chown 1000:1000 "$d/spool"
-  # Ajan dizini: requests/ yalnızca API'nin UID'ine yazılabilir; status.json, jobs/, exports/ ajanındır (root).
-  run mkdir -p "$d/agent/requests" "$d/agent/jobs" "$d/agent/exports"
-  run chmod 0755 "$d/agent" "$d/agent/requests" "$d/agent/jobs" "$d/agent/exports"
-  run chown "$API_UID:$API_UID" "$d/agent/requests"
-  # IP veritabanı (DB-IP Lite) dosyaları: yalnız API yazar.
-  run mkdir -p "$d/geoip"
-  run chown "$API_UID:$API_UID" "$d/geoip"
-  # Uyarı ayarları (config.json, sırlar içerir): yalnız API okur/yazar.
-  run mkdir -p "$d/alerts"
-  run chown "$API_UID:$API_UID" "$d/alerts"
-  run chmod 0700 "$d/alerts"
-}
-
-# agent.env yazar (mevcut olana dokunulmaz). Git kullanıcısı = klonun sahibi (root'a ait klonda root).
-write_agent_env() {
-  if [ -f "$AGENT_ENV_FILE" ]; then
-    log "$AGENT_ENV_FILE zaten var; dokunulmadı."
-    return 0
-  fi
-  local git_user=root
-  if [ "$DRY_RUN" -eq 0 ] && [ -d "$KYR_DIR" ]; then git_user=$(stat -c %U "$KYR_DIR"); fi
+# Adım 11: sürümü etkinleştir, servisleri başlat (sağlık beklenir), ajanı etkinleştir
+start_services() {
+  step 11 "Servisler (kyr-collector, kyr-api, caddy) ve host ajanı"
   if [ "$DRY_RUN" -eq 1 ]; then
-    printf '  + %s yazılır (KYR_DIR=%s, KYR_BRANCH=main, KYR_GIT_USER=klon sahibi, KYR_API_UID=%s)\n' "$AGENT_ENV_FILE" "$KYR_DIR" "$API_UID"
-    return 0
-  fi
-  install -d -m 0755 "$(dirname "$AGENT_ENV_FILE")"
-  sed -e "s#^KYR_DIR=.*#KYR_DIR=$KYR_DIR#" \
-      -e "s#^KYR_GIT_USER=.*#KYR_GIT_USER=$git_user#" \
-      -e "s#^KYR_API_UID=.*#KYR_API_UID=$API_UID#" \
-      "$KYR_DIR/deploy/host/agent.env.example" > "$AGENT_ENV_FILE"
-  chmod 0644 "$AGENT_ENV_FILE"
-  log "$AGENT_ENV_FILE yazıldı (git kullanıcısı: $git_user)."
-}
-
-# Adım 9: conntrack zamanlayıcısı ve host ajanı (birim dosyaları KYR_DIR'e göre uyarlanır)
-install_conntrack_timer() {
-  step 9 "conntrack temizleme zamanlayıcısı ve host ajanı"
-  local src="$KYR_DIR/deploy/host" u
-  if [ "$DRY_RUN" -eq 1 ]; then
-    printf '  + %s/kyr-conntrack-fix.{service,timer} -> /etc/systemd/system/ (yol: %s)\n' "$src" "$KYR_DIR"
-    printf '  + %s/kyr-agent{.service,.path} ve kyr-agent-check.{service,timer} -> /etc/systemd/system/ (<KYR_DIR> -> %s)\n' "$src" "$KYR_DIR"
+    note "KYR_DIR=$KYR_DIR bash $KYR_DIR/deploy/host/kyr-release.sh deploy"
+    note "  current -> releases/<sha>; deploy/systemd birimleri, ajan birimleri (<KYR_DIR> -> $KYR_DIR), /usr/local/bin/kyr-admin ve /etc/caddy/Caddyfile eşitlenir"
+    note "  collector yeniden başlatılır -> sağlık (en çok 10 dk, migration) -> api -> sağlık -> caddy reload"
   else
-    sed "s#/opt/kyr-analyzer#$KYR_DIR#g" "$src/kyr-conntrack-fix.service" > /etc/systemd/system/kyr-conntrack-fix.service
-    cp "$src/kyr-conntrack-fix.timer" /etc/systemd/system/kyr-conntrack-fix.timer
-    for u in kyr-agent.service kyr-agent.path kyr-agent-check.service kyr-agent-check.timer; do
-      sed "s#<KYR_DIR>#$KYR_DIR#g" "$src/$u" > "/etc/systemd/system/$u"
-    done
+    local rc=0
+    release_cmd deploy || rc=$?
+    case "$rc" in
+      0) ;;
+      3) die "yeni sürüm sağlıklı açılmadı; önceki sürüm çalışmaya devam ediyor (journalctl -u kyr-collector -u kyr-api)" ;;
+      *) die "servisler başlatılamadı (kod $rc; journalctl -u kyr-collector -u kyr-api -u caddy)" ;;
+    esac
   fi
-  write_agent_env
-  run systemctl daemon-reload
-  run systemctl enable --now kyr-conntrack-fix.timer
+  run systemctl enable clickhouse-server.service caddy.service kyr-analyzer.target kyr-collector.service kyr-api.service
+  run systemctl start kyr-analyzer.target caddy.service
   run systemctl enable --now kyr-agent.path kyr-agent-check.timer
 }
 
-# Adım 10: build + up + conntrack temizliği
-start_stack() {
-  step 10 "İmajları derle ve yığını başlat"
-  run_in "$KYR_DIR" docker compose build
-  run_in "$KYR_DIR" docker compose up -d --wait
-  if [ "$DRY_RUN" -eq 1 ]; then
-    run bash "$KYR_DIR/deploy/host/kyr-conntrack-fix.sh"
-  else
-    bash "$KYR_DIR/deploy/host/kyr-conntrack-fix.sh" || true
-  fi
-}
-
-# Adım 11: özet
+# Adım 12: özet
 print_summary() {
-  step 11 "Özet"
-  local envf="$KYR_DIR/.env" ip web user udp tcp rel
+  step 12 "Özet"
+  local ip web user tls tlsdom
   ip=$(hostname -I 2>/dev/null | awk '{print $1}')
-  web=$(env_get "$envf" WEB_PORT);                 web=${web:-80}
-  user=$(env_get "$envf" KYR_ADMIN_USER);          user=${user:-admin}
-  udp=$(env_get "$envf" SYSLOG_UDP_PORT);          udp=${udp:-514}
-  tcp=$(env_get "$envf" SYSLOG_TCP_PORT);          tcp=${tcp:-514}
-  rel=$(env_get "$envf" SYSLOG_TCP_RELIABLE_PORT); rel=${rel:-601}
+  web=$(env_get "$ENV_FILE" WEB_PORT);         web=${web:-80}
+  user=$(env_get "$ENV_FILE" KYR_ADMIN_USER);  user=${user:-admin}
+  tls=$(env_get "$ENV_FILE" KYR_TLS_MODE);     tls=${tls:-$TLS_MODE}
+  tlsdom=$(env_get "$ENV_FILE" KYR_TLS_DOMAIN); tlsdom=${tlsdom:-$TLS_DOMAIN}
+  if [ "$DRY_RUN" -eq 1 ]; then log "Kuru çalışma bitti; hiçbir şey değiştirilmedi."; return 0; fi
   log "Kurulum tamamlandı."
-  local tls tlsdom tlsport
-  tls=$(env_get "$envf" KYR_TLS_MODE); tls=${tls:-off}
-  tlsdom=$(env_get "$envf" KYR_TLS_DOMAIN)
-  tlsport=$(env_get "$envf" WEB_TLS_PORT); tlsport=${tlsport:-443}
   if [ "$tls" = off ]; then
-    log "  Panel        : http://${ip:-<sunucu-ip>}:${web}"
+    log "  Panel        : http://${ip:-<sunucu-ip>}$([ "$web" = 80 ] || printf ':%s' "$web")"
   else
-    log "  Panel        : https://${tlsdom:-${ip:-<sunucu-ip>}}$([ "$tlsport" = 443 ] || printf ':%s' "$tlsport")  (TLS: $tls)"
+    log "  Panel        : https://${tlsdom:-${ip:-<sunucu-ip>}}  (TLS: $tls)"
   fi
   log "  Kullanıcı    : $user"
   if [ -n "$GENERATED_PASSWORD" ]; then
-    log "  Parola       : $GENERATED_PASSWORD   (rastgele üretildi; adım 7'de de gösterilmişti, kaydedin)"
+    log "  Parola       : $GENERATED_PASSWORD   (rastgele üretildi; adım 10'da da gösterildi, kaydedin)"
   fi
-  log "  Syslog       : UDP $udp, TCP $tcp, TCP reliable $rel"
+  log "  Syslog       : UDP $(env_get "$ENV_FILE" KYR_UDP_ADDR), TCP $(env_get "$ENV_FILE" KYR_TCP_ADDR), TCP reliable $(env_get "$ENV_FILE" KYR_TCP_RELIABLE_ADDR)"
+  log "  Sürüm        : $(readlink "$KYR_LIB/current" 2>/dev/null || echo '?')"
+  log "  Durum        : systemctl status kyr-collector kyr-api caddy clickhouse-server"
+  log "  Loglar       : journalctl -u kyr-collector -f"
+  log "  Parola sıfırla: sudo kyr-admin reset-password <kullanıcı>"
   log "  FortiGate ayarı: $KYR_DIR/docs/fortigate-setup.md"
 }
 
 main() {
+  if [ -t 0 ]; then INTERACTIVE=1; else exec </dev/null; fi
   parse_args "$@"
   preflight
-  install_packages
-  setup_repo_access
+  install_base_packages
+  install_server_packages
+  install_toolchains
+  prepare_users_dirs
   clone_repo
-  install_sysctl
-  configure_env
+  configure_host
+  configure_clickhouse
+  build_release
   set_admin_password
-  prepare_data_dirs
-  install_conntrack_timer
-  start_stack
+  start_services
   print_summary
 }
 
-# Kaynak olarak yüklendiğinde (test) main çalışmaz.
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+# Kaynak olarak yüklendiğinde (test) main çalışmaz. "curl ... | bash" ile BASH_SOURCE boştur.
+if [ -z "${BASH_SOURCE[0]:-}" ] || [ "${BASH_SOURCE[0]}" = "$0" ]; then
   main "$@"
 fi
