@@ -99,7 +99,7 @@ describe("WorldMap", () => {
     const { container } = render(<WorldMap data={[{ cc: "SG", value: 5 }, { cc: "HK", value: 2 }]} />);
     await screen.findByRole("button", { name: /SG/ });
     expect(container.querySelectorAll("circle[data-cc]")).toHaveLength(2);
-    expect(screen.queryByRole("list", { name: /bilinmeyen/i })).toBeNull();
+    expect(screen.queryByRole("list", { name: /gösterilemeyen/i })).toBeNull();
   });
 
   it("ülke yollarını çizer, bilinmeyen kodları listeye koyar", async () => {
@@ -109,7 +109,7 @@ describe("WorldMap", () => {
     await screen.findAllByRole("button");
     expect(container.querySelectorAll("path[data-country]").length).toBeGreaterThan(100);
     expect(container.querySelectorAll("circle[data-cc]")).toHaveLength(2);
-    const list = screen.getByRole("list", { name: /bilinmeyen/i });
+    const list = screen.getByRole("list", { name: /gösterilemeyen/i });
     expect(list).toHaveTextContent("XL");
     expect(list).toHaveTextContent("3");
   });

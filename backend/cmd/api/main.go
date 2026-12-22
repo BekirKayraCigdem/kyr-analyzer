@@ -22,7 +22,10 @@ import (
 	"kyr-analyzer/backend/internal/anomaly"
 	"kyr-analyzer/backend/internal/api"
 	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/internal/ban"
+	"kyr-analyzer/backend/internal/conffile"
 	"kyr-analyzer/backend/internal/config"
+	"kyr-analyzer/backend/internal/directory"
 	"kyr-analyzer/backend/internal/geoip"
 	"kyr-analyzer/backend/internal/report"
 	"kyr-analyzer/backend/internal/retention"
@@ -192,11 +195,18 @@ func run(log *slog.Logger) error {
 	anom.Rules = secList.List
 	go anom.Run(sigCtx, ready.Load)
 
+	dir := &directory.Service{Cfg: &conffile.File[directory.Config]{Path: filepath.Join(cfg.AlertsDir, "directory.json"), Default: directory.Defaults},
+		Store: store.NewDirectoryStore(wconn), Local: reader.LocalSources, Now: time.Now, Log: log}
+	go dir.Run(sigCtx, ready.Load)
+	bans := &ban.Engine{Cfg: &conffile.File[ban.Config]{Path: filepath.Join(cfg.AlertsDir, "bans.json"), Default: ban.Defaults},
+		Store: store.NewBanStore(wconn), Src: reader, Watch: secList.List, Extra: dir.Servers, Now: time.Now, Log: log}
+	go bans.Run(sigCtx, ready.Load)
+
 	loc, err := time.LoadLocation(cfg.ReportTZ)
 	if err != nil {
 		return fmt.Errorf("DEVICE_DEFAULT_TZ: %w", err)
 	}
-	reports := &report.Service{Src: reader, Path: filepath.Join(cfg.AlertsDir, "reports.json"), Loc: loc, Now: time.Now, Log: log,
+	reports := &report.Service{Src: reader, Extra: report.Extra{Bans: bans.Store.List, User: dir.User, Host: dir.Host}, Path: filepath.Join(cfg.AlertsDir, "reports.json"), Loc: loc, Now: time.Now, Log: log,
 		Mail: func(ctx context.Context, to []string, subject, text, name string, pdf []byte) error {
 			c := loadAlerts(log, alertStore).Email
 			if !c.Enabled || c.Host == "" {
@@ -211,7 +221,7 @@ func run(log *slog.Logger) error {
 
 	handler := api.NewRouter(api.Options{
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
-		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, SecurityList: secList, Reports: reports,
+		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, SecurityList: secList, Bans: bans, Directory: dir, Reports: reports,
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})

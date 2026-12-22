@@ -95,6 +95,9 @@ func buildWhere(f query.Filter, src query.Source, stats bool) (string, []any, er
 			args = append(args, l.vals)
 		}
 	}
+	if f.Threats {
+		conds = append(conds, threatCond)
+	}
 	for _, fc := range f.Fields {
 		c, a, err := fieldCond(fc)
 		if err != nil {

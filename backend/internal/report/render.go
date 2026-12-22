@@ -147,8 +147,9 @@ func Render(w io.Writer, d *Data) error {
 		sec  string
 		draw func()
 	}{
-		{SecSummary, p.summary}, {SecTrend, p.trend}, {SecHeatmap, p.heatmap}, {SecBreakdown, p.breakdown}, {SecTalkers, p.talkers},
-		{SecApps, p.apps}, {SecThreats, p.threats}, {SecAnomalies, p.anomalies}, {SecLogs, p.logs},
+		{SecSummary, p.summary}, {SecAdvice, p.advice}, {SecTrend, p.trend}, {SecHeatmap, p.heatmap}, {SecBreakdown, p.breakdown}, {SecDevices, p.devices},
+		{SecTalkers, p.talkers}, {SecApps, p.apps}, {SecWeb, p.web}, {SecUsers, p.users}, {SecThreats, func() { p.threats(); p.threatDetail() }},
+		{SecPorts, p.ports}, {SecAnomalies, p.anomalies}, {SecBans, p.bans}, {SecAdmin, p.admin}, {SecLogs, p.logs},
 	} {
 		if d.Spec.has(s.sec) {
 			s.draw()
@@ -712,7 +713,7 @@ func (p *pdf) pair(title, sub, ta string, a []item, ca func(int, item) rgb, tb s
 }
 
 func (p *pdf) talkers() {
-	p.pair(p.l.t("talkers"), p.l.t("talk.sub"), p.l.t("src"), items(p.d.Src), one(blue), p.l.t("dst"), items(p.d.Dst), one(teal))
+	p.pair(p.l.t("talkers"), p.l.t("talk.sub"), p.l.t("src"), p.d.hosts(p.d.Src), one(blue), p.l.t("dst"), p.d.hosts(p.d.Dst), one(teal))
 }
 
 func (p *pdf) apps() {
@@ -815,7 +816,7 @@ func (p *pdf) anomalies() {
 					on = a.Devid
 				}
 			}
-			return l.t("k."+a.Kind) + " · " + on, ink, false
+			return l.t("k."+a.Kind) + " · " + d.named(on), ink, false
 		case 2:
 			return l.observed(a.Kind, a.Observed, a.Expected), ink, false
 		case 3:

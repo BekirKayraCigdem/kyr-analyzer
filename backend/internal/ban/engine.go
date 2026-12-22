@@ -1,0 +1,536 @@
+package ban
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/netip"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"kyr-analyzer/backend/internal/anomaly"
+	"kyr-analyzer/backend/internal/conffile"
+	"kyr-analyzer/backend/internal/store"
+)
+
+const (
+	every     = time.Minute
+	lookback  = 2 * time.Hour       // bu süre içinde görülmüş bulgular değerlendirilir
+	memory    = 90 * 24 * time.Hour // önceki banlar bu süre boyunca sayılır (artan süre)
+	restAfter = 24 * time.Hour      // elle kaldırılan adres bu süre otomatik engellenmez
+	contacted = 7 * 24 * time.Hour  // yerel cihazların bu süre içinde eriştiği dış adres korunur
+	adminSeen = 30 * 24 * time.Hour // yönetici girişi yapılan yerel adres korunur
+	timeout   = 30 * time.Second
+)
+
+// Adresin otomatik engellenmeme nedenleri.
+const (
+	WhyOff       = "off"       // kapsam kapalı
+	WhyKind      = "kind"      // tür kapalı
+	WhySeverity  = "severity"  // önem eşiğin altında
+	WhyProtected = "protected" // asla engellenmeyecekler listesinde
+	WhyContacted = "contacted" // yerel cihazlar bu adresle konuşuyor
+	WhyReleased  = "released"  // yakın zamanda elle kaldırıldı
+	WhyLimit     = "limit"     // sınır doldu
+)
+
+// Hatalar API katmanında duruma eşlenir.
+var (
+	ErrNotFound  = errors.New("ban not found")
+	ErrProtected = errors.New("address is on the never-ban list")
+	ErrFull      = errors.New("ban list is full")
+)
+
+// Invalid geçersiz kullanıcı girdisidir.
+type Invalid string
+
+func (e Invalid) Error() string { return string(e) }
+
+// Store ban kayıtlarının deposudur; *store.BanStore uygular.
+type Store interface {
+	List(ctx context.Context, since time.Time) ([]store.Ban, error)
+	Put(ctx context.Context, list ...store.Ban) error
+}
+
+// Source kararın dayandığı veridir; *store.Reader uygular.
+type Source interface {
+	Anomalies(ctx context.Context, from, to time.Time, devids []string, limit int) ([]store.Anomaly, error)
+	Contacted(ctx context.Context, ips []string, from time.Time) (map[string]bool, error)
+	AdminSources(ctx context.Context, from time.Time) ([]string, error)
+	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
+}
+
+// Candidate otomatik engellenmeyen, yöneticinin karar verebileceği adrestir.
+type Candidate struct {
+	IP, Scope, Kind, Severity, Devid, Why string
+	Last                                  time.Time
+}
+
+// Pull FortiGate'in bir listeyi son çekişidir.
+type Pull struct {
+	At time.Time
+	IP string
+}
+
+// Engine kuralları uygular ve listeleri üretir.
+type Engine struct {
+	Cfg   *conffile.File[Config]
+	Store Store
+	Src   Source
+	Watch func(context.Context) ([]store.SecurityItem, error)
+	Extra func() []string // ek korunan adresler (AD ve DNS sunucuları)
+	Now   func() time.Time
+	Log   *slog.Logger
+
+	mu     sync.Mutex // oku-değiştir-yaz
+	pullMu sync.Mutex
+	pulls  map[string]Pull
+}
+
+// Run hazır olunca her dakika kuralları uygular.
+func (e *Engine) Run(ctx context.Context, ready func() bool) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if ready() {
+			if n, err := e.Apply(ctx); err != nil {
+				e.Log.Warn("otomatik engelleme tamamlanamadı", "err", err)
+			} else if n > 0 {
+				e.Log.Info("adresler engel listesine alındı", "count", n)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func detail(a store.Anomaly, key string) string {
+	var d map[string]any
+	if json.Unmarshal([]byte(a.Details), &d) != nil {
+		return ""
+	}
+	v, _ := d[key].(string)
+	return v
+}
+
+// suspects bulgunun suçladığı adreslerdir. compromised_host hedefi alınmaz: DNS kayıtlarında hedef,
+// zararlı sunucu değil kurumun DNS sunucusudur.
+func suspects(a store.Anomaly) []netip.Addr {
+	in := []string{a.Entity}
+	switch a.Kind {
+	case anomaly.ThreatPassed:
+		in = []string{detail(a, "source")}
+	case anomaly.Beacon:
+		in = append(in, detail(a, "target"))
+	case anomaly.WatchlistHit:
+		if detail(a, "direction") == "out" {
+			in = append(in, detail(a, "peer"))
+		}
+	}
+	var out []netip.Addr
+	for _, s := range in {
+		if ip, err := netip.ParseAddr(s); err == nil {
+			out = append(out, ip.Unmap())
+		}
+	}
+	return out
+}
+
+func newID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// protected asla engellenmeyecek ağlardır: yöneticinin listesi, FortiGate'ler, bu sunucu,
+// AD/DNS sunucuları ve yönetici girişi yapılan yerel adresler.
+func (e *Engine) protected(ctx context.Context, c Config, now time.Time) ([]netip.Prefix, error) {
+	list := slices.Clone(c.Allow)
+	devs, err := e.Src.Devices(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range devs {
+		list = append(list, d.SourceIP)
+		// Bu sunucunun cihaza bakan adresi: bağlantı kurulmaz, yalnız yönlendirme tablosuna bakılır.
+		if conn, err := net.Dial("udp", net.JoinHostPort(d.SourceIP, "9")); err == nil {
+			if u, ok := conn.LocalAddr().(*net.UDPAddr); ok {
+				list = append(list, u.IP.String())
+			}
+			_ = conn.Close()
+		}
+	}
+	admins, err := e.Src.AdminSources(ctx, now.Add(-adminSeen))
+	if err != nil {
+		return nil, err
+	}
+	list = append(list, admins...)
+	if e.Extra != nil {
+		list = append(list, e.Extra()...)
+	}
+	var out []netip.Prefix
+	for _, v := range list {
+		if p, err := ParseNet(v); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func overlaps(list []netip.Prefix, p netip.Prefix) bool {
+	return slices.ContainsFunc(list, func(x netip.Prefix) bool { return x.Overlaps(p) })
+}
+
+func covering(bans []store.Ban, now time.Time) []netip.Prefix {
+	var out []netip.Prefix
+	for _, b := range bans {
+		if b.Active(now) {
+			if p, err := ParseNet(b.IP); err == nil {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// evaluate son bulgulardan açılacak banları ve elle karar bekleyen adresleri çıkarır.
+func (e *Engine) evaluate(ctx context.Context, c Config, bans []store.Ban, now time.Time) ([]store.Ban, []Candidate, error) {
+	list, err := e.Src.Anomalies(ctx, now.Add(-lookback), now.Add(time.Minute), nil, 500)
+	if err != nil {
+		return nil, nil, err
+	}
+	list = slices.DeleteFunc(list, func(a store.Anomaly) bool { return a.Status != anomaly.Open && a.Status != anomaly.Ack })
+	sort.SliceStable(list, func(i, j int) bool { return rank(list[i].Severity) > rank(list[j].Severity) })
+	guard, err := e.protected(ctx, c, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	var outside []string
+	for _, a := range list {
+		for _, ip := range suspects(a) {
+			if scopeOf(ip) == Public {
+				outside = append(outside, ip.String())
+			}
+		}
+	}
+	talks, err := e.Src.Contacted(ctx, outside, now.Add(-contacted))
+	if err != nil {
+		return nil, nil, err
+	}
+	covered, active := covering(bans, now), 0
+	past := map[string][]store.Ban{}
+	for _, b := range bans {
+		if b.Active(now) {
+			active++
+		}
+		past[b.IP] = append(past[b.IP], b)
+	}
+	var add []store.Ban
+	wait := map[string]Candidate{}
+	var order []string
+	done := map[string]bool{}
+	for _, a := range list {
+		for _, ip := range suspects(a) {
+			scope, key := scopeOf(ip), ip.String()
+			p := netip.PrefixFrom(ip, ip.BitLen())
+			if scope == "" || done[key] || overlaps(covered, p) || !slices.Contains(Kinds[scope], a.Kind) {
+				continue
+			}
+			rule := c.Public
+			if scope == Local {
+				rule = c.Local
+			}
+			level, ended, released := 1, time.Time{}, time.Time{}
+			for _, b := range past[key] {
+				if b.Source == "auto" && b.CreatedAt.After(now.Add(-memory)) {
+					level++
+				}
+				if t := b.End(now); t.After(ended) {
+					ended = t
+				}
+				if b.ReleasedAt.After(released) {
+					released = b.ReleasedAt
+				}
+			}
+			why := ""
+			switch {
+			case overlaps(guard, p):
+				why = WhyProtected
+			case !rule.Enabled:
+				why = WhyOff
+			case !slices.Contains(rule.Kinds, a.Kind):
+				why = WhyKind
+			case rank(a.Severity) < rank(rule.MinSeverity):
+				why = WhySeverity
+			case talks[key] && a.Kind != anomaly.Beacon && a.Kind != anomaly.WatchlistHit && a.Kind != anomaly.ThreatPassed:
+				why = WhyContacted
+			case !released.IsZero() && now.Sub(released) < restAfter:
+				why = WhyReleased
+			case !ended.IsZero() && !a.LastSeen.After(ended):
+				continue // ban bittikten sonra yeni bir ihlal yok
+			case active+len(add) >= maxActive || len(add) >= maxPerRun:
+				why = WhyLimit
+			}
+			if why != "" {
+				if _, ok := wait[key]; !ok {
+					order = append(order, key)
+					wait[key] = Candidate{IP: key, Scope: scope, Kind: a.Kind, Severity: a.Severity, Devid: a.Devid, Why: why, Last: a.LastSeen}
+				}
+				continue
+			}
+			done[key] = true
+			delete(wait, key)
+			b := store.Ban{ID: newID(), IP: key, Scope: scope, Source: "auto", Kind: a.Kind, Severity: a.Severity, Devid: a.Devid, Level: uint8(min(level, 255)), CreatedAt: now}
+			if h := c.Steps[min(level, len(c.Steps))-1]; h > 0 {
+				b.ExpiresAt = now.Add(time.Duration(h) * time.Hour)
+			}
+			add = append(add, b)
+		}
+	}
+	var out []Candidate
+	for _, k := range order {
+		if w, ok := wait[k]; ok {
+			out = append(out, w)
+		}
+	}
+	return add, out, nil
+}
+
+func (e *Engine) now() time.Time { return e.Now().UTC().Truncate(time.Millisecond) }
+
+// Apply kuralları bir kez uygular ve açılan ban sayısını verir.
+func (e *Engine) Apply(ctx context.Context) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	c, err := e.Cfg.Load()
+	if err != nil {
+		return 0, err
+	}
+	if !c.Public.Enabled && !c.Local.Enabled {
+		return 0, nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	bans, err := e.Store.List(ctx, now.Add(-memory))
+	if err != nil {
+		return 0, err
+	}
+	add, _, err := e.evaluate(ctx, c, bans, now)
+	if err != nil {
+		return 0, err
+	}
+	return len(add), e.Store.Put(ctx, add...)
+}
+
+// State etkin ve geçmiş banlarla karar bekleyen adresleri verir.
+func (e *Engine) State(ctx context.Context) ([]store.Ban, []Candidate, error) {
+	c, err := e.Cfg.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	now := e.now()
+	bans, err := e.Store.List(ctx, now.Add(-memory))
+	if err != nil {
+		return nil, nil, err
+	}
+	_, wait, err := e.evaluate(ctx, c, bans, now)
+	return bans, wait, err
+}
+
+// Add adresleri elle engeller; hours 0 kalıcıdır. Zaten engelli adresin süresi yeni süreyle değişir.
+func (e *Engine) Add(ctx context.Context, ips []string, hours int, note, by string) (int, error) {
+	if len(ips) == 0 || len(ips) > maxPerPost {
+		return 0, Invalid(fmt.Sprintf("send 1-%d addresses", maxPerPost))
+	}
+	if hours < 0 || hours > maxHours {
+		return 0, Invalid("duration must be 0-8760 hours")
+	}
+	c, err := e.Cfg.Load()
+	if err != nil {
+		return 0, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	guard, err := e.protected(ctx, c, now)
+	if err != nil {
+		return 0, err
+	}
+	bans, err := e.Store.List(ctx, now.Add(-memory))
+	if err != nil {
+		return 0, err
+	}
+	active := 0
+	cur := map[string]store.Ban{}
+	for _, b := range bans {
+		if b.Active(now) {
+			active++
+			cur[b.IP] = b
+		}
+	}
+	var put []store.Ban
+	seen := map[string]bool{}
+	for _, v := range ips {
+		p, err := ParseNet(v)
+		if err != nil {
+			return 0, err
+		}
+		scope := scopeOf(p.Addr())
+		if scope == "" || p.Addr().Is4() && p.Bits() < 16 || p.Addr().Is6() && p.Bits() < 32 {
+			return 0, Invalid("network is too large or cannot be banned")
+		}
+		if overlaps(guard, p) {
+			return 0, fmt.Errorf("%w: %s", ErrProtected, text(p))
+		}
+		ip := text(p)
+		if seen[ip] {
+			continue
+		}
+		seen[ip] = true
+		b, ok := cur[ip]
+		if !ok {
+			b = store.Ban{ID: newID(), IP: ip, Scope: scope, CreatedAt: now}
+			active++
+		}
+		b.Source, b.Note, b.CreatedBy, b.ExpiresAt = "manual", note, by, time.Time{}
+		if hours > 0 {
+			b.ExpiresAt = now.Add(time.Duration(hours) * time.Hour)
+		}
+		put = append(put, b)
+	}
+	if active > maxActive {
+		return 0, ErrFull
+	}
+	return len(put), e.Store.Put(ctx, put...)
+}
+
+// Release banı kaldırır; adres restAfter boyunca otomatik engellenmez.
+func (e *Engine) Release(ctx context.Context, id, by string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	bans, err := e.Store.List(ctx, now.Add(-memory))
+	if err != nil {
+		return err
+	}
+	for _, b := range bans {
+		if b.ID == id && b.Active(now) {
+			b.ReleasedAt, b.ReleasedBy = now, by
+			return e.Store.Put(ctx, b)
+		}
+	}
+	return ErrNotFound
+}
+
+// Feeds sunulan liste adlarıdır.
+var Feeds = []string{"public", "local", "domains"}
+
+// Feed FortiGate'in okuyacağı satırlardır. Hata, boş liste sanılmamalıdır: FortiGate boş listeyi
+// geçerli sayıp bütün engelleri kaldırır, hatada ise son listeyi korur.
+func (e *Engine) Feed(ctx context.Context, name string) ([]string, error) {
+	c, err := e.Cfg.Load()
+	if err != nil {
+		return nil, err
+	}
+	now := e.now()
+	var watch []store.SecurityItem
+	if e.Watch != nil && (c.IncludeWatch || name == "domains") {
+		if watch, err = e.Watch(ctx); err != nil {
+			return nil, err
+		}
+	}
+	set := map[string]bool{}
+	if name == "domains" {
+		for _, w := range watch {
+			if _, err := ParseNet(w.Value); w.Type == anomaly.Watch && err != nil {
+				set[w.Value], set["*."+w.Value] = true, true
+			}
+		}
+	} else {
+		guard, err := e.protected(ctx, c, now)
+		if err != nil {
+			return nil, err
+		}
+		bans, err := e.Store.List(ctx, now.Add(-memory))
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range bans {
+			// Sonradan korunan adres listeden hemen düşer.
+			if p, err := ParseNet(b.IP); err == nil && b.Scope == name && b.Active(now) && !overlaps(guard, p) {
+				set[b.IP] = true
+			}
+		}
+		for _, w := range watch {
+			if p, err := ParseNet(w.Value); err == nil && w.Type == anomaly.Watch && scopeOf(p.Addr()) == name && !overlaps(guard, p) {
+				set[text(p)] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for v := range set {
+		out = append(out, v)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func hash(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+// NewToken FortiGate'in kullanacağı parolayı üretir; yalnız özeti saklanır, eskisi geçersiz olur.
+func (e *Engine) NewToken() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(b)
+	_, err := e.Cfg.Update(func(c *Config) error { c.FeedHash = hash(tok); return nil })
+	return tok, err
+}
+
+// FeedUser listeyi çeken FortiGate'in kullanıcı adıdır.
+const FeedUser = "fortigate"
+
+// Allowed liste isteğinin kimliğini denetler.
+func (e *Engine) Allowed(user, token string) bool {
+	c, err := e.Cfg.Load()
+	return err == nil && c.FeedHash != "" && user == FeedUser && subtle.ConstantTimeCompare([]byte(hash(token)), []byte(c.FeedHash)) == 1
+}
+
+// Pulled başarılı bir liste çekişini kaydeder.
+func (e *Engine) Pulled(feed, ip string) {
+	e.pullMu.Lock()
+	defer e.pullMu.Unlock()
+	if e.pulls == nil {
+		e.pulls = map[string]Pull{}
+	}
+	e.pulls[feed] = Pull{e.Now().UTC(), strings.TrimSpace(ip)}
+}
+
+// Pulls listelerin son çekilişleridir (API açılışından beri).
+func (e *Engine) Pulls() map[string]Pull {
+	e.pullMu.Lock()
+	defer e.pullMu.Unlock()
+	out := map[string]Pull{}
+	for k, v := range e.pulls {
+		out[k] = v
+	}
+	return out
+}

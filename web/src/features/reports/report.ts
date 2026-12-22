@@ -3,14 +3,18 @@ import { logQueryToApiParams, parseLogQuery } from "../../lib/logQuery";
 import { parseSub, tabById, tabFields } from "../logs/tabs";
 
 // backend/internal/report AllSections ile aynı sıra ve adlar.
-export const SECTIONS = ["summary", "trend", "heatmap", "breakdown", "talkers", "apps", "threats", "anomalies", "logs"] as const;
+export const SECTIONS = [
+  "summary", "advice", "trend", "heatmap", "breakdown", "devices", "talkers", "apps", "web", "users",
+  "threats", "ports", "anomalies", "bans", "admin", "logs",
+] as const;
 export type Section = (typeof SECTIONS)[number];
 export const ROW_OPTIONS = [50, 100, 250, 500, 1000];
 
-export type TemplateId = "executive" | "security" | "full";
+export type TemplateId = "executive" | "security" | "web" | "full";
 export const TEMPLATES: { id: TemplateId; label: TKey; desc: TKey; sections: Section[] }[] = [
-  { id: "executive", label: "rep.tpl.executive", desc: "rep.tpl.executive.desc", sections: ["summary", "trend", "breakdown", "talkers"] },
-  { id: "security", label: "rep.tpl.security", desc: "rep.tpl.security.desc", sections: ["summary", "trend", "heatmap", "threats", "anomalies", "talkers"] },
+  { id: "executive", label: "rep.tpl.executive", desc: "rep.tpl.executive.desc", sections: ["summary", "advice", "trend", "breakdown", "devices", "talkers"] },
+  { id: "security", label: "rep.tpl.security", desc: "rep.tpl.security.desc", sections: ["summary", "advice", "trend", "heatmap", "threats", "ports", "anomalies", "bans", "admin", "talkers"] },
+  { id: "web", label: "rep.tpl.web", desc: "rep.tpl.web.desc", sections: ["web", "users", "apps"] },
   { id: "full", label: "rep.tpl.full", desc: "rep.tpl.full.desc", sections: [...SECTIONS] },
 ];
 

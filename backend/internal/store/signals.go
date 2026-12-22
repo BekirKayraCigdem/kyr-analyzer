@@ -22,6 +22,13 @@ const passedActions = `('detected','passthrough','pass','pass_session','monitore
 // attackSubtypes gerçek saldırı üreten UTM modülleridir (web süzgeci ve uygulama denetimi hariç).
 const attackSubtypes = `('ips','virus','anomaly','waf')`
 
+// notBrowsing web, DNS ve uygulama kayıtlarının yalnız engellenenlerini tutar: "log-all-url" açıkken izin
+// verilen her sayfa ziyareti de utm kaydıdır, tehdit değildir. threatCond panelin tehdit tanımıdır.
+const (
+	notBrowsing = "NOT (subtype IN ('webfilter','dns','app-ctrl') AND action IN ('passthrough','pass','monitored','accept','allowed','permit'))"
+	threatCond  = "(type = 'utm' AND " + notBrowsing + ")"
+)
+
 func ipText(col string) string { return "replaceOne(toString(" + col + "), '::ffff:', '')" }
 
 func ipRange(col, lo, hi string) string {

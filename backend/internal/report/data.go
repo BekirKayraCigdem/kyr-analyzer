@@ -19,7 +19,14 @@ import (
 // Bölümler, rapordaki sırasıyla. Kapak her zaman vardır.
 const (
 	SecSummary   = "summary"
+	SecAdvice    = "advice"
 	SecTrend     = "trend"
+	SecDevices   = "devices"
+	SecWeb       = "web"
+	SecUsers     = "users"
+	SecPorts     = "ports"
+	SecBans      = "bans"
+	SecAdmin     = "admin"
 	SecHeatmap   = "heatmap"
 	SecBreakdown = "breakdown"
 	SecTalkers   = "talkers"
@@ -30,7 +37,8 @@ const (
 )
 
 // AllSections geçerli bölümlerdir.
-var AllSections = []string{SecSummary, SecTrend, SecHeatmap, SecBreakdown, SecTalkers, SecApps, SecThreats, SecAnomalies, SecLogs}
+var AllSections = []string{SecSummary, SecAdvice, SecTrend, SecHeatmap, SecBreakdown, SecDevices, SecTalkers, SecApps, SecWeb, SecUsers,
+	SecThreats, SecPorts, SecAnomalies, SecBans, SecAdmin, SecLogs}
 
 const (
 	// MaxRows log tablosunun en çok satır sayısıdır.
@@ -97,6 +105,13 @@ type Source interface {
 	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
 	System(ctx context.Context, now time.Time) (store.SystemInfo, error)
 	Anomalies(ctx context.Context, from, to time.Time, devids []string, limit int) ([]store.Anomaly, error)
+	ThreatCountries(ctx context.Context, f query.Filter, src query.Source, side string) ([]store.CountryRow, error)
+	ThreatFlows(ctx context.Context, f query.Filter, src query.Source, passedOnly bool, limit int) ([]store.ThreatFlow, error)
+	DeniedPorts(ctx context.Context, f query.Filter, limit int) ([]store.PortRow, error)
+	AdminActivity(ctx context.Context, f query.Filter, limit int) ([]store.AdminRow, error)
+	WebKinds(ctx context.Context, f query.Filter) (map[string]uint64, error)
+	WebTotals(ctx context.Context, q store.WebQuery) (store.WebRow, error)
+	WebTop(ctx context.Context, q store.WebQuery, dim string, byBytes bool, limit int) ([]store.WebRow, error)
 }
 
 var _ Source = (*store.Reader)(nil)
@@ -127,6 +142,23 @@ type Data struct {
 	Src, Dst, Apps, Lands  []store.TopRow
 	ThreatSev, ThreatNames []store.TopRow
 
+	Advice                []advice
+	DevRows               []deviceRow
+	WebKind               string // web | dns | app; boşsa web verisi yok
+	Web                   store.WebRow
+	Sites, Cats, BadSites []store.WebRow
+	Users                 []webUser
+	FromLands, ToLands    []store.CountryRow
+	Flows                 []store.ThreatFlow
+	Ports                 []store.PortRow
+	Admin                 []store.AdminRow
+	Bans                  []store.Ban
+	HasBans               bool
+
+	webKinds map[string]uint64
+	host     func(string) string
+	person   func(string) (store.DirUser, bool)
+
 	Anomalies []store.Anomaly
 	Risk      int
 	Rows      []map[string]any
@@ -139,7 +171,7 @@ var logColumns = strings.Fields("ts devname type subtype level action srcip srcp
 
 // Collect isteğin gerektirdiği sorguları sırayla çalıştırır; herhangi birinin hatası raporu durdurur
 // (eksik veriyle sessizce rapor üretilmez).
-func Collect(ctx context.Context, src Source, sp Spec, now time.Time, loc *time.Location, user string) (*Data, error) {
+func Collect(ctx context.Context, src Source, ex Extra, sp Spec, now time.Time, loc *time.Location, user string) (*Data, error) {
 	d := &Data{Spec: sp, User: user, Now: now, Loc: loc, names: map[string]string{}}
 	f := sp.Filter
 	devs, err := src.Devices(ctx, now)
@@ -234,6 +266,9 @@ func Collect(ctx context.Context, src Source, sp Spec, now time.Time, loc *time.
 		return nil, err
 	}
 	d.Risk = anomaly.RiskScore(d.Anomalies)
+	if err := d.collectExtra(ctx, src, ex); err != nil {
+		return nil, err
+	}
 	if sp.has(SecLogs) {
 		cur := ""
 		for len(d.Rows) < sp.Rows {

@@ -1,0 +1,105 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+)
+
+// DirUser dizindeki (AD) bir kullanıcıdır; Account küçük harf sAMAccountName'dir.
+type DirUser struct {
+	Account, Name, Mail, Department, Title string
+	Disabled                               bool
+}
+
+// DirHost bir yerel adresin bilgisayar adıdır. Source: ad | dns.
+type DirHost struct{ IP, Name, OS, Source string }
+
+// DirectoryStore dir_users ve dir_hosts tablolarını okur ve yazar.
+type DirectoryStore struct{ conn driver.Conn }
+
+// NewDirectoryStore yazma yetkili bağlantıdan depo üretir.
+func NewDirectoryStore(conn driver.Conn) *DirectoryStore { return &DirectoryStore{conn} }
+
+// Users son eşitlemenin kullanıcılarını ve zamanını verir.
+func (s *DirectoryStore) Users(ctx context.Context) ([]DirUser, time.Time, error) {
+	rows, err := s.conn.Query(ctx, "SELECT account, name, mail, department, title, disabled, synced_at FROM dir_users FINAL WHERE synced_at = (SELECT max(synced_at) FROM dir_users) ORDER BY account")
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("dizin kullanıcıları: %w", err)
+	}
+	defer rows.Close()
+	var out []DirUser
+	var at time.Time
+	for rows.Next() {
+		var u DirUser
+		var off uint8
+		if err := rows.Scan(&u.Account, &u.Name, &u.Mail, &u.Department, &u.Title, &off, &at); err != nil {
+			return nil, at, err
+		}
+		u.Disabled = off == 1
+		out = append(out, u)
+	}
+	return out, at.UTC(), rows.Err()
+}
+
+// PutUsers tam kullanıcı listesini yazar ve önceki kopyaları siler. Tek toplu yazım bölünmez:
+// okuyan ya eskiyi ya yeniyi görür.
+func (s *DirectoryStore) PutUsers(ctx context.Context, list []DirUser, at time.Time) error {
+	at = at.UTC().Truncate(time.Millisecond)
+	b, err := s.conn.PrepareBatch(ctx, "INSERT INTO dir_users (account, name, mail, department, title, disabled, synced_at)")
+	if err != nil {
+		return fmt.Errorf("dizin yazma: %w", err)
+	}
+	for _, u := range list {
+		off := uint8(0)
+		if u.Disabled {
+			off = 1
+		}
+		if err := b.Append(u.Account, u.Name, u.Mail, u.Department, u.Title, off, at); err != nil {
+			_ = b.Abort()
+			return err
+		}
+	}
+	if err := b.Send(); err != nil {
+		return err
+	}
+	return s.conn.Exec(asyncMutations(ctx), "DELETE FROM dir_users WHERE synced_at < fromUnixTimestamp64Milli(?, 'UTC')", at.UnixMilli())
+}
+
+// Hosts bilinen adres adlarını verir.
+func (s *DirectoryStore) Hosts(ctx context.Context) ([]DirHost, error) {
+	rows, err := s.conn.Query(ctx, "SELECT ip, name, os, source FROM dir_hosts FINAL WHERE updated_at >= now() - INTERVAL 30 DAY ORDER BY ip LIMIT 100000")
+	if err != nil {
+		return nil, fmt.Errorf("dizin bilgisayarları: %w", err)
+	}
+	defer rows.Close()
+	var out []DirHost
+	for rows.Next() {
+		var h DirHost
+		if err := rows.Scan(&h.IP, &h.Name, &h.OS, &h.Source); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// PutHosts adres adlarını yazar (aynı adresin yeni adı eskisinin yerine geçer).
+func (s *DirectoryStore) PutHosts(ctx context.Context, list []DirHost, at time.Time) error {
+	if len(list) == 0 {
+		return nil
+	}
+	b, err := s.conn.PrepareBatch(ctx, "INSERT INTO dir_hosts (ip, name, os, source, updated_at)")
+	if err != nil {
+		return fmt.Errorf("dizin yazma: %w", err)
+	}
+	for _, h := range list {
+		if err := b.Append(h.IP, h.Name, h.OS, h.Source, at.UTC()); err != nil {
+			_ = b.Abort()
+			return err
+		}
+	}
+	return b.Send()
+}

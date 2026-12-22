@@ -150,7 +150,7 @@ func (r *Reader) deviceCounts(ctx context.Context, sel, table, col string, from,
 	if table == "events_1h" {
 		group += ", hour"
 	}
-	rows, err := r.conn.Query(ctx, "SELECT devid, "+sel+" AS t, sum(cnt), sumIf(cnt, action IN "+blockedActions+"), sumIf(cnt, type = 'utm') FROM "+table+
+	rows, err := r.conn.Query(ctx, "SELECT devid, "+sel+" AS t, sum(cnt), sumIf(cnt, action IN "+blockedActions+"), sumIf(cnt, "+threatCond+") FROM "+table+
 		" WHERE "+col+" >= fromUnixTimestamp64Milli(?, 'UTC') AND "+col+" < fromUnixTimestamp64Milli(?, 'UTC') GROUP BY "+group, from.UnixMilli(), to.UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("cihaz sayaçları: %w", err)

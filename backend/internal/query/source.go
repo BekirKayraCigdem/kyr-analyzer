@@ -53,7 +53,8 @@ func ChooseSeries(f Filter, now time.Time) Source {
 // ChooseTop top-N sorguları için kaynak seçer; hasType=false ise rollup
 // tablosunda type kolonu yoktur ve type filtresi ham tabloyu zorlar.
 func ChooseTop(f Filter, now time.Time, hasType bool) Source {
-	if f.RawOnly() || f.To.Sub(f.From) <= RawTopMax || (!hasType && len(f.Types) > 0) {
+	// Threats alt tür ister; ülke ve uygulama özetlerinde o kolon yoktur.
+	if f.RawOnly() || f.Threats || f.To.Sub(f.From) <= RawTopMax || (!hasType && len(f.Types) > 0) {
 		return Raw
 	}
 	return Hour

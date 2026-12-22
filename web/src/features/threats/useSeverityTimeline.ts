@@ -17,7 +17,7 @@ export function useSeverityTimeline() {
   const { filter } = useGlobalFilter();
   // Geniş aralıkta önem kırılımı istenmez; eylem kırılımlı (rollup) seri toplam olarak gösterilir.
   const bySeverity = filter.to - filter.from <= SEVERITY_MAX_SPAN;
-  const q = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { type: "utm", group: bySeverity ? "severity" : "action" });
+  const q = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { threats: "1", group: bySeverity ? "severity" : "action" });
   const meta = q.data?.meta;
   const buckets = useMemo<SevBucket[]>(() => {
     const pts = Array.isArray(q.data?.data) ? q.data.data : [];

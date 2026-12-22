@@ -27,7 +27,7 @@ export function RecentThreats() {
   const [selected, setSelected] = useState<string | null>(null);
   const params = useMemo(() => {
     const p = new URLSearchParams(apiParams);
-    p.set("type", "utm");
+    p.set("threats", "1"); // izin verilen web ziyaretleri tehdit değildir
     p.set("limit", "15");
     p.set("columns", COLUMNS);
     return p;

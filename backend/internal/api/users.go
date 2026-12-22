@@ -28,11 +28,15 @@ type userJSON struct {
 
 // decodeJSON Content-Type ve gövde sınırını denetleyip gövdeyi çözer; hata yanıtını yazar.
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeLimit(w, r, v, maxBody)
+}
+
+func decodeLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	if !isJSON(r) {
 		writeError(w, http.StatusUnsupportedMediaType, "içerik türü application/json olmalı")
 		return false
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(v); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "geçersiz istek gövdesi")
 		return false
 	}

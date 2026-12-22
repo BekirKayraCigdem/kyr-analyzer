@@ -48,6 +48,7 @@ export function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void })
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-[min(480px,100vw)]">
         <SheetTitle className="mono m-0 text-base">{ip}</SheetTitle>
+        {d?.host && <p className="m-0 text-sm text-muted">{d.host}</p>}
         <SheetDescription className="sr-only">{t("ip.map")}</SheetDescription>
         {isLoading && <LoadingState rows={5} />}
         {error && (

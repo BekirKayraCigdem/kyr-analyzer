@@ -59,7 +59,7 @@ describe("Raporlar", () => {
     fireEvent.click(screen.getByRole("button", { name: "PDF indir" }));
     await waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled());
     const p = q(calls.find((c) => c.url.startsWith("/api/reports/pdf"))!.url);
-    expect(p.get("sections")).toBe("summary,trend,breakdown,talkers");
+    expect(p.get("sections")).toBe("summary,advice,trend,breakdown,devices,talkers");
     expect(p.getAll("type")).toEqual(["utm", "anomaly"]);
     expect(p.getAll("f")).toEqual(["action:deny"]);
     expect([p.get("q"), p.get("title"), p.get("devid"), p.get("download"), p.get("rows")]).toEqual(["ssh", "Haftalık", "FG1", "1", null]);

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,6 +62,42 @@ func (f *fakeSource) Anomalies(context.Context, time.Time, time.Time, []string, 
 	return []store.Anomaly{{ID: "a", Kind: "port_scan", Entity: "10.0.0.9", Severity: "high", Status: "open", Observed: 50, FirstSeen: now, LastSeen: now}}, nil
 }
 
+func (f *fakeSource) ThreatCountries(_ context.Context, _ query.Filter, _ query.Source, side string) ([]store.CountryRow, error) {
+	return []store.CountryRow{{CC: "DE", Events: 9, Blocked: 4}, {CC: "ZZ", Events: 1}}, nil
+}
+func (f *fakeSource) ThreatFlows(context.Context, query.Filter, query.Source, bool, int) ([]store.ThreatFlow, error) {
+	return []store.ThreatFlow{{Src: "1.2.3.4", Dst: "10.0.0.9", Signature: "Log4j", Severity: "critical", Events: 4, Passed: 1}, {Severity: "info"}}, nil
+}
+func (f *fakeSource) DeniedPorts(context.Context, query.Filter, int) ([]store.PortRow, error) {
+	return []store.PortRow{{Port: 445, Service: "SMB", Top: "10.0.0.9", Count: 40, Sources: 3}}, nil
+}
+func (f *fakeSource) AdminActivity(context.Context, query.Filter, int) ([]store.AdminRow, error) {
+	return []store.AdminRow{{User: "admin", Source: "10.0.0.9", Kind: "config", Path: "firewall.policy", Count: 2, Last: now}, {Kind: "login_failed", Last: now}, {Kind: "login", Last: now}}, nil
+}
+func (f *fakeSource) WebKinds(context.Context, query.Filter) (map[string]uint64, error) {
+	return map[string]uint64{"web": 10, "dns": 5, "traffic": 3}, nil
+}
+func (f *fakeSource) WebTotals(context.Context, store.WebQuery) (store.WebRow, error) {
+	return store.WebRow{Count: 10, Sites: 2, Users: 1}, nil
+}
+func (f *fakeSource) WebTop(_ context.Context, q store.WebQuery, dim string, _ bool, _ int) ([]store.WebRow, error) {
+	f.calls = append(f.calls, "web:"+q.Kind+":"+dim)
+	key := map[string]string{"site": "ornek.com", "who": "ayse", "cat": "News"}[dim]
+	return []store.WebRow{{Key: key, Count: 7, Blocked: 1, Users: 1, Sites: 2, Sent: 1000, Rcvd: 5000, Cat: "News"}}, nil
+}
+
+var extra = Extra{
+	Bans: func(context.Context, time.Time) ([]store.Ban, error) {
+		return []store.Ban{{IP: "5.5.5.5", Kind: "port_scan", Source: "auto", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)},
+			{IP: "5.5.5.6", Source: "manual", Note: "elle", CreatedAt: now.Add(-time.Hour)}, {IP: "5.5.5.7", Kind: "beacon", CreatedAt: now.Add(-3 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
+			{IP: "sonra", CreatedAt: now.Add(time.Hour)}}, nil
+	},
+	User: func(a string) (store.DirUser, bool) {
+		return store.DirUser{Name: "Ayşe Yılmaz", Department: "BT"}, a == "ayse"
+	},
+	Host: func(ip string) string { return map[string]string{"10.0.0.9": "pc9"}[ip] },
+}
+
 var (
 	now   = time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)
 	ist   = time.FixedZone("TRT", 3*3600)
@@ -86,7 +123,7 @@ func TestCollectAndRender(t *testing.T) {
 		src := &fakeSource{oldest: now.AddDate(0, 0, -30), rows: 700}
 		sp, _ := ParseSpec(url.Values{"rows": {"600"}, "lang": {lang}, "title": {"Haftalık Özet – İğne"}}, now)
 		sp.Filter.From, sp.Filter.To = now.AddDate(0, 0, -7), now
-		d, err := Collect(context.Background(), src, sp, now, ist, "admin")
+		d, err := Collect(context.Background(), src, extra, sp, now, ist, "admin")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,9 +133,15 @@ func TestCollectAndRender(t *testing.T) {
 		if len(d.Lands) != 1 { // özel ağ adresleri ülke değildir
 			t.Errorf("Reserved elenmedi: %v", d.Lands)
 		}
+		if u := d.Users[0]; u.Name != "Ayşe Yılmaz" || u.Bytes != 6000 || u.Site != "ornek.com" || d.WebKind != "web" || len(d.Bans) != 3 || d.named("10.0.0.9") != "10.0.0.9 (pc9)" {
+			t.Fatalf("ayrıntı: %+v %d %s", u, len(d.Bans), d.WebKind)
+		}
 		var b bytes.Buffer
 		if err := Render(&b, d); err != nil {
 			t.Fatal(err)
+		}
+		if p := os.Getenv("KYR_REPORT_OUT"); p != "" {
+			_ = os.WriteFile(p+lang+".pdf", b.Bytes(), 0o600)
 		}
 		if !bytes.HasPrefix(b.Bytes(), []byte("%PDF-")) || !bytes.Contains(b.Bytes()[b.Len()-10:], []byte("%%EOF")) {
 			t.Fatal("PDF değil")
@@ -117,18 +160,18 @@ func TestRenderEmpty(t *testing.T) {
 func TestCollectSkipsUnselectedAndShortHistory(t *testing.T) {
 	src := &fakeSource{oldest: now.Add(-time.Hour)}
 	sp, _ := ParseSpec(url.Values{"sections": {"summary"}}, now)
-	d, err := Collect(context.Background(), src, sp, now, ist, "a")
+	d, err := Collect(context.Background(), src, extra, sp, now, ist, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.HasPrev || len(src.sums) != 1 {
 		t.Error("eksik geçmişle karşılaştırma yapıldı")
 	}
-	if strings.Contains(strings.Join(src.calls, ","), "app") || len(d.Rows) != 0 {
+	if strings.Contains(strings.Join(src.calls, ","), "app") || strings.Contains(strings.Join(src.calls, ","), "web:") || len(d.Rows) != 0 {
 		t.Errorf("seçilmeyen bölüm sorgulandı: %v", src.calls)
 	}
 	src.err = errors.New("db")
-	if _, err := Collect(context.Background(), src, sp, now, ist, "a"); err == nil {
+	if _, err := Collect(context.Background(), src, extra, sp, now, ist, "a"); err == nil {
 		t.Error("sorgu hatası yutuldu")
 	}
 }
@@ -148,8 +191,15 @@ func TestFormat(t *testing.T) {
 			t.Errorf("%s: %v", k, v)
 		}
 	}
-	for _, s := range AllSections {
-		_ = s
+	var used []string
+	for _, a := range (&Data{Cur: store.Summary{Logs: 1}, Anomalies: []store.Anomaly{{Kind: "compromised_host", Severity: "high", Status: "open"}, {Kind: "threat_passed", Status: "open"}, {Kind: "brute_force", Status: "open"}}, HasBans: true}).advise() {
+		if s := tr.t(a.key, a.args...); s == a.key || strings.Contains(s, "%!") || strings.Contains(en.t(a.key, a.args...), "%!") {
+			t.Errorf("öneri metni: %s", s)
+		}
+		used = append(used, a.key)
+	}
+	if strings.Join(used, " ") != "a.compromised a.passed a.brute a.severe a.noutm a.noweb a.noforward a.nobans" {
+		t.Errorf("öneriler: %v", used)
 	}
 }
 

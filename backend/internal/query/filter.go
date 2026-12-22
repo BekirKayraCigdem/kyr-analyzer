@@ -38,6 +38,7 @@ type Filter struct {
 	Devids, VDs, Types, Actions []string
 	Fields                      []FieldCond
 	Q                           string
+	Threats                     bool // yalnız tehdit kayıtları (threats=1): izin verilen web/DNS/uygulama kayıtları hariç utm
 }
 
 // RawOnly rollup tablolarıyla karşılanamayan (ham tablo gerektiren) filtre mi.
@@ -125,6 +126,7 @@ func Parse(v url.Values, now time.Time) (Filter, error) {
 	f.VDs = v["vd"]
 	f.Types = v["type"]
 	f.Actions = v["action"]
+	f.Threats = v.Get("threats") == "1"
 
 	for _, raw := range v["f"] {
 		if err := f.addField(raw); err != nil {

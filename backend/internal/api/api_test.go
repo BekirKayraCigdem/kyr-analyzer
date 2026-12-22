@@ -22,6 +22,8 @@ import (
 	"kyr-analyzer/backend/internal/agent"
 	"kyr-analyzer/backend/internal/alerts"
 	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/internal/ban"
+	"kyr-analyzer/backend/internal/directory"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/report"
@@ -33,6 +35,7 @@ var fixedNow = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 
 type fakeStore struct {
 	anomalies []store.Anomaly
+	webQ      []store.WebQuery
 	totalsF   []query.Filter
 	pingErr   error
 	err       error
@@ -124,6 +127,8 @@ func (f *fakeStore) Storage(ctx context.Context, now time.Time) (store.StorageRa
 func (f *fakeStore) DiskTotal(ctx context.Context) (uint64, error) { return f.diskTotal, f.wait(ctx) }
 
 type env struct {
+	bans    *ban.Engine
+	dir     *directory.Service
 	anom    AnomalyEngine
 	sec     SecurityList
 	reports *report.Service
@@ -190,6 +195,8 @@ func (e *env) rebuild() {
 	}
 	e.h = NewRouter(Options{
 		Store:        e.fs,
+		Bans:         e.bans,
+		Directory:    e.dir,
 		Settings:     e.set,
 		Auth:         e.auth,
 		Users:        e.users,

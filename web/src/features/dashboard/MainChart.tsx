@@ -89,6 +89,7 @@ export function MainChart() {
   for (const d of filter.devids) params.append("devid", d);
   const typeParams = new URLSearchParams(params);
   typeParams.set("group", "type");
+  typeParams.set("threats", "1");
   const q = useQuery({
     queryKey: ["dash-chart", range, params.toString()],
     queryFn: () => apiGet<Envelope<SeriesPoint[]>>("/api/stats/timeseries", params),

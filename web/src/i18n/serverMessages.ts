@@ -100,6 +100,32 @@ const PREFIX: [string, string][] = [
 
 // Backend'in yeni (İngilizce) iletileri: Türkçe arayüzde gösterilirken çevrilir.
 const TR_FROM_EN: Record<string, string> = {
+  "Ban list unavailable": "Engel listesi kullanılamıyor",
+  "Directory unavailable": "Dizin hizmeti kullanılamıyor",
+  "ban not found": "Engel kaydı bulunamadı",
+  "ban list is full": "Engel listesi dolu",
+  "send 1-200 addresses": "1-200 adres girin",
+  "duration must be 0-8760 hours": "Süre 0-8760 saat olmalı",
+  "network is too large or cannot be banned": "Bu ağ çok geniş ya da engellenemez",
+  "value must be an IP address or network (CIDR)": "Değer IP adresi ya da ağ (CIDR) olmalı",
+  "ban steps must have 1-6 entries": "1-6 süre girilmeli",
+  "ban steps must be 1-8760 hours; only the last one can be permanent": "Süreler 1-8760 saat olmalı; yalnız sonuncusu kalıcı olabilir",
+  "never-ban list can have at most 200 entries": "Asla engellenmeyecekler listesinde en çok 200 kayıt olabilir",
+  "unknown severity": "Bilinmeyen önem düzeyi",
+  "full addresses are available for at most 31 days": "Tam adresler en çok 31 günlük aralıkta gösterilir",
+  "unknown web source": "Bilinmeyen veri kaynağı",
+  "domain is not valid (example: corp.local)": "Alan adı geçersiz (örnek: corp.local)",
+  "at most 5 servers are allowed": "En çok 5 sunucu girilebilir",
+  "server must be a host name or IP address": "Sunucu bir ad ya da IP adresi olmalı",
+  "DNS server must be an IP address": "DNS sunucusu IP adresi olmalı",
+  "sync interval must be 1-168 hours": "Eşitleme sıklığı 1-168 saat olmalı",
+  "CA certificate is not valid PEM": "CA sertifikası geçerli bir PEM değil",
+  "base DN is not valid": "Arama kökü (Base DN) geçersiz",
+  "enter a domain, or a server and base DN": "Alan adını ya da sunucu ile arama kökünü girin",
+  "directory user and password are required": "Okuma hesabı ve parolası gerekli",
+  "connection settings changed; enter the password again": "Bağlantı ayarları değişti; parolayı yeniden girin",
+  "directory sync is already running": "Eşitleme zaten sürüyor",
+  "directory returned no users; check the base DN and permissions": "Dizinden kullanıcı gelmedi; arama kökünü ve hesabın yetkisini denetleyin",
   "too many reports are being generated, try again shortly": "Şu anda başka raporlar hazırlanıyor, birazdan yeniden deneyin",
   "email channel is not configured": "E-posta kanalı ayarlı değil",
   "schedule not found": "Zamanlanmış rapor bulunamadı",
@@ -140,6 +166,8 @@ export function translateServerMessage(msg: string, lang: Lang): string {
     if (mail) return `Geçersiz e-posta adresi: ${mail[1]}`;
     const failed = "report could not be sent: ";
     if (msg.startsWith(failed)) return `Rapor gönderilemedi: ${msg.slice(failed.length)}`;
+    const guarded = "address is on the never-ban list: ";
+    if (msg.startsWith(guarded)) return `Bu adres korunuyor, engellenemez: ${msg.slice(guarded.length)}`;
     return TR_FROM_EN[msg] ?? msg;
   }
   const exact = EXACT[msg];

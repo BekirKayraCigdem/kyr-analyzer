@@ -186,10 +186,10 @@ FROM collector_stats WHERE ts > fromUnixTimestamp64Milli(?, 'UTC')`, since.UnixM
 	return c, nil
 }
 
-// ThreatCount since'den (dahil) bu yana type='utm' log sayısıdır.
+// ThreatCount since'den (dahil) bu yana tehdit (threatCond) sayısıdır.
 func (r *Reader) ThreatCount(ctx context.Context, since time.Time) (uint64, error) {
 	var n uint64
-	if err := r.conn.QueryRow(ctx, "SELECT count() FROM logs WHERE type = 'utm' AND ts >= fromUnixTimestamp64Milli(?, 'UTC')",
+	if err := r.conn.QueryRow(ctx, "SELECT count() FROM logs WHERE "+threatCond+" AND ts >= fromUnixTimestamp64Milli(?, 'UTC')",
 		since.UnixMilli()).Scan(&n); err != nil {
 		return 0, fmt.Errorf("threat count: %w", err)
 	}

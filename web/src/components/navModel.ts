@@ -1,6 +1,8 @@
 import {
   FileText,
+  Ban,
   Globe,
+  Globe2,
   LayoutDashboard,
   LayoutGrid,
   type LucideIcon,
@@ -23,6 +25,7 @@ export const SETTINGS_SUBS: Sub[] = [
   { id: "storage", label: "nav.sub.storage" },
   { id: "users", label: "nav.sub.users", adminOnly: true },
   { id: "backups", label: "nav.sub.backups", adminOnly: true },
+  { id: "directory", label: "nav.sub.directory", adminOnly: true },
   { id: "alerts", label: "nav.sub.alerts", adminOnly: true },
   { id: "sessions", label: "nav.sub.sessions", adminOnly: true },
 ];
@@ -37,6 +40,8 @@ export const GROUPS: Group[] = [
       { key: "logs", to: "/logs", label: "nav.logs", icon: ScrollText, subs: LOG_TABS.map((t) => ({ id: t.id, label: `nav.logtab.${t.id}` as TKey })) },
       { key: "threats", to: "/threats", label: "nav.threats", icon: ShieldAlert },
       { key: "anomalies", to: "/anomalies", label: "nav.anomalies", icon: Radar },
+      { key: "web", to: "/web", label: "nav.web", icon: Globe2 },
+      { key: "bans", to: "/bans", label: "nav.bans", icon: Ban },
       { key: "reports", to: "/reports", label: "nav.reports", icon: FileText },
     ],
   },

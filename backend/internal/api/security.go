@@ -94,6 +94,7 @@ func (s *server) threatsOverview(w http.ResponseWriter, r *http.Request) {
 
 type entityJSON struct {
 	IP        string        `json:"ip"`
+	Host      string        `json:"host"`
 	Internal  bool          `json:"internal"`
 	Score     int           `json:"score"`
 	Anomalies []anomalyJSON `json:"anomalies"`
@@ -131,7 +132,7 @@ func (s *server) riskEntities(w http.ResponseWriter, r *http.Request) {
 			a = append(a, toAnomaly(x))
 		}
 		t := e.Threats
-		out = append(out, entityJSON{e.IP, e.Internal, e.Score, a, t.Critical + t.High + t.Other, t.Critical + t.High, t.Passed, ms(e.Last)})
+		out = append(out, entityJSON{e.IP, s.Directory.Host(e.IP), e.Internal, e.Score, a, t.Critical + t.High + t.Other, t.Critical + t.High, t.Passed, ms(e.Last)})
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: out})
 }

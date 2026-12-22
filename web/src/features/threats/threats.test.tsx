@@ -31,7 +31,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Tehditler", () => {
   it("veri boşsa Bu aralıkta tehdit yok yazar", async () => {
     setup((u) => (u.startsWith("/api/stats/summary") ? env({ threats: 0 }) : env([])));
-    await waitFor(() => expect(screen.getAllByText("Bu aralıkta tehdit yok")).toHaveLength(8)); // engellenmeyen saldırılar kendi metnini yazar
+    await waitFor(() => expect(screen.getAllByText("Bu aralıkta tehdit yok")).toHaveLength(7)); // engellenmeyen saldırılar kendi metnini yazar
   });
 
   it("şiddet renk eşlemesi", () => {
@@ -87,22 +87,23 @@ describe("Tehditler", () => {
     expect(within(strip).getByText("Yüksek").closest("[data-sev]")).toHaveTextContent("4");
   });
 
-  it("harita ülkeye tıklayınca Güvenlik sekmesinde srccountry süzgeciyle Loglar'a gider", async () => {
-    setup((u) => {
-      if (u.startsWith("/api/stats/top") && u.includes("dim=srccountry")) {
-        expect(u).toContain("type=utm");
-        return env([{ key: "DE", logs: 9 }]);
-      }
-      return env([]);
-    });
-    const dot = await screen.findByRole("button", { name: /Almanya \(DE\)/ });
-    fireEvent.click(dot);
+  it("harita GeoIP ülke koduyla dolar ve ülkeye tıklayınca aynı kodla Loglar'a gider", async () => {
+    setup((u) => (u.startsWith("/api/threats/countries") ? env({ src: [{ cc: "DE", events: 9, blocked: 4 }], dst: [{ cc: "US", events: 2, blocked: 2 }] }) : env([])));
+    fireEvent.click(await screen.findByRole("button", { name: /Almanya \(DE\)/ }));
     const u = new URL(screen.getByTestId("loc").textContent!, "http://x");
     expect(u.pathname).toBe("/logs");
-    expect(u.searchParams.get("tab")).toBe("security");
-    expect(u.searchParams.getAll("f")).toEqual(["srccountry:DE"]);
+    expect(u.searchParams.getAll("f")).toEqual(["src_cc:DE"]);
     expect(u.searchParams.get("range")).toBe("24h");
     expect(u.searchParams.getAll("devid")).toEqual(["FGT1"]);
+  });
+
+  it("dış kaynak yoksa harita hedef ülkeleri gösterir ve nedenini yazar", async () => {
+    setup((u) => (u.startsWith("/api/threats/countries") ? env({ src: [], dst: [{ cc: "US", events: 2, blocked: 2 }] }) : env([])));
+    const map = await screen.findByTestId("threat-map");
+    expect(await within(map).findByText("Hedef alınan ülkeler")).toBeInTheDocument();
+    expect(map).toHaveTextContent("dışarıdan gelen saldırı kaydı yok");
+    fireEvent.click(within(map).getByRole("button", { name: "Kaynak" }));
+    expect(within(map).getByText("Dış kaynaklı tehdit ya da engellenen bağlantı yok")).toBeInTheDocument();
   });
 
   it("zaman çizelgesi utm türüyle group=severity ister ve önem ölçeğine göre yığar ve dilimleri çizer", async () => {
@@ -120,7 +121,7 @@ describe("Tehditler", () => {
     const chart = await screen.findByTestId("threat-timeline-chart");
     expect(chart.getAttribute("data-buckets")).toBe("2");
     const ts = calls.find((c) => c.startsWith("/api/stats/timeseries"))!;
-    expect(ts).toContain("type=utm");
+    expect(ts).toContain("threats=1");
     expect(ts).toContain("group=severity");
     expect(chart.querySelectorAll("[data-sev=critical]")).toHaveLength(2);
     expect(chart.querySelectorAll("[data-sev=low]")).toHaveLength(2);
@@ -150,7 +151,7 @@ describe("Tehditler", () => {
     setup((u) => {
       if (u.startsWith("/api/logs/")) return env({ id: "1-a", ts: 1, srcip: "10.1.1.1", attack: "SQL.Injection" });
       if (u.startsWith("/api/logs?")) {
-        expect(u).toContain("type=utm");
+        expect(u).toContain("threats=1");
         return env({ rows: [{ id: "1-a", ts: 1_765_289_109_000, attack: "SQL.Injection", severity: "high", srcip: "10.1.1.1" }], next: "" });
       }
       return env([]);

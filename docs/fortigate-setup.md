@@ -63,6 +63,39 @@ end
 
 Ayrıca güvenlik profillerinde (antivirus, web filter, IPS, application control) log kaydının açık olduğundan emin olun; UTM logları (`type=utm`) ancak profilde `log` etkinse üretilir. Olay logları (`type=event`: sistem, VPN, kullanıcı, yönlendirici) varsayılan olarak gönderilir.
 
+## Web kullanımı için
+
+Web kullanımı sayfası web süzgeci loglarını ister. İzin verilen ziyaretlerin de yazılması için:
+
+```
+config webfilter profile
+    edit "default"
+        set log-all-url enable
+        set extended-log enable
+    next
+end
+config firewall policy
+    edit <POLICY_ID>
+        set utm-status enable
+        set ssl-ssh-profile "certificate-inspection"
+        set webfilter-profile "default"
+        set logtraffic all
+    next
+end
+```
+
+`<POLICY_ID>` kullanıcıların internete çıktığı kuraldır. Bu ayar log sayısını belirgin biçimde artırır. Kullanıcı adları için FortiGate'te FSSO ya da başka bir kimlik doğrulama kurulu olmalıdır.
+
+## Engel listeleri (External Connector)
+
+1. Panelde **Engelleme → FortiGate bağlantısı** bölümünden liste parolası üretin. Parola bir kez gösterilir, hazır komutlara eklenir.
+2. Komutları FortiGate CLI'ye yapıştırın: `KYR-Public`, `KYR-Local` ve `KYR-Domains` bağlayıcıları oluşur. FortiGate listeleri dakikada bir okur.
+3. Engel kurallarını ekleyin (`KYR-Block-In`, `KYR-Block-Out`, `KYR-Block-Local`) ve kural listesinin **en üstüne** taşıyın. Altta kalan kural, üstteki izin kuralı yüzünden çalışmaz.
+4. FortiGate'in kendisine gelen istekleri (yönetim, VPN) de engellemek için local-in kuralını ekleyin (FortiOS 7.2.4 / 7.4.0 ve üstü).
+5. Panelde listenin son okunma zamanının güncellendiğini denetleyin.
+
+Sunucuya ulaşılamazsa FortiGate elindeki son listeyi kullanmayı sürdürür. Kaynaklar: [Threat feeds](https://docs.fortinet.com/document/fortigate/7.6.4/administration-guide/9463/threat-feeds), [local-in policy](https://community.fortinet.com/fortigate-3/technical-tip-use-an-external-connector-ip-address-threat-feed-in-local-in-policy-129651).
+
 ## Doğrulama
 
 ```

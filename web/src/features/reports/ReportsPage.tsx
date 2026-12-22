@@ -33,7 +33,7 @@ export function ReportsPage() {
   const { isAdmin } = useMe();
   const [search, setSearch] = useSearchParams();
   const { filter, apiParams, setRange } = useGlobalFilter();
-  const [opts, setOpts] = useState<ReportOptions>({ title: "", lang, sections: [...SECTIONS], rows: 100 });
+  const [opts, setOpts] = useState<ReportOptions>(() => ({ title: "", lang, sections: [...(TEMPLATES.find((x) => x.id === search.get("tpl"))?.sections ?? SECTIONS)], rows: 100 }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const state = useMemo(() => parseLogQuery(search), [search]);

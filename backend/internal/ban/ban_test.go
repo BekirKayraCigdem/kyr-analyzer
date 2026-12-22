@@ -1,0 +1,228 @@
+package ban
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"kyr-analyzer/backend/internal/anomaly"
+	"kyr-analyzer/backend/internal/conffile"
+	"kyr-analyzer/backend/internal/store"
+)
+
+type mem struct {
+	bans  []store.Ban
+	anom  []store.Anomaly
+	talks map[string]bool
+	admin []string
+	watch []store.SecurityItem
+	err   error
+}
+
+func (m *mem) List(context.Context, time.Time) ([]store.Ban, error) {
+	return slices.Clone(m.bans), m.err
+}
+func (m *mem) Put(_ context.Context, l ...store.Ban) error {
+	for _, b := range l {
+		if i := slices.IndexFunc(m.bans, func(x store.Ban) bool { return x.ID == b.ID }); i >= 0 {
+			m.bans[i] = b
+		} else {
+			m.bans = append(m.bans, b)
+		}
+	}
+	return nil
+}
+func (m *mem) Anomalies(context.Context, time.Time, time.Time, []string, int) ([]store.Anomaly, error) {
+	return slices.Clone(m.anom), nil
+}
+func (m *mem) Contacted(context.Context, []string, time.Time) (map[string]bool, error) {
+	return m.talks, nil
+}
+func (m *mem) AdminSources(context.Context, time.Time) ([]string, error) { return m.admin, nil }
+func (m *mem) Devices(context.Context, time.Time) ([]store.DeviceRow, error) {
+	return []store.DeviceRow{{SourceIP: "10.0.0.1"}}, nil
+}
+
+type fixture struct {
+	*mem
+	e   *Engine
+	now time.Time
+}
+
+func setup(t *testing.T) *fixture {
+	f := &fixture{mem: &mem{}, now: time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)}
+	f.e = &Engine{Cfg: &conffile.File[Config]{Path: filepath.Join(t.TempDir(), "bans.json"), Default: Defaults}, Store: f, Src: f,
+		Watch: func(context.Context) ([]store.SecurityItem, error) { return f.watch, nil },
+		Now:   func() time.Time { return f.now }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	return f
+}
+
+func (f *fixture) see(kind, sev, ip, details string) {
+	f.anom = append(f.anom, store.Anomaly{Kind: kind, Severity: sev, Entity: ip, Status: anomaly.Open, LastSeen: f.now, Details: details})
+}
+
+func (f *fixture) apply(t *testing.T, want int) {
+	t.Helper()
+	if n, err := f.e.Apply(context.Background()); err != nil || n != want {
+		t.Fatalf("açılan=%d %v, beklenen %d (%+v)", n, err, want, f.bans)
+	}
+}
+
+func (f *fixture) config(t *testing.T, fn func(*Config)) {
+	t.Helper()
+	if _, err := f.e.Cfg.Update(func(c *Config) error { fn(c); return c.Normalize() }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEscalation(t *testing.T) {
+	f := setup(t)
+	for i, hours := range []int{1, 24, 168, 0, 0} {
+		f.anom = nil
+		f.see(anomaly.PortScan, anomaly.Medium, "5.5.5.5", "{}")
+		f.apply(t, 1)
+		f.apply(t, 0) // zaten engelli
+		b := f.bans[len(f.bans)-1]
+		if hours == 0 {
+			if !b.ExpiresAt.IsZero() || int(b.Level) != i+1 {
+				t.Fatalf("%d. ban kalıcı olmalı: %+v", i+1, b)
+			}
+			f.bans[len(f.bans)-1].ReleasedAt = f.now // sıradaki tur için bitir
+			f.now = f.now.Add(25 * time.Hour)
+			continue
+		}
+		if b.ExpiresAt.Sub(b.CreatedAt) != time.Duration(hours)*time.Hour {
+			t.Fatalf("%d. ban süresi: %v", i+1, b.ExpiresAt.Sub(b.CreatedAt))
+		}
+		f.now = b.ExpiresAt.Add(time.Second)
+		f.apply(t, 0) // süre doldu ama yeni ihlal yok
+	}
+}
+
+func TestWhyNotBanned(t *testing.T) {
+	f := setup(t)
+	f.talks = map[string]bool{"8.8.8.8": true, "9.9.9.9": true}
+	f.admin = []string{"10.0.0.50"}
+	f.config(t, func(c *Config) {
+		c.Allow = []string{"7.7.7.0/24"}
+		c.Public.Kinds = []string{anomaly.PortScan, anomaly.BruteForce, anomaly.ThreatPassed}
+	})
+	f.see(anomaly.PortScan, anomaly.High, "8.8.8.8", "{}")
+	f.see(anomaly.ThreatPassed, anomaly.High, "sunucu", `{"source":"9.9.9.9"}`) // konuşulan adres olsa da engellenir
+	f.see(anomaly.PortScan, anomaly.High, "7.7.7.7", "{}")
+	f.see(anomaly.HostSweep, anomaly.High, "6.6.6.6", "{}")
+	f.see(anomaly.BruteForce, anomaly.Low, "5.5.5.5", "{}")
+	f.see(anomaly.PortScan, anomaly.Critical, "10.0.0.9", "{}")
+	f.see(anomaly.PortScan, anomaly.High, "127.0.0.1", "{}")
+	f.see(anomaly.Compromised, anomaly.Critical, "10.0.0.8", `{"target":"4.4.4.4"}`)
+	f.see(anomaly.DenySpike, anomaly.Critical, "FG1", "{}")
+	f.apply(t, 1)
+	if f.bans[0].IP != "9.9.9.9" {
+		t.Fatalf("%+v", f.bans)
+	}
+	_, wait, err := f.e.State(context.Background())
+	got := map[string]string{}
+	for _, c := range wait {
+		got[c.IP] = c.Why
+	}
+	want := map[string]string{"8.8.8.8": WhyContacted, "7.7.7.7": WhyProtected, "6.6.6.6": WhyKind, "5.5.5.5": WhySeverity, "10.0.0.9": WhyOff, "10.0.0.8": WhyOff}
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("%v %v", got, err)
+	}
+	for ip, w := range want {
+		if got[ip] != w {
+			t.Errorf("%s: %q, beklenen %q", ip, got[ip], w)
+		}
+	}
+	// Yerel kapsam açılınca cihazlar engellenir; FortiGate ve yönetici adresi yine korunur.
+	f.config(t, func(c *Config) { c.Local.Enabled = true })
+	f.see(anomaly.Lateral, anomaly.Critical, "10.0.0.50", "{}")
+	f.see(anomaly.Lateral, anomaly.Critical, "10.0.0.1", "{}")
+	f.apply(t, 2)
+}
+
+func TestManualReleaseAndFeed(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if n, err := f.e.Add(ctx, []string{"5.5.5.5", " 5.5.5.5 ", "4.4.4.9/24", "10.1.1.1"}, 2, "not", "ali"); err != nil || n != 3 {
+		t.Fatalf("%d %v", n, err)
+	}
+	var bad Invalid
+	for _, v := range []string{"abc", "0.0.0.0/0", "127.0.0.1", "224.0.0.1", ""} {
+		if _, err := f.e.Add(ctx, []string{v}, 0, "", "ali"); !errors.As(err, &bad) {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+	if _, err := f.e.Add(ctx, []string{"10.0.0.0/24"}, 0, "", "ali"); !errors.Is(err, ErrProtected) {
+		t.Errorf("FortiGate'i içeren ağ: %v", err)
+	}
+	feed := func(name string, want ...string) {
+		t.Helper()
+		if l, err := f.e.Feed(ctx, name); err != nil || !slices.Equal(l, want) {
+			t.Fatalf("%s=%v %v, beklenen %v", name, l, err, want)
+		}
+	}
+	feed("public", "4.4.4.0/24", "5.5.5.5")
+	feed("local", "10.1.1.1")
+	f.watch = []store.SecurityItem{{Type: anomaly.Watch, Value: "kotu.example"}, {Type: anomaly.Watch, Value: "3.3.3.3"}, {Type: "ignore", Value: "2.2.2.2"}}
+	feed("public", "4.4.4.0/24", "5.5.5.5")
+	f.config(t, func(c *Config) { c.IncludeWatch = true; c.Allow = []string{"4.4.4.4"} })
+	feed("public", "3.3.3.3", "5.5.5.5") // korunan adresi içeren ağ listeden düştü
+	feed("domains", "*.kotu.example", "kotu.example")
+
+	// Aynı adresi yeniden engellemek süreyi değiştirir, ikinci kayıt açmaz.
+	if _, err := f.e.Add(ctx, []string{"5.5.5.5"}, 0, "", "ali"); err != nil || len(f.bans) != 3 || !f.bans[0].ExpiresAt.IsZero() {
+		t.Fatalf("%+v %v", f.bans, err)
+	}
+	if err := f.e.Release(ctx, f.bans[0].ID, "ali"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.Release(ctx, f.bans[0].ID, "ali"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ikinci kaldırma: %v", err)
+	}
+	feed("public", "3.3.3.3")
+	f.now = f.now.Add(time.Minute)
+	f.see(anomaly.PortScan, anomaly.High, "5.5.5.5", "{}")
+	f.apply(t, 0) // elle kaldırılan 24 saat dokunulmaz
+	f.now = f.now.Add(25 * time.Hour)
+	f.anom[0].LastSeen = f.now
+	f.apply(t, 1)
+	f.err = errors.New("db yok")
+	if _, err := f.e.Feed(ctx, "public"); err == nil {
+		t.Fatal("hata boş liste gibi dönmemeli")
+	}
+}
+
+func TestToken(t *testing.T) {
+	f := setup(t)
+	if f.e.Allowed(FeedUser, "") {
+		t.Fatal("parola yokken izin verildi")
+	}
+	a, _ := f.e.NewToken()
+	b, err := f.e.NewToken()
+	if err != nil || f.e.Allowed(FeedUser, a) || !f.e.Allowed(FeedUser, b) || f.e.Allowed("x", b) {
+		t.Fatal("parola denetimi")
+	}
+}
+
+func TestNormalize(t *testing.T) {
+	for name, fn := range map[string]func(*Config){
+		"önem": func(c *Config) { c.Public.MinSeverity = "x" }, "tür": func(c *Config) { c.Local.Kinds = []string{anomaly.DenySpike} },
+		"süre": func(c *Config) { c.Steps = []int{0, 1} }, "boş süre": func(c *Config) { c.Steps = nil }, "liste": func(c *Config) { c.Allow = []string{"x"} },
+	} {
+		c := Defaults()
+		fn(&c)
+		if c.Normalize() == nil {
+			t.Errorf("%s kabul edildi", name)
+		}
+	}
+	c := Defaults()
+	if err := c.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+}

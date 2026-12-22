@@ -177,6 +177,7 @@ export type TypeCount = { type: string; subtype: string; count: number };
 
 export type IpInfo = {
   ip: string;
+  host?: string; // dizinden (AD/DNS) bilgisayar adı
   scope: "public" | "private" | "reserved";
   country_code: string;
   asn: number;

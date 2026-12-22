@@ -18,6 +18,8 @@ import (
 
 	"kyr-analyzer/backend/internal/alerts"
 	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/internal/ban"
+	"kyr-analyzer/backend/internal/directory"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/report"
@@ -42,6 +44,13 @@ type Store interface {
 	UnknownSenders(ctx context.Context) ([]model.UnknownSender, error)
 	IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (store.IPInfo, error)
 	Anomalies(ctx context.Context, from, to time.Time, devids []string, limit int) ([]store.Anomaly, error)
+	ThreatCountries(ctx context.Context, f query.Filter, src query.Source, side string) ([]store.CountryRow, error)
+	WebKinds(ctx context.Context, f query.Filter) (map[string]uint64, error)
+	WebTotals(ctx context.Context, q store.WebQuery) (store.WebRow, error)
+	WebTop(ctx context.Context, q store.WebQuery, dim string, byBytes bool, limit int) ([]store.WebRow, error)
+	WebSeries(ctx context.Context, q store.WebQuery, step time.Duration) ([]store.WebPoint, error)
+	WebURLs(ctx context.Context, q store.WebQuery, limit int) ([]store.WebURL, error)
+	WebBytes(ctx context.Context, q store.WebQuery) (map[string]uint64, error)
 	ThreatTotals(ctx context.Context, f query.Filter, src query.Source) (store.ThreatTotals, error)
 	ThreatFlows(ctx context.Context, f query.Filter, src query.Source, passedOnly bool, limit int) ([]store.ThreatFlow, error)
 	ThreatIPs(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatIP, error)
@@ -68,8 +77,10 @@ type Options struct {
 	Users        auth.UserStore
 	Devices      DeviceAdmin
 	Prefs        PrefsStore
-	Anomalies    AnomalyEngine // nil ise anomali yazma uçları 503 verir
-	SecurityList SecurityList  // nil ise izleme listesi ve istisna uçları 503 verir
+	Anomalies    AnomalyEngine      // nil ise anomali yazma uçları 503 verir
+	SecurityList SecurityList       // nil ise izleme listesi ve istisna uçları 503 verir
+	Bans         *ban.Engine        // nil ise engelleme uçları 503 verir
+	Directory    *directory.Service // nil ise dizin uçları 503 verir, adlar boş kalır
 	Agent        AgentClient
 	GeoIP        GeoUpdater
 	Archives     retention.Archiver // nil ise /api/archives 503 verir
@@ -206,6 +217,19 @@ func NewRouter(o Options) http.Handler {
 	route("POST", "/api/anomalies/scan", hf(s.anomaliesScan), adminOnly)
 	route("PATCH", "/api/anomalies/{id}", hf(s.anomalyPatch), adminOnly)
 	route("GET", "/api/threats/overview", hf(s.threatsOverview), authed)
+	route("GET", "/api/threats/countries", hf(s.threatCountries), authed)
+	route("GET", "/api/web/overview", hf(s.webOverview), authed)
+	route("GET", "/api/web/urls", hf(s.webURLs), authed)
+	route("GET", "/api/bans", hf(s.bansGet), authed)
+	route("POST", "/api/bans", hf(s.bansAdd), adminOnly)
+	route("DELETE", "/api/bans/{id}", hf(s.bansRelease), adminOnly)
+	route("PUT", "/api/ban-settings", hf(s.banSettings), adminOnly)
+	route("POST", "/api/ban-settings/token", hf(s.banToken), adminOnly)
+	route("GET", "/api/feed/{name}", hf(s.feed), public) // kendi kimlik doğrulaması var (Basic)
+	route("GET", "/api/directory", hf(s.directoryGet), adminOnly)
+	route("PUT", "/api/directory", hf(s.directoryPut), adminOnly)
+	route("POST", "/api/directory/test", hf(s.directoryTest), adminOnly)
+	route("POST", "/api/directory/sync", hf(s.directorySync), adminOnly)
 	route("GET", "/api/risk/entities", hf(s.riskEntities), authed)
 	route("GET", "/api/security/list", hf(s.securityList), authed)
 	route("POST", "/api/security/list", hf(s.securityAdd), adminOnly)

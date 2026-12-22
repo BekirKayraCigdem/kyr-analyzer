@@ -13,6 +13,7 @@ import { PageHeader } from "../../components/ui/page-header";
 import { CollectorHealth } from "./CollectorHealth";
 import { DiskStatus } from "./DiskStatus";
 import { AlertsTab } from "./AlertsTab";
+import { DirectoryTab } from "./DirectoryTab";
 import { StorageTab } from "./StorageTab";
 import { BackupsTab } from "./BackupsTab";
 import { AdminSessions } from "./AdminSessions";
@@ -20,7 +21,7 @@ import { UsersPage } from "../users/UsersPage";
 import { GeoipSection } from "./GeoipSection";
 import { SettingsForm } from "./SettingsForm";
 
-type Tab = "general" | "storage" | "users" | "backups" | "alerts" | "sessions";
+type Tab = "general" | "storage" | "users" | "backups" | "directory" | "alerts" | "sessions";
 
 // Genel sekmesinin bölümleri: sol alt gezinti her birine odak taşır (ve görünür alana kaydırır).
 const SECTIONS: { id: string; label: TKey; icon: LucideIcon; adminOnly?: boolean }[] = [
@@ -68,7 +69,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   const { isAdmin, isViewer } = useMe();
   const [search, setSearch] = useSearchParams();
   const q = search.get("tab");
-  const tab: Tab = q === "general" || q === "storage" || q === "users" || q === "backups" || q === "alerts" || q === "sessions" ? q : initialTab; // sekme URL'de tutulur (?tab=)
+  const tab: Tab = q === "general" || q === "storage" || q === "users" || q === "backups" || q === "directory" || q === "alerts" || q === "sessions" ? q : initialTab; // sekme URL'de tutulur (?tab=)
   const setTab = (t: Tab) =>
     setSearch((prev) => {
       const p = new URLSearchParams(prev);
@@ -115,6 +116,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
         <AdminOnly>
           {tabBtn("users", "nav.sub.users")}
           {tabBtn("backups", "nav.sub.backups")}
+          {tabBtn("directory", "nav.sub.directory")}
           {tabBtn("alerts", "nav.sub.alerts")}
           {tabBtn("sessions", "nav.sub.sessions")}
         </AdminOnly>
@@ -122,6 +124,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
       {active === "storage" && <StorageTab onOpenRetention={() => setTab("general")} />}
       {active === "users" && <UsersPage />}
       {active === "backups" && <BackupsTab />}
+      {active === "directory" && <DirectoryTab />}
       {active === "alerts" && <AlertsTab />}
       {active === "sessions" && <AdminSessions />}
       {active === "general" && (

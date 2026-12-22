@@ -138,7 +138,16 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/health` | Sağlık (oturumsuz); migration'lar bitene dek `503` |
 | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Oturum (çerez `kyr_session`) |
 | `GET /api/stats/summary`, `/api/stats/timeseries`, `/api/stats/top` | Genel bakış istatistikleri |
-| `GET /api/threats/top` | Tehdit (`type='utm'`) top-N |
+| `GET /api/threats/top` | Tehdit top-N. Tehdit = `type='utm'`, izin verilen web, DNS ve uygulama kayıtları (sıradan gezinti) hariç |
+| `GET /api/threats/countries` | Saldırı ve engellenen bağlantıların GeoIP ülkeleri: `{"data":{"src":[{"cc","events","blocked"}],"dst":[…]}}`; yerel adresler sayılmaz |
+| `GET /api/web/overview` | Web kullanımı: siteler, kullanıcılar, kategoriler, zaman serisi. Parametreler: `kind=web\|dns\|app` (boşsa dolu olan seçilir), `who`, `site`, `cat`, `blocked=1` |
+| `GET /api/web/urls` | En çok açılan tam adresler (en çok 31 gün, `?` sonrası atılır); aynı süzgeçler |
+| `GET /api/bans` | Etkin ve biten engeller, karar bekleyen adresler, kurallar, listelerin son okunuşu |
+| `POST /api/bans` | `{"ips":[…],"hours":24,"note":"…"}` elle engeller (`0` kalıcı); korunan adreste `409`. Yalnız `yonetici` |
+| `DELETE /api/bans/{id}` | Engeli kaldırır. Yalnız `yonetici` |
+| `PUT /api/ban-settings`, `POST /api/ban-settings/token` | Engelleme kuralları; FortiGate liste parolasını üretir (bir kez gösterilir). Yalnız `yonetici` |
+| `GET /api/feed/{public,local,domains}.txt` | FortiGate harici besleme listesi (düz metin, HTTP Basic, kullanıcı `fortigate`). Hata olursa boş liste değil 5xx döner |
+| `GET/PUT /api/directory`, `POST /api/directory/test`, `POST /api/directory/sync` | AD ve DNS ayarı, bağlantı denemesi, eşitleme. Parola hiçbir yanıtta dönmez. Yalnız `yonetici` |
 | `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı. DB-IP sütunları (`src_cc` vb.) veya süzgeçleri kullanılırken IP sözlükleri hazır değilse `503` ("IP veritabanı hazır değil"); aynı süzgeçleri kabul eden tüm uç noktalar (istatistik, tehdit, log) için geçerlidir |
 | `GET /api/logs/counts` | Son 24 saatte `type`/`subtype` başına kayıt sayıları (`[{"type","subtype","count"}]`); yanıt 60 sn önbelleğe alınır, sekme rozetlerini besler. Herkes |
 | `GET /api/ip/{ip}` | IP bilgi kartı verisi: kapsam (`public`/`private`/`reserved`), ülke, ASN ve kurum, şehir/bölge, FortiGate ülkesi, bizde görülme, en çok portlar ve karşı IP'ler, tehdit sayısı, `geo.loaded`/`geo.version`. Geçersiz IP için `400` ("Geçersiz IP adresi"). Herkes |
@@ -247,7 +256,9 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 
 - **Genel Bakış**: varsayılan olarak özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri; her kullanıcı widget'larla kendi düzenini kurabilir (bkz. [Genel Bakış](#genel-bakış)).
 - **Log Gezgini**: sekmeler (bkz. [Log sekmeleri](#log-sekmeleri)), filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama. Üst çubuktaki "IP sorgula" kutusu ve tablolardaki IP'ler IP bilgi kartını açar (bkz. [IP bilgisi](#ip-bilgisi)).
-- **Tehditler**: `type='utm'` kayıtlarından imza, kaynak/hedef IP ve önem derecesine göre top-N.
+- **Tehditler**: `type='utm'` kayıtlarından (izin verilen web, DNS ve uygulama kayıtları hariç) imza, kaynak/hedef IP ve önem derecesine göre top-N.
+- **Web kullanımı**: en çok gidilen siteler ve adresler, kullanıcı bazında ziyaret ve trafik (bkz. [Web kullanımı](#web-kullanımı)).
+- **Engelleme**: FortiGate'in okuduğu engel listeleri, süreli ve kademeli engel (bkz. [Engelleme](#engelleme)).
 - **Cihazlar**: FortiGate listesi, son log zamanı, aktarım türü (TCP/UDP) ve durum; cihaz ekleme/düzenleme/engelleme/silme, kabul modu ve kayıtsız göndericiler (bkz. [Cihazlar](#cihazlar)).
 - **Güncelleme**: kurulu ve son sürüm, yeni commit listesi, "Denetle" ve "Güncelle" düğmeleri, son işlemler (bkz. [Güncelleme](#güncelleme-panelden)).
 - **Ayarlar**: saklama süreleri, disk üst sınırı, profil, sıkıştırma, ham mesaj saklama, filtre kuralları ve cihaz kabul modu; collector sağlık sayaçları (alınan/yazılan/spool/düşen/filtrelenen/reddedilen) ve disk durumu. Değişiklikler `PUT /api/settings` ile uygulanır. `yonetici` için ayrıca "IP veritabanı" bölümü (bkz. [IP veritabanı](#ip-veritabanı)) ve **Kullanıcılar** ile **Yedekler** sekmeleri vardır. Sağ üst menüde herkes için "Parolamı değiştir" bulunur.
@@ -262,7 +273,7 @@ Arayüz, güvenlik ürünlerinden (Elastic Security / Kibana Discover, Wazuh, Fo
 
 - **Önem derecesi ölçeği:** kritik, yüksek, orta, düşük ve bilgi. Her yerde aynı renkle gösterilir, rozette nokta ve yazı da bulunur, yani renk tek işaret değildir.
 - **Loglar:** kategori kartları (sayı, değişim, sparkline), fareyle aralık seçilen histogram ve sol alan paneli. Alan panelinde bir değere tıklamak filtreye ekler, Alt+tık hariç tutar. Detay paneli yandan açılır (Tablo / JSON). Sayfalama Önceki/Sonraki ve sayfa numarasıyla yapılır, sayfa başına 25/50/100 satır gösterilir. Toplam yalnızca son 24 saatte ve filtresizken gösterilir. "Dışa Aktar" mevcut filtreyle en çok 10.000 satırı CSV indirir ve iptal edilebilir.
-- **Tehditler:** saldırı özeti (önceki döneme göre değişim), engellenmeyen saldırılar, kaynak → hedef eşleşmeleri, önem derecesi kartları, kaynak ülke haritası (ülkeye tıklamak loglara gider), önem derecesine göre zaman çizelgesi (en çok 7 gün; daha uzun aralıkta aksiyon kırılımı) ve sıralı listeler.
+- **Tehditler:** saldırı özeti (önceki döneme göre değişim), engellenmeyen saldırılar, kaynak → hedef eşleşmeleri, önem derecesi kartları, kaynak ve hedef ülke haritası (GeoIP; dış kaynak yoksa hedef ülkeler gösterilir, ülkeye tıklamak loglara gider), önem derecesine göre zaman çizelgesi (en çok 7 gün; daha uzun aralıkta aksiyon kırılımı) ve sıralı listeler.
 - **Cihazlar:** durum özeti ve her cihaz için 24 saatlik etkinlik şeridi.
 - **Kütüphaneler:** Tailwind v4 (preflight yok), Radix, Recharts, TanStack Table/Virtual, d3-geo + topojson + world-atlas (harita), react-day-picker, cmdk, sonner, Lucide. ECharts kaldırılmıştır.
 
@@ -273,7 +284,7 @@ API notu: `GET /api/stats/timeseries?group=severity`, `type` parametresi ister, 
 Ana sayfa (`/`) koyu tema ağırlıklı bir izleme panosudur:
 
 - **Özet kartlar:** toplam log (önceki eşit döneme göre değişimle), engellenen, tehdit ve aktif cihaz. Hepsi üst çubuktaki zaman aralığını izler.
-- **Trafik grafiği:** izin verilen, engellenen (`deny`, `blocked`, `dropped`, `reset`, `reject`) ve tehdit (`type=utm`) serileri. Grafiğin kendi `24s / 7g / 30g` seçimi vardır ve adreste `?chart=` olarak saklanır.
+- **Trafik grafiği:** izin verilen, engellenen (`deny`, `blocked`, `dropped`, `reset`, `reject`) ve tehdit (`threats=1`) serileri. Grafiğin kendi `24s / 7g / 30g` seçimi vardır ve adreste `?chart=` olarak saklanır.
 - **Canlı uyarı akışı:** önce etkin uyarılar, sonra son 50 olay (`GET /api/alerts/feed`). Akış 30 saniyede bir yenilenir. Kanal ayarlı olmasa da uyarılar akışta görünür. Olaylar bellekte tutulur, API yeniden başlarsa akış boşalır.
 - **Cihaz tablosu:** arama, durum filtresi, sıralama, sayfalama ve satır seçimi vardır. Satır menüsünde detay, loglar ve engelle/engeli kaldır bulunur; engelleme yalnız yöneticiye açıktır. Engelleme onay ister, satır hemen güncellenir, hata olursa geri alınır ve bildirimde 5 saniye "Geri al" çıkar. Tabloda ↑/↓ ile gezinilir, Enter detay çekmecesini açar, Esc kapatır.
 
@@ -342,13 +353,44 @@ Bu denetimler FortiGate'in gönderdiği loglara dayanır: ilgili güvenlik profi
 
 **Riskli adresler** sekmesi, bir adresin etkin anomalilerini ve saldırı kayıtlarını 0-100 puanda toplar. **İzleme ve istisnalar** sekmesindeki kayıtlar `security_list` tablosunda durur (en çok 1000 kayıt, 100 ağ, 200 alan adı). İstisnaya giren açık kayıt sonraki taramada kapanır. Ayrıntıdaki FortiGate engelleme komutu yalnız metindir; uygulama güvenlik duvarına bağlanmaz.
 
+Adresi FortiGate'te engellemek için [Engelleme](#engelleme) sayfası kullanılır.
+
 Ayarlar: `anomaly.enabled`, `anomaly.sensitivity`. Yüksek ve kritik bulgular `anomaly` uyarı kuralıyla bildirim kanallarına gider.
 
 ## Raporlar
 
 Raporlar sayfası, seçilen loglardan grafikli PDF üretir. Loglar sayfasındaki "Rapor oluştur" geçerli süzgeci taşır. PDF, Go içinde çizilir (`backend/internal/report`, gömülü Inter yazı tipi, SIL OFL 1.1); tarayıcı ya da dış servis gerekmez. Anomaliler bölümü cihaz geneline aittir, log süzgecinden etkilenmez.
 
+Seçilebilen bölümler: özet, öneriler, zaman çizelgesi, yoğunluk haritası, dağılım, cihazlar, en aktif adresler, uygulamalar, web kullanımı, kullanıcılar, tehditler (ülkeler ve saldırgan-hedef eşleşmeleriyle), engellenen portlar, anomaliler, engellenen adresler, yönetici etkinliği ve log kayıtları. Bölümleri önceden seçilmiş zamanlanmış raporlar yeni bölümleri kendiliğinden almaz; raporu düzenleyip ekleyin.
+
 Zamanlanmış raporlar e-posta kanalının SMTP ayarlarıyla gönderilir ve uyarı dizinindeki `reports.json` dosyasında tutulur. Saatler `DEVICE_DEFAULT_TZ` dilimindedir. Başarısız gönderim 24 saat boyunca 15 dakikada bir yeniden denenir.
+
+## Web kullanımı
+
+Sayfa üç kaynaktan beslenir: web süzgeci, DNS süzgeci ve uygulama denetimi logları. Kaynak seçilmezse dolu olan kullanılır. Saatlik toplamlar `web_1h` tablosunda tutulur (migration 0023); tam adresler ham loglardan okunur, `?` sonrası atılır ve en çok 31 gün sorgulanır.
+
+Kullanıcı adı logda varsa ad, yoksa cihazın adresi yazılır. Adların gelmesi için FortiGate'te kimlik doğrulama ya da FSSO gerekir. HTTPS'te tam adres yalnız derin SSL incelemesiyle görünür; sertifika incelemesinde yalnız site adı gelir. Gerekli FortiGate ayarı: [docs/fortigate-setup.md](docs/fortigate-setup.md#web-kullanımı-için).
+
+## Engelleme
+
+Uygulama FortiGate'e bağlanmaz ve yönetici yetkisi istemez. Üç düz metin liste yayımlar, FortiGate bunları **External Connector** (harici besleme) olarak okur: `public.txt`, `local.txt`, `domains.txt`. Engelin işe yaraması için bağlayıcı kurulmalı ve engel kuralları kural listesinin en üstüne taşınmalıdır (bkz. [docs/fortigate-setup.md](docs/fortigate-setup.md#engel-listeleri-external-connector)).
+
+- **Dış adresler:** otomatik engel açık gelir (en az orta önem).
+- **Yerel adresler:** otomatik engel kapalı gelir; adresler "karar bekleyen" olarak listelenir.
+- **Süre:** 1 saat, tekrarında 24 saat, 7 gün, sonra kalıcı (son 90 gündeki engeller sayılır). Basamaklar değiştirilebilir.
+- **Korunanlar:** izin listesi, FortiGate adresleri, bu sunucu, AD/DNS sunucuları, sunucu işletim sistemli cihazlar ve yönetici girişi yapılan adresler hiç engellenmez.
+- Elle kaldırılan adres 24 saat boyunca otomatik engellenmez. Denetim dakikada bir çalışır, bir seferde en çok 200 yeni engel ekler.
+
+Kurallar uyarı dizinindeki `bans.json`, engeller `bans` tablosunda durur. Liste parolası yalnız üretildiğinde gösterilir, dosyada özeti saklanır.
+
+## AD ve DNS
+
+**Ayarlar → AD ve DNS** (yalnız `yonetici`), kurum içi ağlarda adresleri ve kullanıcı adlarını anlamlı hale getirir:
+
+- **Active Directory (LDAP):** salt okunur bir hesapla ad, bölüm ve cihaz bilgisi okunur. Sunucu yazılmazsa alan adının SRV kayıtlarından bulunur. LDAPS ya da StartTLS önerilir; kurum içi CA sertifikası (PEM) eklenebilir.
+- **Ters DNS:** yerel IP'lerin cihaz adları kurum DNS'inden bulunur.
+
+Adlar web kullanımı, riskli adresler, engelleme, IP kartı ve raporlarda görünür. AD, hangi IP'yi kimin kullandığını vermez; bu bilgi FortiGate loglarından (FSSO) gelir. Panele AD hesabıyla giriş yoktur. Ayar uyarı dizinindeki `directory.json` dosyasında (0600) durur; parola yanıtlarda dönmez, sunucu ya da TLS ayarı değişirse yeniden istenir.
 
 ## Log sekmeleri
 

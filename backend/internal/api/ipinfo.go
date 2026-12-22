@@ -68,7 +68,7 @@ func (s *server) ipInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	sn := info.Seen
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{
-		"ip": info.IP, "scope": info.Scope, "country_code": info.CC, "asn": info.ASN, "org": info.Org,
+		"ip": info.IP, "host": s.Directory.Host(info.IP), "scope": info.Scope, "country_code": info.CC, "asn": info.ASN, "org": info.Org,
 		"city": cityName, "region": region, "fgt_country": info.FGTCountry,
 		"seen": map[string]any{
 			"first": msPtr(sn.First), "last": msPtr(sn.Last), "count": sn.Count, "as_src": sn.AsSrc, "as_dst": sn.AsDst,

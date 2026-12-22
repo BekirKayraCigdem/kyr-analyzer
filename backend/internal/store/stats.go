@@ -48,7 +48,7 @@ func eventsTable(src query.Source) string {
 func aggregates(src query.Source) (table, sel string) {
 	raw := src == query.Raw
 	return eventsTable(src), countExprs(raw) + ",\n" +
-		condCount(raw, "action IN "+blockedActions) + ", " + condCount(raw, "type = 'utm'")
+		condCount(raw, "action IN "+blockedActions) + ", " + condCount(raw, threatCond)
 }
 
 // Summary özet sayaçları verilen kaynaktan okur. Rollup kaynakları için
@@ -210,7 +210,7 @@ var threatDims = map[string]struct {
 	"subtype":   {"subtype", "subtype", false},
 }
 
-// ThreatTop tehdit (type='utm') kayıtlarını dim'e göre sayar; yalnız Logs dolu.
+// ThreatTop tehdit (threatCond) kayıtlarını dim'e göre sayar; yalnız Logs dolu.
 func (r *Reader) ThreatTop(ctx context.Context, f query.Filter, src query.Source, dim string, limit int) ([]TopRow, error) {
 	d, ok := threatDims[dim]
 	if !ok {
@@ -226,6 +226,7 @@ func (r *Reader) ThreatTop(ctx context.Context, f query.Filter, src query.Source
 	if err != nil {
 		return nil, err
 	}
+	where += " AND " + notBrowsing
 	table, expr, cnt := "threats_1h", d.hourCol, "sum(cnt)"
 	if src == query.Raw {
 		table, expr, cnt = "logs", d.rawExpr, "count()"

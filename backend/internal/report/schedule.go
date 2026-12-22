@@ -156,7 +156,9 @@ type Service struct {
 	Log  *slog.Logger
 	Mail Mailer
 
-	mu   sync.Mutex // dosya oku-değiştir-yaz
+	mu    sync.Mutex // dosya oku-değiştir-yaz
+	Extra Extra
+
 	once sync.Once
 	sem  chan struct{}
 }
@@ -183,7 +185,7 @@ func (s *Service) Build(ctx context.Context, sp Spec, user string, wait bool) ([
 		}
 	}
 	defer func() { <-s.sem }()
-	d, err := Collect(ctx, s.Src, sp, s.Now(), s.Loc, user)
+	d, err := Collect(ctx, s.Src, s.Extra, sp, s.Now(), s.Loc, user)
 	if err != nil {
 		return nil, err
 	}
