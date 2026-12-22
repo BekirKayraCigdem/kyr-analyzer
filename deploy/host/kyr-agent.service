@@ -5,4 +5,8 @@ After=clickhouse-server.service
 
 [Service]
 Type=oneshot
+# Derleme tüm çekirdekleri kullanır: log toplama, ClickHouse ve panel öncelikli kalsın.
+Nice=10
+CPUWeight=20
+IOWeight=20
 ExecStart=<KYR_DIR>/deploy/host/kyr-agent.sh process
