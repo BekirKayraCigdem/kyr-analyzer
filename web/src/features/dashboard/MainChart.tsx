@@ -12,7 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
-import { formatDateTime, formatInt, formatTime } from "../../lib/format";
+import { formatCount, formatDateTime, formatInt, formatTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 import { BLOCKED_ACTIONS, buildSeries } from "../../lib/series";
 
@@ -149,7 +149,7 @@ export function MainChart() {
               axisLine={{ stroke: "var(--border)" }}
               minTickGap={32}
             />
-            <YAxis stroke="var(--text-muted)" tickLine={false} axisLine={false} width={44} tickFormatter={(v: number) => formatInt(v)} />
+            <YAxis stroke="var(--text-muted)" tickLine={false} axisLine={false} width={56} tickFormatter={(v: number) => formatCount(v)} />
             <RTooltip content={<ChartTooltip />} cursor={{ stroke: "var(--border)" }} isAnimationActive={false} />
             <Area type="monotone" dataKey="allowed" name={t("dash.chart.allowed")} stroke="var(--accent)" fill="var(--accent)" fillOpacity={0.12} strokeWidth={1.5} dot={false} isAnimationActive={false} />
             <Area type="monotone" dataKey="blocked" name={t("dash.chart.blocked")} stroke="var(--danger)" fill="var(--danger)" fillOpacity={0.12} strokeWidth={1.5} dot={false} isAnimationActive={false} />

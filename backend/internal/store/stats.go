@@ -164,7 +164,8 @@ func (r *Reader) Top(ctx context.Context, f query.Filter, src query.Source, dim,
 	if !ok {
 		return nil, &query.Error{Msg: "geçersiz metric değeri"}
 	}
-	if limit < 1 || limit > 100 {
+	// Cihaz tablosu bütün cihazların sayısını tek istekte alır.
+	if limit < 1 || (limit > 100 && (dim != "devid" || limit > 1000)) {
 		return nil, &query.Error{Msg: "limit 1 ile 100 arasında olmalı"}
 	}
 	if src == query.Minute {

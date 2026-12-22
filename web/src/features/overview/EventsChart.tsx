@@ -152,7 +152,7 @@ export function EventsChart({ title }: { title?: string }) {
                 axisLine={{ stroke: "var(--border)" }}
                 minTickGap={32}
               />
-              <YAxis stroke="var(--text-muted)" tickLine={false} axisLine={false} width={44} tickFormatter={(v: number) => formatInt(v)} />
+              <YAxis stroke="var(--text-muted)" tickLine={false} axisLine={false} width={56} tickFormatter={(v: number) => formatCount(v)} />
               <RTooltip content={<ChartTooltip />} cursor={{ stroke: "var(--border)" }} isAnimationActive={false} />
               {shown.map((o, j) => (
                 <Area key={o.name} type="monotone" dataKey={`s${j}`} name={label(o.name)} stroke={o.color} fill={o.color} fillOpacity={0.1} strokeWidth={1.5} dot={false} isAnimationActive={false} />

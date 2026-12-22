@@ -102,6 +102,9 @@ type ThreatUser struct {
 // ThreatUsers tehdit kayıtlarını (threatCond) kullanıcıya göre toplar. Adı bilinmeyen dış adresler
 // kullanıcı değildir, sayılmaz.
 func (r *Reader) ThreatUsers(ctx context.Context, f query.Filter, src query.Source, limit int) ([]ThreatUser, error) {
+	if limit < 1 || limit > 100 {
+		return nil, &query.Error{Msg: "limit 1 ile 100 arasında olmalı"}
+	}
 	if src != query.Raw {
 		src = query.Hour
 	}

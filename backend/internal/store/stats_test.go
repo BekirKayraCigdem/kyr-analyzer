@@ -339,10 +339,14 @@ func TestTop_ExcludesEmptyAndLimits(t *testing.T) {
 	for _, c := range []struct {
 		dim, metric string
 		limit       int
-	}{{"srcip", "logs", 0}, {"srcip", "logs", 101}, {"raw", "logs", 5}, {"srcip", "x", 5}} {
+	}{{"srcip", "logs", 0}, {"srcip", "logs", 101}, {"devid", "logs", 1001}, {"raw", "logs", 5}, {"srcip", "x", 5}} {
 		if _, err := r.Top(ctx, f, query.Hour, c.dim, c.metric, c.limit); !errors.As(err, &qe) {
 			t.Errorf("%+v: *query.Error bekleniyordu, %v", c, err)
 		}
+	}
+	// Cihaz tablosu limit=1000 ile sorar; reddedilirse sayılar hiç görünmez.
+	if _, err := r.Top(ctx, f, query.Hour, "devid", "logs", 1000); err != nil {
+		t.Errorf("devid limit=1000: %v", err)
 	}
 }
 
