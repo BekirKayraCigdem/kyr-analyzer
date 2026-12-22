@@ -16,7 +16,11 @@ export function toCsv(columns: string[], rows: Record<string, unknown>[]): strin
 }
 
 export function downloadText(name: string, text: string, mime = "text/csv;charset=utf-8") {
-  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  downloadBlob(name, new Blob([text], { type: mime }));
+}
+
+export function downloadBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;

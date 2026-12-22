@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -18,10 +19,12 @@ import (
 
 	"kyr-analyzer/backend/internal/agent"
 	"kyr-analyzer/backend/internal/alerts"
+	"kyr-analyzer/backend/internal/anomaly"
 	"kyr-analyzer/backend/internal/api"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/config"
 	"kyr-analyzer/backend/internal/geoip"
+	"kyr-analyzer/backend/internal/report"
 	"kyr-analyzer/backend/internal/retention"
 	"kyr-analyzer/backend/internal/settings"
 	"kyr-analyzer/backend/internal/store"
@@ -171,9 +174,42 @@ func run(log *slog.Logger) error {
 	ev := alerts.NewEvaluator(reader, func() alerts.Config { return loadAlerts(log, alertStore) }, alertNotifiers, time.Now, log)
 	go ev.Run(sigCtx, alertEvery, ready.Load)
 
+	anom := anomaly.NewEngine(reader, store.NewAnomalyStore(wconn), func(ctx context.Context) anomaly.Options {
+		o := anomaly.Options{Enabled: true, Sensitivity: "medium"}
+		v, err := setStore.Load(ctx)
+		if err != nil {
+			return o
+		}
+		if b, ok := v["anomaly.enabled"].(bool); ok {
+			o.Enabled = b
+		}
+		if s, ok := v["anomaly.sensitivity"].(string); ok {
+			o.Sensitivity = s
+		}
+		return o
+	}, time.Now, log)
+	go anom.Run(sigCtx, ready.Load)
+
+	loc, err := time.LoadLocation(cfg.ReportTZ)
+	if err != nil {
+		return fmt.Errorf("DEVICE_DEFAULT_TZ: %w", err)
+	}
+	reports := &report.Service{Src: reader, Path: filepath.Join(cfg.AlertsDir, "reports.json"), Loc: loc, Now: time.Now, Log: log,
+		Mail: func(ctx context.Context, to []string, subject, text, name string, pdf []byte) error {
+			c := loadAlerts(log, alertStore).Email
+			if !c.Enabled || c.Host == "" {
+				return report.ErrNoEmail
+			}
+			if len(to) > 0 {
+				c.To = to
+			}
+			return alerts.SendFile(ctx, c, subject, text, name, pdf)
+		}}
+	go reports.Run(sigCtx, ready.Load)
+
 	handler := api.NewRouter(api.Options{
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
-		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed,
+		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, Reports: reports,
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})

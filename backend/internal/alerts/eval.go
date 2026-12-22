@@ -31,6 +31,7 @@ type Source interface {
 	ThreatCount(ctx context.Context, since time.Time) (uint64, error)
 	UnknownSenders(ctx context.Context) ([]model.UnknownSender, error)
 	CountLogs(ctx context.Context, f query.Filter) (uint64, bool, error)
+	OpenAnomalies(ctx context.Context) ([]store.Anomaly, error)
 }
 
 // searchPrefix arama kuralı anahtarlarının önekidir (search:<id>).
@@ -356,6 +357,22 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 			out[id] = active{
 				title:  fmt.Sprintf("Disk full in ~%.1f days", si.DaysLeft),
 				detail: fmt.Sprintf("Free %d of %d bytes; threshold %d days.", si.DiskFree, si.DiskTotal, rule.Threshold),
+			}
+		}
+	case RuleAnomaly:
+		list, err := e.src.OpenAnomalies(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range list {
+			on := a.Entity
+			if on == "" {
+				on = a.Devid
+			}
+			// Panel anahtardaki türü çevirir: anomaly:<tür>:<kimlik>.
+			out[id+":"+a.Kind+":"+a.ID] = active{
+				title:  fmt.Sprintf("Anomaly %s: %s", a.Kind, on),
+				detail: fmt.Sprintf("Severity %s, observed %.0f, expected %.0f, device %s, since %s UTC.", a.Severity, a.Observed, a.Expected, a.Devid, a.FirstSeen.UTC().Format("2006-01-02 15:04")),
 			}
 		}
 	case RuleThreatSpike:

@@ -1,0 +1,105 @@
+import type { TKey } from "../../i18n";
+import { tr } from "../../i18n/tr";
+import { formatBytes, formatInt, formatMax1, getFormatLang } from "../../lib/format";
+
+export type AnomalyStatus = "open" | "ack" | "dismissed" | "resolved";
+export type Anomaly = {
+  id: string;
+  kind: string;
+  devid: string;
+  entity: string;
+  severity: string;
+  status: AnomalyStatus;
+  score: number;
+  observed: number;
+  expected: number;
+  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string };
+  note: string;
+  updated_by: string;
+  first_seen: number;
+  last_seen: number;
+};
+export type AnomalyList = { items: Anomaly[]; risk: number; enabled: boolean; last_scan: number; failed: boolean };
+
+type T = (key: TKey, vars?: Record<string, string | number>) => string;
+
+export const isActive = (a: Pick<Anomaly, "status">) => a.status === "open" || a.status === "ack";
+
+const known = (k: string): k is TKey => k in tr;
+export const kindTitle = (kind: string, t: T): string => (known(`anom.k.${kind}`) ? t(`anom.k.${kind}` as TKey) : kind);
+export const kindText = (kind: string, part: "why" | "do", t: T): string => {
+  const k = `anom.k.${kind}.${part}`;
+  return known(k) ? t(k) : "";
+};
+export const statusKey = (s: AnomalyStatus): TKey => `anom.st.${s}`;
+
+// Ülke kayıtlarında varlık "src:Brazil" biçimindedir; yalnız ülke adı gösterilir.
+export function subject(kind: string, entity: string): string {
+  return kind === "new_country" ? entity.replace(/^(src|dst):/, "") : entity;
+}
+
+const FIRST_SEEN = new Set(["new_admin_source", "new_country", "new_threat"]);
+const THRESHOLD = new Set(["port_scan", "host_sweep", "brute_force"]);
+
+// Gözlenen değerin yanındaki karşılaştırmanın anlamı türe göre değişir.
+export function expectedLabel(kind: string): TKey | null {
+  if (FIRST_SEEN.has(kind)) return null;
+  return THRESHOLD.has(kind) ? "anom.threshold" : "anom.expected";
+}
+
+export function formatObserved(kind: string, n: number): string {
+  if (kind === "upload_spike") return formatBytes(n);
+  if (kind === "resource_high") return getFormatLang() === "en" ? `${formatMax1(n)}%` : `%${formatMax1(n)}`;
+  return formatInt(Math.round(n));
+}
+
+const HOUR = 3_600_000;
+
+// Anomaliyi doğuran logları açan Loglar adresi: olayın saatleri, cihazı ve konusu süzülür.
+export function logsUrl(a: Anomaly, now: number): string {
+  const p = new URLSearchParams();
+  p.set("from", String(a.first_seen - HOUR));
+  p.set("to", String(Math.max(a.first_seen, Math.min(a.last_seen + HOUR, now))));
+  if (a.devid) p.append("devid", a.devid);
+  const eq = (field: string, value: string) => value && p.append("f", `${field}:${value}`);
+  switch (a.kind) {
+    case "deny_spike":
+      eq("action", "deny");
+      break;
+    case "threat_spike":
+      p.set("tab", "security");
+      break;
+    case "resource_high":
+      p.set("tab", "system");
+      break;
+    case "port_scan":
+      eq("srcip", a.entity);
+      eq("dstip", a.details.target ?? "");
+      break;
+    case "host_sweep":
+      eq("srcip", a.entity);
+      eq("dstport", a.details.target ?? "");
+      break;
+    case "upload_spike":
+      eq("srcip", a.entity);
+      break;
+    case "new_country":
+      eq(a.entity.startsWith("src:") ? "srccountry" : "dstcountry", subject(a.kind, a.entity));
+      break;
+    case "brute_force":
+    case "new_admin_source":
+    case "new_threat":
+      if (a.entity) p.set("q", a.entity);
+      break;
+  }
+  return `/logs?${p.toString()}`;
+}
+
+// Uyarı akışındaki "anomaly:<tür>:<id>" anahtarını çevrilmiş başlığa dönüştürür; diğer uyarılar aynen kalır.
+export function feedTitle(item: { key: string; title: string }, t: T): string {
+  const m = /^anomaly:([a-z_]+):/.exec(item.key);
+  if (!m) return item.title;
+  const i = item.title.indexOf(": ");
+  const ent = i >= 0 ? subject(m[1], item.title.slice(i + 2)) : "";
+  return ent ? `${kindTitle(m[1], t)} · ${ent}` : kindTitle(m[1], t);
+}

@@ -11,8 +11,10 @@ import { cn } from "../../lib/cn";
 import { defLabel, optLabel } from "./defText";
 import { FieldControl } from "./FieldControl";
 
-// Uygulama kancası olmayan ayarlar için "uygulanıyor" rozeti çıkmaz.
-const NO_HOOK = new Set(["profile", "retention.disk_cap_gb"]);
+// Collector'da uygulama kancası olmayan (değeri doğrudan okunan) ayarlar için "uygulanıyor" rozeti çıkmaz.
+const NO_HOOK = new Set([
+  "profile", "retention.disk_cap_gb", "retention.archive", "retention.archive_days", "geoip.auto_update", "anomaly.enabled", "anomaly.sensitivity",
+]);
 // Go json.Marshal <, > ve & işaretlerini kaçışlar; metin yerine ayrıştırılmış değer karşılaştırılır.
 function appliedMatches(applied: string | undefined, value: unknown): boolean {
   if (applied === undefined) return false;

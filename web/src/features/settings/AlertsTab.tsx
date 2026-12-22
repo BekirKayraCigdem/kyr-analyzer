@@ -51,6 +51,7 @@ const RULES: { id: string; unit: TKey | null }[] = [
   { id: "disk_low", unit: "alerts.unit.days" },
   { id: "threat_spike", unit: "alerts.unit.count" },
   { id: "unknown_sender", unit: null },
+  { id: "anomaly", unit: null },
 ];
 
 // Sunucu sınırlarıyla (backend config.go bounds) uyumlu üst sınırlar.

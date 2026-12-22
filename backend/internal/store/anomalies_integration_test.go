@@ -1,0 +1,123 @@
+package store
+
+import (
+	"net/netip"
+	"testing"
+	"time"
+
+	"kyr-analyzer/backend/internal/model"
+)
+
+func TestAnomalyQueries(t *testing.T) {
+	conn, ctx := migrated(t)
+	to := time.Now().UTC().Truncate(time.Hour)
+	from, base := to.Add(-time.Hour), to.Add(-30*24*time.Hour)
+	ip := netip.MustParseAddr
+	var logs []model.Log
+	add := func(ts time.Time, l model.Log) {
+		l.Ts, l.ReceivedAt, l.DevID, l.SessionID = ts, ts, "FG1", uint64(len(logs))
+		if !l.SrcIP.IsValid() {
+			l.SrcIP = netip.IPv6Unspecified()
+		}
+		logs = append(logs, l)
+	}
+	in, old := from.Add(10*time.Minute), from.Add(-48*time.Hour)
+	for i := 0; i < 25; i++ {
+		add(in, model.Log{Type: "traffic", Action: "deny", Proto: 6, SrcIP: ip("1.2.3.4"), DstIP: ip("10.0.0.1"), DstPort: uint16(100 + i)})
+		add(in, model.Log{Type: "traffic", Action: "deny", Proto: 6, SrcIP: ip("1.2.3.5"), DstIP: netip.AddrFrom4([4]byte{10, 0, 1, byte(i + 1)}), DstPort: 445})
+	}
+	for i := 0; i < 3; i++ {
+		add(in, model.Log{Type: "traffic", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstPort: 443, DstCountry: "Brazil", SentDelta: 100})
+		add(in, model.Log{Type: "traffic", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstPort: 443, DstCountry: "Germany"})
+		add(in, model.Log{Type: "event", Subtype: "system", Action: "perf-stats", Extra: map[string]string{"cpu": "90", "mem": "33"}})
+		add(in, model.Log{Type: "event", Subtype: "system", Action: "login", User: "admin", SrcIP: ip("5.6.7.8"), Extra: map[string]string{"status": "failed"}})
+		// FortiCloud'un kendi giriş denemeleri: kaynak ve durum yok, sayılmamalı.
+		add(in, model.Log{Type: "event", Subtype: "system", Action: "login", User: "auto-join"})
+		add(in, model.Log{Type: "event", Subtype: "vpn", Action: "ssl-login-fail", User: "ali", Extra: map[string]string{"remip": "9.9.9.9"}})
+	}
+	add(in.Add(time.Minute), model.Log{Type: "event", Subtype: "system", Action: "login", User: "admin", SrcIP: ip("5.6.7.8"), Extra: map[string]string{"status": "success"}})
+	add(in, model.Log{Type: "event", Subtype: "system", Action: "login", User: "admin", SrcIP: ip("10.0.0.2"), Extra: map[string]string{"status": "success"}})
+	add(old, model.Log{Type: "event", Subtype: "system", Action: "login", User: "admin", SrcIP: ip("10.0.0.2"), Extra: map[string]string{"status": "success"}})
+	add(old, model.Log{Type: "traffic", Action: "accept", SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstCountry: "Germany", SentDelta: 40})
+	add(in, model.Log{Type: "utm", Subtype: "ips", Action: "dropped", Severity: "critical", Attack: "Yeni.Imza", SrcIP: ip("1.1.1.1")})
+	add(in, model.Log{Type: "utm", Subtype: "ips", Action: "dropped", Severity: "high", Attack: "Eski.Imza", SrcIP: ip("1.1.1.1")})
+	add(old, model.Log{Type: "utm", Subtype: "ips", Action: "dropped", Severity: "high", Attack: "Eski.Imza", SrcIP: ip("1.1.1.1")})
+	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(conn)
+
+	if g, err := r.PortScans(ctx, from, to, 20); err != nil || len(g) != 1 || g[0].Src != "1.2.3.4" || g[0].Target != "10.0.0.1" || g[0].Distinct != 25 {
+		t.Errorf("PortScans: %+v %v", g, err)
+	}
+	if g, err := r.HostSweeps(ctx, from, to, 20); err != nil || len(g) != 1 || g[0].Src != "1.2.3.5" || g[0].Target != "445" {
+		t.Errorf("HostSweeps: %+v %v", g, err)
+	}
+	g, err := r.LoginFails(ctx, from, to, 3)
+	if err != nil || len(g) != 2 {
+		t.Fatalf("LoginFails: %+v %v", g, err)
+	}
+	for _, l := range g {
+		if want := l.Src == "5.6.7.8"; l.SuccessfulAfter != want || l.Fails != 3 || len(l.Users) != 1 {
+			t.Errorf("LoginFails satırı: %+v", l)
+		}
+	}
+	if g, err := r.NewAdminSources(ctx, base, from, to); err != nil || len(g) != 1 || g[0].Value != "5.6.7.8" || g[0].Extra != "admin" {
+		t.Errorf("NewAdminSources: %+v %v", g, err)
+	}
+	if g, err := r.NewCountries(ctx, base, from, to); err != nil || len(g) != 1 || g[0].Value != "Brazil" || g[0].Extra != "dst" {
+		t.Errorf("NewCountries: %+v %v", g, err)
+	}
+	if g, err := r.NewThreats(ctx, base, from, to); err != nil || len(g) != 1 || g[0].Value != "Yeni.Imza" || g[0].Extra != "critical" {
+		t.Errorf("NewThreats: %+v %v", g, err)
+	}
+	if g, err := r.Resources(ctx, from, to); err != nil || len(g) != 1 || g[0].CPU != 90 || g[0].Mem != 33 {
+		t.Errorf("Resources: %+v %v", g, err)
+	}
+	if g, err := r.Uploads(ctx, base, from, to, 200); err != nil || len(g) != 1 || g[0].IP != "10.0.0.9" || g[0].Bytes != 300 || g[0].PastPeak != 40 {
+		t.Errorf("Uploads: %+v %v", g, err)
+	}
+	if g, err := r.DeviceWindow(ctx, from, to); err != nil || len(g) != 1 || g[0].Blocked != 52 || g[0].Threat != 2 {
+		t.Errorf("DeviceWindow: %+v %v", g, err)
+	}
+	if g, err := r.DeviceHours(ctx, base, from); err != nil || len(g) != 1 || g[0].Logs != 3 || !g[0].Hour.Equal(old.Truncate(time.Hour)) {
+		t.Errorf("DeviceHours: %+v %v", g, err)
+	}
+}
+
+func TestAnomalyStore(t *testing.T) {
+	conn, ctx := migrated(t)
+	s, r := NewAnomalyStore(conn), NewReader(conn)
+	if e, err := s.Empty(ctx); err != nil || !e {
+		t.Fatalf("Empty: %v %v", e, err)
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	a := Anomaly{ID: "a1", Kind: "log_spike", Devid: "FG1", Severity: "high", Status: "open", Score: 9.5, Observed: 100, Expected: 10, Details: "{}", FirstSeen: now.Add(-time.Hour), LastSeen: now}
+	b := a
+	b.ID, b.Severity, b.Devid = "b1", "medium", "FG2"
+	if err := s.Put(ctx, a, b); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := r.OpenAnomalies(ctx); err != nil || len(l) != 1 || l[0].ID != "a1" || !l[0].LastSeen.Equal(now) {
+		t.Errorf("OpenAnomalies: %+v %v", l, err)
+	}
+	a.Status = "dismissed"
+	if err := s.Put(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if g, ok, err := s.Get(ctx, "a1"); err != nil || !ok || g.Status != "dismissed" {
+		t.Errorf("Get: %+v %v %v", g, ok, err)
+	}
+	if l, err := s.Live(ctx, now.Add(-time.Hour)); err != nil || len(l) != 2 {
+		t.Errorf("Live: %+v %v", l, err)
+	}
+	if l, err := s.Live(ctx, now.Add(time.Hour)); err != nil || len(l) != 1 {
+		t.Errorf("Live eski susturma: %+v %v", l, err)
+	}
+	if l, err := r.Anomalies(ctx, now.Add(-time.Minute), now.Add(time.Minute), []string{"FG2"}, 10); err != nil || len(l) != 1 || l[0].ID != "b1" {
+		t.Errorf("Anomalies: %+v %v", l, err)
+	}
+	if l, err := r.Anomalies(ctx, now.Add(time.Minute), now.Add(time.Hour), nil, 10); err != nil || len(l) != 0 {
+		t.Errorf("aralık dışı: %+v %v", l, err)
+	}
+}

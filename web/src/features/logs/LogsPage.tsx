@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BellPlus, Download, PanelLeftClose, PanelLeftOpen, RefreshCw, ScrollText, SearchX } from "lucide-react";
+import { BellPlus, Download, FileText, PanelLeftClose, PanelLeftOpen, RefreshCw, ScrollText, SearchX } from "lucide-react";
 import { useT, type Lang } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { apiGet, ApiError } from "../../api/client";
 import type { LogCount, LogPage } from "../../api/types";
 import { VirtualTable } from "../../components/VirtualTable";
@@ -83,6 +83,7 @@ const rowKey = (r: Record<string, unknown>) => String(r.id);
 export function LogsPage() {
   const { t, lang } = useT();
   const [search, setSearch] = useSearchParams();
+  const navigate = useNavigate();
   const pageSize = parsePageSize(search.get("ps"));
   const setPageSize = useCallback(
     (n: number) =>
@@ -299,6 +300,18 @@ export function LogsPage() {
             <Button variant="outline" size="sm" disabled={exporting || !hasRows} onClick={() => void runExport()}>
               <Download size={14} aria-hidden="true" />
               {t("log.export")}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const p = new URLSearchParams(searchKey);
+                p.delete("cols");
+                navigate({ pathname: "/reports", search: p.toString() });
+              }}
+            >
+              <FileText size={14} aria-hidden="true" />
+              {t("log.report")}
             </Button>
           </>
         }

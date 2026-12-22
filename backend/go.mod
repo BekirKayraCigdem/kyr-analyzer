@@ -3,6 +3,7 @@ module kyr-analyzer/backend
 go 1.27
 
 require (
+	codeberg.org/go-pdf/fpdf v0.12.0
 	github.com/ClickHouse/clickhouse-go/v2 v2.52.0
 	github.com/oschwald/maxminddb-golang/v2 v2.9.1
 	golang.org/x/crypto v0.60.0

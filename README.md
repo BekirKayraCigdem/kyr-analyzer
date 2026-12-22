@@ -173,6 +173,12 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `PATCH /api/alerts/search-rules/{id}` | Arama kuralının `name`, `window_min`, `threshold`, `enabled` alanlarından gönderilenleri günceller; `200` ve güncel kural. Geçersizse `400`, kural yoksa `404`, ayar dosyası okunamazsa `500`. Yalnız `yonetici` |
 | `DELETE /api/alerts/search-rules/{id}` | Arama kuralını siler (açık uyarısı için RESOLVED bildirimi gönderilmez); `204`, kural yoksa `404`, ayar dosyası okunamazsa `500`. Yalnız `yonetici` |
 | `GET /api/alerts/feed` | Etkin uyarılar ve son 100 uyarı olayı (`{"data":{"active":[...],"events":[...]}}`, en yeni önce). Bellekte tutulur, gizli bilgi içermez. Oturum açmış herkes |
+| `GET /api/anomalies` | Seçili aralıkla kesişen anomaliler, 0-100 risk puanı ve motorun durumu (`{"data":{"items","risk","enabled","last_scan","failed"}}`, en çok 500 kayıt). Herkes |
+| `POST /api/anomalies/scan` | Taramayı şimdi çalıştırır; `204`, tarama sürüyorsa `409`. Yalnız `yonetici` |
+| `PATCH /api/anomalies/{id}` | `{"status":"open"\|"ack"\|"dismissed"\|"resolved","note":"..."}`; `200`, yoksa `404`. `dismissed` aynı durumu 7 gün susturur. Yalnız `yonetici` |
+| `GET /api/reports/pdf` | Süzgece uyan loglardan PDF raporu. Log süzgeçlerine ek olarak `sections` (`summary,trend,heatmap,breakdown,talkers,apps,threats,anomalies,logs`), `rows` (1-1000), `lang` (`tr`/`en`), `title` (en çok 80 karakter), `download=1`. Aynı anda en çok 2 rapor, fazlasına `429`. Herkes |
+| `GET`, `POST /api/reports/schedules`; `PUT`, `DELETE /api/reports/schedules/{id}` | Zamanlanmış raporlar (en çok 10): `{"name","every":"daily"\|"weekly"\|"monthly","hour","weekday","day","query","to","enabled"}`. Yalnız `yonetici` |
+| `POST /api/reports/schedules/{id}/send` | Raporu şimdi e-postayla gönderir; `204`, e-posta ayarsızsa `400`, posta sunucusu reddederse `502`. Yalnız `yonetici` |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
 | `GET /api/settings`, `PUT /api/settings` | Geçerli ayar değerleri (`values`) ve uygulanmış olanlar (`applied`) (`GET` herkes); `PUT` yalnız `yonetici`, gövdesi `{"<anahtar>": <değer>}` JSON nesnesidir (64 KiB'a kadar), başarıda `204`, bilinmeyen anahtar veya geçersiz değerde `400` |
 
@@ -305,6 +311,18 @@ Ayarlar **Ayarlar > Uyarılar** sekmesindedir (yalnız yönetici). Her kanalda "
 - **E-posta (Gmail):** sunucu `smtp.gmail.com`, port 587 + STARTTLS (ya da 465 + TLS). Parola alanına Google hesabında oluşturulan **uygulama şifresi** yazılır, normal parola çalışmaz.
 
 Ayarlar ve gizli bilgiler `/var/lib/kyr-analyzer/alerts/config.json` dosyasında durur (`KYR_ALERTS_DIR`). Dosyanın izni 0600, dizinin sahibi `kyr` ve izni 0700'dür. `install.sh` ve host ajanı dizini kendisi hazırlar; elle: `sudo install -d -o kyr -g kyr -m 0700 /var/lib/kyr-analyzer/alerts`. Dizin yazılamazsa API günlüğe `alerts dir not writable` yazar ve kaydetme `503` döner. Dosya `make backup` yedeğine **girmez**; yeni sunucuda uyarıları yeniden ayarlayın.
+
+## Anomaliler
+
+API süreci logları 5 dakikada bir tarar (`backend/internal/anomaly`) ve bulguları `anomalies` tablosunda 180 gün saklar. Saatlik log, engelleme ve tehdit sayıları cihazın kendi geçmişiyle (medyan ve MAD) karşılaştırılır. Ayrıca olağan dışı veri gönderimi, port ve ağ taraması, tekrarlanan başarısız giriş, yeni adresten yönetici girişi, ilk kez görülen ülke ya da tehdit ve yüksek CPU/bellek kullanımı aranır. Geçmişe dayanan denetimler yeterli geçmiş birikene kadar bulgu üretmez. İlk açılışta son 72 saat taranır.
+
+Ayarlar: `anomaly.enabled`, `anomaly.sensitivity`. Yüksek ve kritik bulgular `anomaly` uyarı kuralıyla bildirim kanallarına gider.
+
+## Raporlar
+
+Raporlar sayfası, seçilen loglardan grafikli PDF üretir. Loglar sayfasındaki "Rapor oluştur" geçerli süzgeci taşır. PDF, Go içinde çizilir (`backend/internal/report`, gömülü Inter yazı tipi, SIL OFL 1.1); tarayıcı ya da dış servis gerekmez. Anomaliler bölümü cihaz geneline aittir, log süzgecinden etkilenmez.
+
+Zamanlanmış raporlar e-posta kanalının SMTP ayarlarıyla gönderilir ve uyarı dizinindeki `reports.json` dosyasında tutulur. Saatler `DEVICE_DEFAULT_TZ` dilimindedir. Başarısız gönderim 24 saat boyunca 15 dakikada bir yeniden denenir.
 
 ## Log sekmeleri
 

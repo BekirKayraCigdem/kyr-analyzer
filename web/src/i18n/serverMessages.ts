@@ -100,6 +100,16 @@ const PREFIX: [string, string][] = [
 
 // Backend'in yeni (İngilizce) iletileri: Türkçe arayüzde gösterilirken çevrilir.
 const TR_FROM_EN: Record<string, string> = {
+  "too many reports are being generated, try again shortly": "Şu anda başka raporlar hazırlanıyor, birazdan yeniden deneyin",
+  "email channel is not configured": "E-posta kanalı ayarlı değil",
+  "schedule not found": "Zamanlanmış rapor bulunamadı",
+  "at most 10 schedules are allowed": "En çok 10 zamanlanmış rapor olabilir",
+  "at most 20 recipients are allowed": "En çok 20 alıcı girilebilir",
+  "name must be 1-80 characters": "Ad 1-80 karakter olmalı",
+  "scan already running": "Tarama zaten sürüyor",
+  "anomaly not found": "Anomali bulunamadı",
+  "Anomaly engine unavailable": "Anomali motoru kullanılamıyor",
+  "Reports unavailable": "Raporlama kullanılamıyor",
   "invalid or expired code": "Kod geçersiz ya da süresi dolmuş",
   "login expired, sign in again": "Giriş süresi doldu, yeniden giriş yapın",
   "current password is incorrect": "Mevcut parola hatalı",
@@ -116,7 +126,13 @@ const TR_FROM_EN: Record<string, string> = {
 const DISK_RE = /^(.*): 1 ile disk toplamı arasında olmalı \(en çok (\d+) GB\)$/;
 
 export function translateServerMessage(msg: string, lang: Lang): string {
-  if (lang === "tr") return TR_FROM_EN[msg] ?? msg;
+  if (lang === "tr") {
+    const mail = /^email recipient "(.*)" is not a valid address$/.exec(msg);
+    if (mail) return `Geçersiz e-posta adresi: ${mail[1]}`;
+    const failed = "report could not be sent: ";
+    if (msg.startsWith(failed)) return `Rapor gönderilemedi: ${msg.slice(failed.length)}`;
+    return TR_FROM_EN[msg] ?? msg;
+  }
   const exact = EXACT[msg];
   if (exact !== undefined) return exact;
   const m = DISK_RE.exec(msg);

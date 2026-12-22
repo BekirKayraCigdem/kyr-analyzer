@@ -20,6 +20,7 @@ import (
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
+	"kyr-analyzer/backend/internal/report"
 	"kyr-analyzer/backend/internal/retention"
 	"kyr-analyzer/backend/internal/store"
 )
@@ -40,6 +41,7 @@ type Store interface {
 	Storage(ctx context.Context, now time.Time) (store.StorageRaw, error)
 	UnknownSenders(ctx context.Context) ([]model.UnknownSender, error)
 	IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (store.IPInfo, error)
+	Anomalies(ctx context.Context, from, to time.Time, devids []string, limit int) ([]store.Anomaly, error)
 	TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error)
 }
 
@@ -63,12 +65,14 @@ type Options struct {
 	Users        auth.UserStore
 	Devices      DeviceAdmin
 	Prefs        PrefsStore
+	Anomalies    AnomalyEngine // nil ise anomali yazma uçları 503 verir
 	Agent        AgentClient
 	GeoIP        GeoUpdater
 	Archives     retention.Archiver // nil ise /api/archives 503 verir
 	Alerts       *alerts.FileStore  // nil ise /api/alerts 503 verir
 	AlertSender  AlertSenderFunc    // test mesajı bildiricisi
 	AlertFeed    func() alerts.Feed // nil ise akış boş döner
+	Reports      *report.Service    // nil ise rapor uçları 503 verir
 	Now          func() time.Time
 	Log          *slog.Logger
 	QueryTimeout time.Duration
@@ -193,6 +197,15 @@ func NewRouter(o Options) http.Handler {
 	route("POST", "/api/alerts/search-rules", hf(s.searchRuleCreate), adminOnly)
 	route("PATCH", "/api/alerts/search-rules/{id}", hf(s.searchRulePatch), adminOnly)
 	route("DELETE", "/api/alerts/search-rules/{id}", hf(s.searchRuleDelete), adminOnly)
+	route("GET", "/api/anomalies", hf(s.anomaliesList), authed)
+	route("POST", "/api/anomalies/scan", hf(s.anomaliesScan), adminOnly)
+	route("PATCH", "/api/anomalies/{id}", hf(s.anomalyPatch), adminOnly)
+	route("GET", "/api/reports/pdf", hf(s.reportPDF), authed)
+	route("GET", "/api/reports/schedules", hf(s.schedulesList), adminOnly)
+	route("POST", "/api/reports/schedules", hf(s.scheduleCreate), adminOnly)
+	route("PUT", "/api/reports/schedules/{id}", hf(s.scheduleUpdate), adminOnly)
+	route("DELETE", "/api/reports/schedules/{id}", hf(s.scheduleDelete), adminOnly)
+	route("POST", "/api/reports/schedules/{id}/send", hf(s.scheduleSend), adminOnly)
 	route("GET", "/api/geoip", hf(s.geoipStatus), adminOnly)
 	route("POST", "/api/geoip/update", hf(s.geoipUpdate), adminOnly)
 	route("POST", "/api/geoip/upload", hf(s.geoipUpload), adminOnly)
@@ -202,13 +215,13 @@ func NewRouter(o Options) http.Handler {
 			w.Header().Set("Allow", allow)
 			writeJSON(w, http.StatusMethodNotAllowed, errBody{"yöntem desteklenmiyor"})
 		}
-		if !strings.HasSuffix(path, "/unknown") && path != "/api/logs/counts" && path != "/api/logs/count" && path != "/api/auth/sessions/revoke-others" {
+		if !strings.HasSuffix(path, "/unknown") && path != "/api/anomalies/scan" && path != "/api/logs/counts" && path != "/api/logs/count" && path != "/api/auth/sessions/revoke-others" {
 			mux.HandleFunc(path, notAllowed)
 			continue
 		}
 		// Yöntemsiz desen, aynı seviyedeki yöntemli {devid}/{id} desenleriyle çakışır;
 		// bu yol için kalan yöntemler tek tek kaydedilir.
-		for _, m := range []string{"POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+		for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 			if !slices.Contains(allowed[path], m) {
 				mux.HandleFunc(m+" "+path, notAllowed)
 			}

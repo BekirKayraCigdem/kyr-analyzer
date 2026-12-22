@@ -52,4 +52,11 @@ var defs = []Def{
 	{Key: "geoip.auto_update", Module: "geoip", Label: "IP veritabanını otomatik güncelle",
 		Help: "Açıkken DB-IP Lite verisi ayda bir indirilir. Kapalıyken yalnızca elle yükleme yapılır.",
 		Kind: KindBool, Default: true},
+	{Key: "anomaly.enabled", Module: "anomaly", Label: "Anomali tespiti",
+		Help: "Açıkken loglar 5 dakikada bir taranır; olağan dışı durumlar Anomaliler sayfasında listelenir.",
+		Kind: KindBool, Default: true},
+	{Key: "anomaly.sensitivity", Module: "anomaly", Label: "Anomali duyarlılığı",
+		Help: "Yüksek duyarlılık daha küçük sapmaları da bildirir, yanlış alarm artabilir.",
+		Kind: KindEnum, Default: "medium", Enum: []EnumOpt{
+			{"low", "Düşük"}, {"medium", "Orta"}, {"high", "Yüksek"}}},
 }

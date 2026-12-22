@@ -24,6 +24,7 @@ import (
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
+	"kyr-analyzer/backend/internal/report"
 	"kyr-analyzer/backend/internal/retention"
 	"kyr-analyzer/backend/internal/store"
 )
@@ -31,9 +32,10 @@ import (
 var fixedNow = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 
 type fakeStore struct {
-	pingErr error
-	err     error
-	block   bool
+	anomalies []store.Anomaly
+	pingErr   error
+	err       error
+	block     bool
 
 	gotSrc    query.Source
 	gotF      query.Filter
@@ -121,15 +123,17 @@ func (f *fakeStore) Storage(ctx context.Context, now time.Time) (store.StorageRa
 func (f *fakeStore) DiskTotal(ctx context.Context) (uint64, error) { return f.diskTotal, f.wait(ctx) }
 
 type env struct {
-	h     http.Handler
-	fs    *fakeStore
-	set   *fakeSettings
-	users *fakeUsers
-	dev   *fakeDevices
-	prefs *fakePrefs
-	arch  *fakeArchives
-	auth  *auth.Auth
-	ready bool
+	anom    AnomalyEngine
+	reports *report.Service
+	h       http.Handler
+	fs      *fakeStore
+	set     *fakeSettings
+	users   *fakeUsers
+	dev     *fakeDevices
+	prefs   *fakePrefs
+	arch    *fakeArchives
+	auth    *auth.Auth
+	ready   bool
 
 	clock    time.Time // Now'ın döndürdüğü zaman; testler ilerletebilir
 	agentDir string
@@ -195,6 +199,8 @@ func (e *env) rebuild() {
 		Alerts:       e.alerts,
 		AlertSender:  e.sender,
 		AlertFeed:    e.feed,
+		Anomalies:    e.anom,
+		Reports:      e.reports,
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },
@@ -603,6 +609,10 @@ func (f *fakeStore) IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (s
 	out := f.ipInfo
 	out.IP = ip.String()
 	return out, f.wait(ctx)
+}
+
+func (f *fakeStore) Anomalies(ctx context.Context, from, to time.Time, devids []string, limit int) ([]store.Anomaly, error) {
+	return f.anomalies, f.wait(ctx)
 }
 
 func (f *fakeStore) TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error) {

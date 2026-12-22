@@ -117,7 +117,8 @@ const MaxQueryTimeout = 55 * time.Second
 
 // APIConfig REST API sunucusunun ayarlarıdır.
 type APIConfig struct {
-	Addr string
+	ReportTZ string // rapor saatleri ve zamanlama (collector ile aynı değişken)
+	Addr     string
 
 	ClickHouseAddr, ClickHouseDB, ClickHouseUser, ClickHousePassword string
 
@@ -153,6 +154,7 @@ func LoadAPI() (APIConfig, error) {
 		AgentDir:     str("KYR_AGENT_DIR", "/data/agent"),
 		GeoIPDir:     str("KYR_GEOIP_DIR", "/data/geoip"),
 		AlertsDir:    str("KYR_ALERTS_DIR", "/data/alerts"),
+		ReportTZ:     str("DEVICE_DEFAULT_TZ", "Europe/Istanbul"),
 	}
 	if c.ClickHousePassword == "" {
 		env.errs = append(env.errs, errors.New("CLICKHOUSE_PASSWORD zorunlu"))

@@ -1,0 +1,267 @@
+package anomaly
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"kyr-analyzer/backend/internal/store"
+)
+
+// Kayıt durumları.
+const (
+	Open      = "open"
+	Ack       = "ack"
+	Dismissed = "dismissed"
+	Resolved  = "resolved"
+)
+
+const (
+	// Every tarama aralığıdır.
+	Every        = 5 * time.Minute
+	resolveAfter = 30 * time.Minute // koşul kaybolduktan sonra kapanma süresi
+	freshTTL     = 24 * time.Hour   // new_* bulguları bu süre açık kalır
+	muteFor      = 7 * 24 * time.Hour
+	backfillSpan = 72 * time.Hour
+	queryTimeout = 20 * time.Second
+	scanTimeout  = 2 * time.Minute
+)
+
+// ErrNotFound bilinmeyen anomali kimliğidir.
+var ErrNotFound = errors.New("anomaly not found")
+
+// ErrBusy tarama sürerken yeni tarama istenmesidir.
+var ErrBusy = errors.New("scan already running")
+
+// Store motorun kayıt deposudur; *store.AnomalyStore uygular.
+type Store interface {
+	Live(ctx context.Context, since time.Time) ([]store.Anomaly, error)
+	Get(ctx context.Context, id string) (store.Anomaly, bool, error)
+	Empty(ctx context.Context) (bool, error)
+	Put(ctx context.Context, list ...store.Anomaly) error
+}
+
+var _ Store = (*store.AnomalyStore)(nil)
+
+// Options çalışma anı ayarlarıdır.
+type Options struct {
+	Enabled     bool
+	Sensitivity string
+}
+
+// Status motorun son durumudur.
+type Status struct {
+	Enabled  bool
+	LastScan time.Time
+	LastErr  string
+}
+
+// Engine dedektörleri çalıştırır ve sonuçları depoya işler.
+type Engine struct {
+	src  Source
+	st   Store
+	opts func(context.Context) Options
+	now  func() time.Time
+	log  *slog.Logger
+
+	scanMu sync.Mutex // aynı anda tek tarama
+	mu     sync.Mutex // depo oku-değiştir-yaz (tarama ve kullanıcı işlemleri)
+
+	stMu   sync.Mutex
+	status Status
+}
+
+// NewEngine motoru kurar.
+func NewEngine(src Source, st Store, opts func(context.Context) Options, now func() time.Time, log *slog.Logger) *Engine {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Engine{src: src, st: st, opts: opts, now: now, log: log}
+}
+
+// Status son tarama bilgisini verir.
+func (e *Engine) Status(ctx context.Context) Status {
+	e.stMu.Lock()
+	defer e.stMu.Unlock()
+	s := e.status
+	s.Enabled = e.opts(ctx).Enabled
+	return s
+}
+
+// Run hazır olunca (gerekirse geçmişi tarayarak) başlar ve her Every'de bir tarar.
+func (e *Engine) Run(ctx context.Context, ready func() bool) {
+	for !ready() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+	}
+	e.backfill(ctx)
+	t := time.NewTicker(Every)
+	defer t.Stop()
+	for {
+		if e.opts(ctx).Enabled {
+			if err := e.Scan(ctx); err != nil && !errors.Is(err, ErrBusy) {
+				e.log.Warn("anomali taraması tamamlanamadı", "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// backfill tablo boşsa son backfillSpan'i saatlik adımlarla tarar: kurulumdan hemen sonra geçmiş görünür.
+func (e *Engine) backfill(ctx context.Context) {
+	if !e.opts(ctx).Enabled {
+		return
+	}
+	if empty, err := e.st.Empty(ctx); err != nil || !empty {
+		return
+	}
+	e.scanMu.Lock()
+	defer e.scanMu.Unlock()
+	end := e.now().UTC()
+	bctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	for at := end.Add(-backfillSpan).Truncate(time.Hour); at.Before(end) && bctx.Err() == nil; at = at.Add(time.Hour) {
+		if err := e.scanAt(bctx, at); err != nil {
+			e.log.Warn("geçmiş anomali taraması", "at", at, "err", err)
+		}
+	}
+	e.log.Info("geçmiş anomali taraması bitti")
+}
+
+// Scan şimdiki pencereyi tarar.
+func (e *Engine) Scan(ctx context.Context) error {
+	if !e.scanMu.TryLock() {
+		return ErrBusy
+	}
+	defer e.scanMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
+	defer cancel()
+	err := e.scanAt(ctx, e.now().UTC())
+	e.stMu.Lock()
+	defer e.stMu.Unlock()
+	e.status.LastErr = ""
+	if err != nil {
+		e.status.LastErr = err.Error()
+	}
+	e.status.LastScan = e.now().UTC()
+	return err
+}
+
+func (e *Engine) scanAt(ctx context.Context, at time.Time) error {
+	l := LimitsFor(e.opts(ctx).Sensitivity)
+	var found []Finding
+	failed := map[string]bool{}
+	var errs []error
+	for _, d := range detectors {
+		qctx, cancel := context.WithTimeout(ctx, queryTimeout)
+		f, err := d.run(qctx, e.src, at, l)
+		cancel()
+		if err != nil {
+			errs = append(errs, err)
+			for _, k := range d.kinds {
+				failed[k] = true
+			}
+			continue
+		}
+		found = append(found, f...)
+	}
+	if err := e.apply(ctx, at, found, failed); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+func isFresh(kind string) bool {
+	return kind == NewAdminSource || kind == NewCountry || kind == NewThreat
+}
+
+func anomalyKey(a store.Anomaly) string { return a.Kind + "|" + a.Devid + "|" + a.Entity }
+
+// apply bulguları kayıtlarla birleştirir: süren kayıt güncellenir, susturulan atlanır, yeni bulgu açılır,
+// bulgusu kalmayan kayıt kapanır.
+func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, failed map[string]bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	live, err := e.st.Live(ctx, at.Add(-muteFor))
+	if err != nil {
+		return err
+	}
+	active, muted := map[string]store.Anomaly{}, map[string]bool{}
+	for _, a := range live {
+		if a.Status == Dismissed {
+			muted[anomalyKey(a)] = true
+		} else {
+			active[anomalyKey(a)] = a
+		}
+	}
+	var put []store.Anomaly
+	seen := map[string]bool{}
+	for _, f := range found {
+		k := f.key()
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if a, ok := active[k]; ok {
+			a.LastSeen = at
+			if f.Score >= a.Score { // en kötü an saklanır
+				a.Score, a.Observed, a.Expected, a.Details = f.Score, f.Observed, f.Expected, f.detailsJSON()
+			}
+			if sevRank[f.Severity] > sevRank[a.Severity] {
+				a.Severity = f.Severity
+				a.Status = Open // kötüleşen kayıt yeniden dikkat ister
+			}
+			put = append(put, a)
+			continue
+		}
+		if muted[k] {
+			continue
+		}
+		put = append(put, store.Anomaly{ID: newID(), Kind: f.Kind, Devid: f.Devid, Entity: f.Entity, Severity: f.Severity, Status: Open,
+			Score: f.Score, Observed: f.Observed, Expected: f.Expected, Details: f.detailsJSON(), FirstSeen: at, LastSeen: at})
+	}
+	for k, a := range active {
+		ttl := resolveAfter
+		if isFresh(a.Kind) {
+			ttl = freshTTL
+		}
+		if seen[k] || failed[a.Kind] || at.Sub(a.LastSeen) < ttl {
+			continue
+		}
+		a.Status, a.UpdatedBy = Resolved, ""
+		put = append(put, a)
+	}
+	return e.st.Put(ctx, put...)
+}
+
+// SetStatus kullanıcının durum ve not değişikliğini yazar.
+func (e *Engine) SetStatus(ctx context.Context, id, status, note, by string) (store.Anomaly, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	a, ok, err := e.st.Get(ctx, id)
+	if err != nil {
+		return a, err
+	}
+	if !ok {
+		return a, ErrNotFound
+	}
+	a.Status, a.Note, a.UpdatedBy = status, note, by
+	return a, e.st.Put(ctx, a)
+}
+
+func newID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}

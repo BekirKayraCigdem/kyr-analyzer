@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -87,13 +88,20 @@ type email struct{ cfg Email }
 func NewEmail(cfg Email) Notifier { return &email{cfg: cfg} }
 
 func (e *email) Send(ctx context.Context, text string) error {
-	err := e.send(ctx, text)
+	err := e.send(ctx, 15*time.Second, func(c Email) string { return buildMessage(c, text) })
 	return Redact(err, e.cfg.Password)
 }
 
-func (e *email) send(ctx context.Context, text string) error {
+// SendFile metni ve tek bir PDF ekini e-postayla gönderir.
+func SendFile(ctx context.Context, cfg Email, subject, text, fileName string, pdf []byte) error {
+	e := &email{cfg: cfg}
+	err := e.send(ctx, 60*time.Second, func(c Email) string { return buildFileMessage(c, subject, text, fileName, pdf) })
+	return Redact(err, cfg.Password)
+}
+
+func (e *email) send(ctx context.Context, timeout time.Duration, build func(Email) string) error {
 	c := e.cfg
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 	d := net.Dialer{}
@@ -149,7 +157,7 @@ func (e *email) send(ctx context.Context, text string) error {
 	if err != nil {
 		return fmt.Errorf("smtp data: %w", err)
 	}
-	if _, err := io.WriteString(w, buildMessage(c.withHeaders(hdrFrom, hdrTo), text)); err != nil {
+	if _, err := io.WriteString(w, build(c.withHeaders(hdrFrom, hdrTo))); err != nil {
 		return fmt.Errorf("smtp data: %w", err)
 	}
 	if err := w.Close(); err != nil {
@@ -177,19 +185,47 @@ func messageID(from string) string {
 	return fmt.Sprintf("<%d.%x@%s>", time.Now().UnixNano(), r, domain)
 }
 
-func buildMessage(c Email, text string) string {
-	subject := text
-	if i := strings.IndexByte(subject, '\n'); i >= 0 {
-		subject = subject[:i]
-	}
+// writeHeaders iletinin ortak başlıklarını yazar.
+func writeHeaders(b *strings.Builder, c Email, subject string) {
 	subject = strings.NewReplacer("\r", "", "\n", "").Replace(subject)
-	var b strings.Builder
 	b.WriteString("From: " + c.From + "\r\n")
 	b.WriteString("To: " + strings.Join(c.To, ", ") + "\r\n")
 	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", "[kyr-analyzer] "+subject) + "\r\n")
 	b.WriteString("Message-ID: " + messageID(c.From) + "\r\n")
 	b.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
+	b.WriteString("MIME-Version: 1.0\r\n")
+}
+
+// buildFileMessage metin + PDF eki içeren multipart/mixed ileti kurar. fileName ASCII olmalıdır.
+func buildFileMessage(c Email, subject, text, fileName string, pdf []byte) string {
+	var r [12]byte
+	_, _ = rand.Read(r[:])
+	bound := fmt.Sprintf("kyr-%x", r)
+	var b strings.Builder
+	writeHeaders(&b, c, subject)
+	b.WriteString("Content-Type: multipart/mixed; boundary=\"" + bound + "\"\r\n\r\n--" + bound + "\r\n")
+	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	writeBase64(&b, []byte(strings.ReplaceAll(text, "\n", "\r\n")))
+	b.WriteString("--" + bound + "\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"" + fileName + "\"\r\n\r\n")
+	writeBase64(&b, pdf)
+	b.WriteString("--" + bound + "--\r\n")
+	return b.String()
+}
+
+func writeBase64(b *strings.Builder, data []byte) {
+	s := base64.StdEncoding.EncodeToString(data)
+	for len(s) > 76 {
+		b.WriteString(s[:76] + "\r\n")
+		s = s[76:]
+	}
+	b.WriteString(s + "\r\n")
+}
+
+func buildMessage(c Email, text string) string {
+	subject, _, _ := strings.Cut(text, "\n")
+	var b strings.Builder
+	writeHeaders(&b, c, subject)
+	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
 	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n"))
 	b.WriteString("\r\n")
 	return b.String()

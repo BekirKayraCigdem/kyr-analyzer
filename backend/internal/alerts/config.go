@@ -102,6 +102,7 @@ const (
 	RuleDiskLow       = "disk_low"
 	RuleThreatSpike   = "threat_spike"
 	RuleUnknownSender = "unknown_sender"
+	RuleAnomaly       = "anomaly"
 )
 
 // Rule tek bir uyarı kuralının ayarıdır.
@@ -146,7 +147,7 @@ var bounds = map[string][2]int{
 }
 
 // ruleIDs kuralların sabit sırasıdır.
-var ruleIDs = []string{RuleDeviceSilent, RuleCollectorDown, RuleDiskLow, RuleThreatSpike, RuleUnknownSender}
+var ruleIDs = []string{RuleDeviceSilent, RuleCollectorDown, RuleDiskLow, RuleThreatSpike, RuleUnknownSender, RuleAnomaly}
 
 // Defaults varsayılan yapılandırmayı verir.
 func Defaults() Config {
@@ -157,6 +158,7 @@ func Defaults() Config {
 			RuleDiskLow:       {Enabled: true, Threshold: 7},
 			RuleThreatSpike:   {Enabled: false, Threshold: 100},
 			RuleUnknownSender: {Enabled: false},
+			RuleAnomaly:       {Enabled: true},
 		},
 		Email: Email{Port: 587, TLS: "starttls"},
 	}
@@ -232,6 +234,19 @@ func (c Config) Validate() error {
 			if _, err := mail.ParseAddress(a); err != nil {
 				return fmt.Errorf("email recipient %q is not a valid address", a)
 			}
+		}
+	}
+	return nil
+}
+
+// ValidateRecipients e-posta alıcı adreslerini denetler (boş liste geçerlidir).
+func ValidateRecipients(to []string) error {
+	for _, a := range to {
+		if strings.ContainsAny(a, "\r\n") {
+			return errors.New("email addresses must not contain line breaks")
+		}
+		if _, err := mail.ParseAddress(a); err != nil {
+			return fmt.Errorf("email recipient %q is not a valid address", a)
 		}
 	}
 	return nil

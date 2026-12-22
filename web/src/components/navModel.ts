@@ -1,8 +1,10 @@
 import {
+  FileText,
   Globe,
   LayoutDashboard,
   LayoutGrid,
   type LucideIcon,
+  Radar,
   RefreshCw,
   Router,
   ScrollText,
@@ -34,6 +36,8 @@ export const GROUPS: Group[] = [
       { key: "board", to: "/panel", label: "nav.board", icon: LayoutGrid },
       { key: "logs", to: "/logs", label: "nav.logs", icon: ScrollText, subs: LOG_TABS.map((t) => ({ id: t.id, label: `nav.logtab.${t.id}` as TKey })) },
       { key: "threats", to: "/threats", label: "nav.threats", icon: ShieldAlert },
+      { key: "anomalies", to: "/anomalies", label: "nav.anomalies", icon: Radar },
+      { key: "reports", to: "/reports", label: "nav.reports", icon: FileText },
     ],
   },
   {

@@ -4,6 +4,7 @@ import { Bell } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { apiGet } from "../api/client";
 import { formatAgo } from "../lib/format";
+import { feedTitle } from "../features/anomalies/anomaly";
 import { useT } from "../i18n";
 import { Badge } from "./ui/badge";
 import { EmptyState, ErrorState, LoadingState } from "./ui/states";
@@ -121,7 +122,7 @@ function FeedRow({ item }: { item: FeedItem }) {
   return (
     <li className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2">
       <Badge variant={item.state === "firing" ? "danger" : "success"}>{item.state === "firing" ? t("bell.firing") : t("bell.resolved")}</Badge>
-      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+      <span className="min-w-0 flex-1 truncate">{feedTitle(item, t)}</span>
       <span className="num shrink-0 text-xs text-muted">{ago(item.at)}</span>
     </li>
   );

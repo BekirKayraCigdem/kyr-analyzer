@@ -16,11 +16,12 @@ import (
 )
 
 type fakeSrc struct {
-	devs    []store.DeviceRow
-	sys     store.SystemInfo
-	threats uint64
-	unknown []model.UnknownSender
-	err     map[string]error
+	anomalies []store.Anomaly
+	devs      []store.DeviceRow
+	sys       store.SystemInfo
+	threats   uint64
+	unknown   []model.UnknownSender
+	err       map[string]error
 
 	count      uint64
 	countOK    bool // CountLogs ok; sıfır değer false (zaman aşımı)
@@ -41,6 +42,7 @@ func (f *fakeSrc) Devices(context.Context, time.Time) ([]store.DeviceRow, error)
 func (f *fakeSrc) System(context.Context, time.Time) (store.SystemInfo, error) {
 	return f.sys, f.err["system"]
 }
+func (f *fakeSrc) OpenAnomalies(context.Context) ([]store.Anomaly, error) { return f.anomalies, nil }
 func (f *fakeSrc) ThreatCount(context.Context, time.Time) (uint64, error) {
 	return f.threats, f.err["threat"]
 }
@@ -436,5 +438,22 @@ func TestEval_UnknownSenderFeedWithoutNotifiers(t *testing.T) {
 	f := h.ev.Feed()
 	if len(f.Events) != 1 || f.Events[0].Key != RuleUnknownSender+":10.0.0.9" {
 		t.Fatalf("feed = %+v", f)
+	}
+}
+
+func TestAnomalyRule(t *testing.T) {
+	now := time.Date(2026, 12, 22, 7, 0, 0, 0, time.UTC)
+	src := &fakeSrc{anomalies: []store.Anomaly{{ID: "a1", Kind: "port_scan", Devid: "FG1", Entity: "1.2.3.4", Severity: "high", FirstSeen: now}}}
+	cfg := Config{Rules: map[string]Rule{RuleAnomaly: {Enabled: true}}}
+	e := NewEvaluator(src, func() Config { return cfg }, func(Config) []Notifier { return nil }, func() time.Time { return now }, nil)
+	e.Tick(context.Background())
+	f := e.Feed()
+	if len(f.Active) != 1 || f.Active[0].Key != "anomaly:port_scan:a1" || f.Active[0].Rule != RuleAnomaly || f.Active[0].Title != "Anomaly port_scan: 1.2.3.4" {
+		t.Fatalf("akış: %+v", f)
+	}
+	src.anomalies = nil
+	e.Tick(context.Background())
+	if f := e.Feed(); len(f.Active) != 0 || f.Events[0].State != "resolved" {
+		t.Errorf("çözülme: %+v", f)
 	}
 }

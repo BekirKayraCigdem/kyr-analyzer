@@ -40,6 +40,13 @@ export async function apiGetText(path: string): Promise<string> {
   return await res.text();
 }
 
+// Dosya indirme: gövde ve sunucunun Content-Disposition adı (yoksa boş).
+export async function apiGetBlob(path: string, params: URLSearchParams): Promise<{ blob: Blob; name: string }> {
+  const res = await request(`${path}?${params.toString()}`, { method: "GET" });
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "";
+  return { blob: await res.blob(), name };
+}
+
 // Gövde varsa ayrıştırılıp döner (201/200 yanıtları); 204 için undefined.
 export async function apiPost<T = undefined>(path: string, body?: unknown): Promise<T> {
   const res = await request(path, {

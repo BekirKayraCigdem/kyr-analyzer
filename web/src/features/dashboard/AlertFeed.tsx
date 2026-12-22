@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states
 import { buttonVariants } from "../../components/ui/button";
 import { type FeedItem, useAlertFeed } from "../../components/NotificationsBell";
 import { useT } from "../../i18n";
+import { feedTitle } from "../anomalies/anomaly";
 import { filterToSearch } from "../../lib/filter";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { formatAgo } from "../../lib/format";
@@ -24,7 +25,7 @@ function Row({ item, now, active }: { item: FeedItem; now: number; active?: bool
         {active ? t("dash.feed.activeBadge") : firing ? t("bell.firing") : t("bell.resolved")}
       </Badge>
       <div className="min-w-0 flex-1">
-        <div className="truncate">{item.title}</div>
+        <div className="truncate">{feedTitle(item, t)}</div>
         <div className="mono truncate text-xs text-muted">{item.rule}</div>
       </div>
       <time dateTime={item.at} title={item.at} className="num shrink-0 text-xs text-muted">
