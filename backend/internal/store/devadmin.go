@@ -146,27 +146,59 @@ func (d *DeviceAdmin) Purge(ctx context.Context, devid string, sourceIP netip.Ad
 	return nil
 }
 
+// maxUnknownSenders listede döndürülen en çok kayıtsız gönderici sayısıdır.
+const maxUnknownSenders = 500
+
 // UnknownSenders son 30 günün kayıtsız göndericilerini günler üzerinden toplayıp
-// son görülmeye göre azalan sırada (en çok 500) döndürür.
+// son görülmeye göre azalan sırada (en çok 500) döndürür. unknown_senders reddedilme
+// geçmişidir; sonradan kaydedilen gönderici (ve silinen cihazın silmeden önceki geçmişi)
+// listelenmez. Sınır, süzmeden sonra uygulanır.
 func (r *Reader) UnknownSenders(ctx context.Context) ([]model.UnknownSender, error) {
+	reg, err := loadRegistry(ctx, r.conn)
+	if err != nil {
+		return nil, err
+	}
 	const q = `SELECT max(day), source_ip, devid, anyLast(devname), sum(cnt), min(first_seen), max(last_seen), anyLast(sample)
 FROM unknown_senders WHERE day >= today() - 30
 GROUP BY source_ip, devid
-ORDER BY max(last_seen) DESC, source_ip, devid LIMIT 500`
+ORDER BY max(last_seen) DESC, source_ip, devid`
 	rows, err := r.conn.Query(ctx, q)
 	if err != nil {
 		return nil, fmt.Errorf("kayıtsız göndericiler: %w", err)
 	}
 	defer rows.Close()
 	var out []model.UnknownSender
-	for rows.Next() {
+	for len(out) < maxUnknownSenders && rows.Next() {
 		var u model.UnknownSender
 		var ip netip.Addr
 		if err := rows.Scan(&u.Day, &ip, &u.DevID, &u.DevName, &u.Count, &u.FirstSeen, &u.LastSeen, &u.Sample); err != nil {
 			return nil, fmt.Errorf("kayıtsız gönderici tarama: %w", err)
 		}
 		u.SourceIP = fromV6(ip)
+		if resolvedSender(reg, u) {
+			continue
+		}
 		out = append(out, u)
 	}
 	return out, rows.Err()
+}
+
+// resolvedSender göndericinin artık kayıtlı (etkin) olduğunu ya da kaydının silmeden
+// önceki geçmiş olduğunu söyler. Engelli gönderici listede kalır.
+func resolvedSender(reg *model.DeviceRegistry, u model.UnknownSender) bool {
+	id := u.DevID
+	if id != "" {
+		if _, ok := reg.Active[id]; ok {
+			return true
+		}
+	} else {
+		id = "ip:" + u.SourceIP.String()
+		if _, blocked := reg.BlockedIPs[u.SourceIP]; blocked {
+			return false
+		}
+		if _, ok := reg.ActiveIPs[u.SourceIP]; ok {
+			return true
+		}
+	}
+	return reg.Tombstoned(id, u.LastSeen)
 }

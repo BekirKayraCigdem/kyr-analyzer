@@ -298,3 +298,63 @@ func TestDeviceAdmin_DeleteTombstoneBeatsCollectorUpsert(t *testing.T) {
 		t.Fatalf("yeniden eklenen B aktif olmalı: %v %v", reg.Active, reg.Deleted)
 	}
 }
+
+// Reddedilme geçmişi 30 gün durur; sonradan kaydedilen gönderici listede kalmaz. Engelli
+// gönderici kalır (listeden engeli kaldırılabilir). Silinen cihazın silmeden önceki
+// geçmişi geri gelmez, silmeden sonra yeniden reddedilirse görünür.
+func TestUnknownSenders_HidesRegistered(t *testing.T) {
+	conn, ctx := migrated(t)
+	w, da, r := NewWriter(conn), NewDeviceAdmin(conn), NewReader(conn)
+	ip := netip.MustParseAddr
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	us := func(addr, id string, at time.Time) model.UnknownSender {
+		return model.UnknownSender{Day: at.Truncate(24 * time.Hour), SourceIP: ip(addr), DevID: id, Count: 1, FirstSeen: at, LastSeen: at}
+	}
+	old := now.Add(-time.Hour)
+	if err := w.InsertUnknownSenders(ctx, []model.UnknownSender{
+		us("10.0.0.1", "MANUAL", old), us("10.0.0.2", "AUTO", old), us("10.0.0.3", "BLOCKED", old),
+		us("10.0.0.4", "", old), us("10.0.0.5", "NEW", old), us("10.0.0.6", "", old), us("10.0.0.7", "DELETED", old),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.UpsertDevices(ctx, []model.Device{{DevID: "AUTO", SourceIP: ip("10.0.0.2"), Transport: "tcp", FirstSeen: now, LastSeen: now}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []DeviceMeta{
+		{DevID: "MANUAL", Status: "active", Origin: "manual"}, // elle ekleme: kaynak IP yok
+		{DevID: "BLOCKED", Status: "blocked", Origin: "manual"},
+		{DevID: "ip:10.0.0.4", SourceIP: ip("10.0.0.4"), Status: "active", Origin: "manual"},
+		{DevID: "DELETED", Status: "active", Origin: "manual"},
+	} {
+		if err := da.Put(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := da.Delete(ctx, "DELETED"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want ...string) {
+		t.Helper()
+		list, err := r.UnknownSenders(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, u := range list {
+			got[u.SourceIP.String()+"|"+u.DevID] = true
+		}
+		if len(got) != len(want) {
+			t.Errorf("liste = %v, beklenen %v", got, want)
+		}
+		for _, k := range want {
+			if !got[k] {
+				t.Errorf("%s listede yok: %v", k, got)
+			}
+		}
+	}
+	check("10.0.0.3|BLOCKED", "10.0.0.5|NEW", "10.0.0.6|")
+	if err := w.InsertUnknownSenders(ctx, []model.UnknownSender{us("10.0.0.7", "DELETED", now.Add(time.Minute))}); err != nil {
+		t.Fatal(err)
+	}
+	check("10.0.0.3|BLOCKED", "10.0.0.5|NEW", "10.0.0.6|", "10.0.0.7|DELETED")
+}

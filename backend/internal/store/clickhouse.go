@@ -208,12 +208,16 @@ func (w *Writer) LoadDevices(ctx context.Context) (map[string]model.Device, erro
 // ActiveIPs: iki tablodaki aktif kayıtların kaynak IP'leri; BlockedIPs: yalnız
 // engelli "ip:" kayıtlarının IP'leri (devid'siz gönderici engeli).
 func (w *Writer) LoadRegistry(ctx context.Context) (*model.DeviceRegistry, error) {
+	return loadRegistry(ctx, w.conn)
+}
+
+func loadRegistry(ctx context.Context, conn driver.Conn) (*model.DeviceRegistry, error) {
 	reg := &model.DeviceRegistry{
 		Active: map[string]struct{}{}, Blocked: map[string]struct{}{},
 		ActiveIPs: map[netip.Addr]struct{}{}, BlockedIPs: map[netip.Addr]struct{}{},
 		Deleted: map[string]time.Time{},
 	}
-	mrows, err := w.conn.Query(ctx, "SELECT devid, source_ip, toString(status), deleted, updated_at FROM device_meta FINAL")
+	mrows, err := conn.Query(ctx, "SELECT devid, source_ip, toString(status), deleted, updated_at FROM device_meta FINAL")
 	if err != nil {
 		return nil, fmt.Errorf("kayıt defteri device_meta okuma: %w", err)
 	}
@@ -251,7 +255,7 @@ func (w *Writer) LoadRegistry(ctx context.Context) (*model.DeviceRegistry, error
 	mrows.Close()
 
 	devIPs := map[string]netip.Addr{}
-	rows, err := w.conn.Query(ctx, "SELECT devid, source_ip, first_seen FROM devices FINAL")
+	rows, err := conn.Query(ctx, "SELECT devid, source_ip, first_seen FROM devices FINAL")
 	if err != nil {
 		return nil, fmt.Errorf("kayıt defteri devices okuma: %w", err)
 	}
