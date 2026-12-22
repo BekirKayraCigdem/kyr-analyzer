@@ -180,6 +180,11 @@ func TestParse_DeltaAndPromotedFields(t *testing.T) {
 		t.Errorf("no delta: sent=%d rcvd=%d", l.SentDelta, l.RcvdDelta)
 	}
 	// geçersiz delta Extra'ya gider ve toplam kullanılır
+	// tunnel-stats birikimli toplam bildirir: ham alan kalır, trafik toplamına girmez
+	l = Parse(msgOf(`<189>devid="FGT1" type="event" subtype="vpn" action="tunnel-stats" sentbyte=900000 rcvdbyte=800000`), time.UTC)
+	if l.SentByte != 900000 || l.SentDelta != 0 || l.RcvdDelta != 0 {
+		t.Errorf("tunnel-stats: %d %d %d", l.SentByte, l.SentDelta, l.RcvdDelta)
+	}
 	l = Parse(msgOf(`<189>devid="FGT1" type="traffic" sentbyte=100 sentdelta=abc`), time.UTC)
 	if l.SentDelta != 100 || l.Extra["sentdelta"] != "abc" {
 		t.Errorf("bad delta: sent=%d extra=%v", l.SentDelta, l.Extra)

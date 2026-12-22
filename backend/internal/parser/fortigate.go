@@ -176,7 +176,11 @@ func Parse(msg model.Message, defaultLoc *time.Location) model.Log {
 	}
 	if !haveRcvdDelta {
 		l.RcvdDelta = l.RcvdByte
+	} // Yalnız trafik kaydı satıra ait bayt taşır (tunnel-stats birikimlidir, UTM aynı baytı yineler).
+	if l.Type != "traffic" {
+		l.SentDelta, l.RcvdDelta = 0, 0
 	}
+
 	// FortiGate satırı her zaman type ve/veya devid taşır; ikisi de yoksa
 	// (ör. Palo Alto) kayıt FortiGate değildir ve rollup'lara girmemelidir.
 	if l.Type == "" && l.DevID == "" {

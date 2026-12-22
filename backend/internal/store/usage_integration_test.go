@@ -188,6 +188,33 @@ func TestPeople(t *testing.T) {
 	check()
 }
 
+func TestTrafficBytesOnlyFromTraffic(t *testing.T) {
+	conn, ctx := migrated(t)
+	at := time.Now().UTC().Truncate(time.Hour).Add(-30 * time.Minute)
+	l := func(typ, sub, act string, sent uint64) model.Log {
+		return model.Log{Ts: at, ReceivedAt: at, DevID: "FG1", Type: typ, Subtype: sub, Action: act, SentDelta: sent, RcvdDelta: 1}
+	}
+	if err := NewWriter(conn).InsertLogs(ctx, []model.Log{l("traffic", "forward", "close", 100), l("event", "vpn", "tunnel-stats", 5_000_000), l("utm", "webfilter", "passthrough", 100)}); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(conn)
+	f := query.Snap(query.Filter{From: at, To: at.Add(time.Minute)}, query.Hour)
+	for _, src := range []query.Source{query.Raw, query.Minute, query.Hour} {
+		s, err := r.Summary(ctx, f, src)
+		if err != nil || s.Logs != 3 || s.SentBytes != 100 || s.RcvdBytes != 1 {
+			t.Errorf("%v özet: %+v %v", src, s, err)
+		}
+		p, err := r.Timeseries(ctx, f, src, time.Hour, "")
+		if err != nil || len(p) != 1 || p[0].SentBytes != 100 {
+			t.Errorf("%v seri: %+v %v", src, p, err)
+		}
+		d, err := r.Top(ctx, f, src, "devid", "bytes", 5)
+		if err != nil || len(d) != 1 || d[0].SentBytes != 100 {
+			t.Errorf("%v cihaz: %+v %v", src, d, err)
+		}
+	}
+}
+
 func TestBrowsingIsNotThreat(t *testing.T) {
 	conn, ctx := migrated(t)
 	at := time.Now().UTC().Truncate(time.Hour).Add(-30 * time.Minute)

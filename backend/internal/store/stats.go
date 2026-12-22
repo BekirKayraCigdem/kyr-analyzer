@@ -18,9 +18,15 @@ type Summary struct {
 
 // countExprs ham tablo (logs) veya rollup için (logs, sessions, sent, rcvd)
 // toplama ifadeleridir; Summary, Timeseries ve Top ortak kullanır.
-func countExprs(raw bool) string {
-	if raw {
-		return "count() AS c_logs, countIf(logid != '0000000020') AS c_sessions, sum(sentdelta) AS c_sent, sum(rcvddelta) AS c_rcvd"
+//
+// Bayt yalnız trafik kayıtlarından toplanır: VPN tunnel-stats olayları tünel açıldığından beri geçen
+// birikimli toplamı, web süzgeci kayıtları ise trafik kaydındaki baytları yeniden bildirir.
+func countExprs(table string) string {
+	switch table {
+	case "logs":
+		return "count() AS c_logs, countIf(logid != '0000000020') AS c_sessions, sumIf(sentdelta, type = 'traffic') AS c_sent, sumIf(rcvddelta, type = 'traffic') AS c_rcvd"
+	case "events_1m", "events_1h":
+		return "sum(cnt) AS c_logs, sum(sessions) AS c_sessions, sumIf(sent_bytes, type = 'traffic') AS c_sent, sumIf(rcvd_bytes, type = 'traffic') AS c_rcvd"
 	}
 	return "sum(cnt) AS c_logs, sum(sessions) AS c_sessions, sum(sent_bytes) AS c_sent, sum(rcvd_bytes) AS c_rcvd"
 }
@@ -47,7 +53,7 @@ func eventsTable(src query.Source) string {
 // aggregates kaynağa göre (logs, sessions, sent, rcvd, blocked, threats) ifadeleri.
 func aggregates(src query.Source) (table, sel string) {
 	raw := src == query.Raw
-	return eventsTable(src), countExprs(raw) + ",\n" +
+	return eventsTable(src), countExprs(eventsTable(src)) + ",\n" +
 		condCount(raw, "action IN "+blockedActions) + ", " + condCount(raw, threatCond)
 }
 
@@ -108,7 +114,7 @@ func (r *Reader) Timeseries(ctx context.Context, f query.Filter, src query.Sourc
 	if gcol != "" {
 		key = "toString(" + gcol + ")"
 	}
-	table, sel := eventsTable(src), countExprs(src == query.Raw)
+	table, sel := eventsTable(src), countExprs(eventsTable(src))
 	sql := "SELECT toStartOfInterval(" + timeCol(src) + ", INTERVAL " + strconv.FormatInt(secs, 10) +
 		" SECOND) AS t, " + key + " AS k, " + sel + " FROM " + table + " WHERE " + where + " GROUP BY t, k ORDER BY t, k"
 	rows, err := r.conn.Query(ctx, sql, args...)
@@ -193,7 +199,7 @@ func (r *Reader) Top(ctx context.Context, f query.Filter, src query.Source, dim,
 		empty = col + " != " + emptyIP
 	}
 	args = append(args, limit)
-	sql := "SELECT toString(" + col + ") AS k, " + countExprs(src == query.Raw) +
+	sql := "SELECT toString(" + col + ") AS k, " + countExprs(table) +
 		" FROM " + table + " WHERE " + where + side + " AND " + empty +
 		" GROUP BY " + col + " ORDER BY " + order + " DESC, k ASC LIMIT ?"
 	return r.topQuery(ctx, sql, args, d.ip, "top sorgusu")
