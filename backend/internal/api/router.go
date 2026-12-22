@@ -42,6 +42,9 @@ type Store interface {
 	UnknownSenders(ctx context.Context) ([]model.UnknownSender, error)
 	IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (store.IPInfo, error)
 	Anomalies(ctx context.Context, from, to time.Time, devids []string, limit int) ([]store.Anomaly, error)
+	ThreatTotals(ctx context.Context, f query.Filter, src query.Source) (store.ThreatTotals, error)
+	ThreatFlows(ctx context.Context, f query.Filter, src query.Source, passedOnly bool, limit int) ([]store.ThreatFlow, error)
+	ThreatIPs(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatIP, error)
 	TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error)
 }
 
@@ -66,6 +69,7 @@ type Options struct {
 	Devices      DeviceAdmin
 	Prefs        PrefsStore
 	Anomalies    AnomalyEngine // nil ise anomali yazma uçları 503 verir
+	SecurityList SecurityList  // nil ise izleme listesi ve istisna uçları 503 verir
 	Agent        AgentClient
 	GeoIP        GeoUpdater
 	Archives     retention.Archiver // nil ise /api/archives 503 verir
@@ -83,6 +87,7 @@ type server struct {
 	Options
 	usersMu  sync.Mutex // kullanıcı oku-değiştir-yaz işlemlerini sıralar
 	devMu    sync.Mutex // cihaz oku-değiştir-yaz işlemlerini sıralar
+	secMu    sync.Mutex // güvenlik listesi oku-değiştir-yaz işlemlerini sıralar
 	alertsMu sync.Mutex // uyarı ayarı oku-değiştir-yaz işlemlerini sıralar
 	counts   countsCache
 }
@@ -200,6 +205,11 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/anomalies", hf(s.anomaliesList), authed)
 	route("POST", "/api/anomalies/scan", hf(s.anomaliesScan), adminOnly)
 	route("PATCH", "/api/anomalies/{id}", hf(s.anomalyPatch), adminOnly)
+	route("GET", "/api/threats/overview", hf(s.threatsOverview), authed)
+	route("GET", "/api/risk/entities", hf(s.riskEntities), authed)
+	route("GET", "/api/security/list", hf(s.securityList), authed)
+	route("POST", "/api/security/list", hf(s.securityAdd), adminOnly)
+	route("DELETE", "/api/security/list/{id}", hf(s.securityDelete), adminOnly)
 	route("GET", "/api/reports/pdf", hf(s.reportPDF), authed)
 	route("GET", "/api/reports/schedules", hf(s.schedulesList), adminOnly)
 	route("POST", "/api/reports/schedules", hf(s.scheduleCreate), adminOnly)

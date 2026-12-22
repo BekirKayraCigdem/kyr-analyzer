@@ -188,6 +188,8 @@ func run(log *slog.Logger) error {
 		}
 		return o
 	}, time.Now, log)
+	secList := store.NewSecurityListStore(wconn)
+	anom.Rules = secList.List
 	go anom.Run(sigCtx, ready.Load)
 
 	loc, err := time.LoadLocation(cfg.ReportTZ)
@@ -209,7 +211,7 @@ func run(log *slog.Logger) error {
 
 	handler := api.NewRouter(api.Options{
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
-		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, Reports: reports,
+		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, SecurityList: secList, Reports: reports,
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})

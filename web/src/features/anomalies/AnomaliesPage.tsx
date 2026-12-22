@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import { Radar, ScanSearch, ShieldCheck } from "lucide-react";
 import { apiGet, apiPost } from "../../api/client";
 import type { Device, Envelope } from "../../api/types";
@@ -10,22 +11,29 @@ import { useOverviewQuery } from "../../components/useOverviewQuery";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { FormError } from "../../components/ui/field";
+import { Input } from "../../components/ui/input";
 import { PageHeader } from "../../components/ui/page-header";
 import { Segmented } from "../../components/ui/segmented";
 import { EmptyState } from "../../components/ui/states";
 import { StatCard } from "../../components/ui/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { toast } from "../../components/ui/toaster";
 import { ProgressCircle } from "../../components/ui/viz/ProgressCircle";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
+import { cn } from "../../lib/cn";
 import { formatAgo, formatDateTime } from "../../lib/format";
 import { SEVERITY_VAR } from "../../lib/severity";
 import { useNow } from "../../lib/useNow";
 import { expectedLabel, formatObserved, isActive, kindTitle, statusKey, subject, type AnomalyList } from "./anomaly";
 import { AnomalySheet } from "./AnomalySheet";
+import { Entities } from "./Entities";
+import { TACTICS, tacticKey, techniqueOf, type Tactic } from "./mitre";
+import { SecurityLists } from "./SecurityLists";
 
 type View = "active" | "closed" | "all";
+const PAGE_TABS = ["findings", "entities", "lists"] as const;
 
 const riskLevel = (r: number) => (r >= 60 ? "high" : r >= 25 ? "mid" : "low");
 const RISK_COLOR = { low: "var(--success)", mid: SEVERITY_VAR.medium, high: SEVERITY_VAR.critical } as const;
@@ -37,12 +45,23 @@ export function AnomaliesPage() {
   const now = useNow(30_000);
   const [view, setView] = useState<View>("active");
   const [selected, setSelected] = useState<string | null>(null);
+  const [tactic, setTactic] = useState<Tactic | null>(null);
+  const [search, setSearch] = useState("");
+  const [params, setParams] = useSearchParams();
+  const tab = PAGE_TABS.find((x) => x === params.get("tab")) ?? "findings";
+  const setTab = (v: string) =>
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      if (v === "findings") n.delete("tab");
+      else n.set("tab", v);
+      return n;
+    }, { replace: true });
   const q = useOverviewQuery<AnomalyList>("/api/anomalies");
   const devices = useQuery({ queryKey: ["devices"], queryFn: () => apiGet<Envelope<Device[]>>("/api/devices") });
   const scan = useMutation({
     mutationFn: () => apiPost("/api/anomalies/scan"),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["overview", "/api/anomalies"] });
+      await Promise.all([qc.invalidateQueries({ queryKey: ["overview", "/api/anomalies"] }), qc.invalidateQueries({ queryKey: ["overview", "/api/risk/entities"] })]);
       toast.success(t("anom.scanDone"));
     },
     onError: (e) => toast.error(translateServerMessage(e.message, lang)),
@@ -52,9 +71,16 @@ export function AnomaliesPage() {
   const items = data?.items ?? [];
   const active = items.filter(isActive);
   const count = (sev: string) => active.filter((a) => a.severity === sev).length;
-  const rows = view === "all" ? items : items.filter((a) => isActive(a) === (view === "active"));
+  const inView = view === "all" ? items : items.filter((a) => isActive(a) === (view === "active"));
   const current = items.find((a) => a.id === selected);
   const devName = (id: string) => devices.data?.data?.find((d) => d.devid === id)?.devname || id || "—";
+  const needle = search.trim().toLocaleLowerCase(lang);
+  const rows = inView.filter(
+    (a) =>
+      (!tactic || techniqueOf(a.kind)?.tactic === tactic) &&
+      (!needle || [kindTitle(a.kind, t), a.entity, devName(a.devid), techniqueOf(a.kind)?.id ?? "", a.note].some((x) => x.toLocaleLowerCase(lang).includes(needle))),
+  );
+  const filtered = tactic !== null || needle !== "";
   const level = riskLevel(data?.risk ?? 0);
 
   let summary: string | undefined;
@@ -91,76 +117,109 @@ export function AnomaliesPage() {
           <StatCard key={s} data-testid={`anom-${s}`} label={t("anom.activeSev", { sev: t(`sev.${s}`) })} value={data ? count(s) : "–"} />
         ))}
       </div>
-      <Panel
-        title={t("anom.list")}
-        testId="anomaly-list"
-        isLoading={q.isLoading}
-        error={q.error}
-        onRetry={() => void q.refetch()}
-        bodyClassName="p-0 pt-3"
-        aside={
-          <Segmented<View>
-            label={t("anom.view")}
-            value={view}
-            onChange={setView}
-            options={[
-              { value: "active", label: t("anom.view.active") },
-              { value: "closed", label: t("anom.view.closed") },
-              { value: "all", label: t("anom.view.all") },
-            ]}
-          />
-        }
-      >
-        {rows.length === 0 ? (
-          <EmptyState icon={<ShieldCheck size={24} />} title={t(view === "active" ? "anom.emptyActive" : "anom.empty")} body={t("anom.emptyBody")} />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("anom.colSev")}</TableHead>
-                <TableHead>{t("anom.colWhat")}</TableHead>
-                <TableHead>{t("anom.observed")}</TableHead>
-                <TableHead>{t("anom.last")}</TableHead>
-                <TableHead>{t("common.status")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((a) => {
-                const exp = expectedLabel(a.kind);
-                const on = subject(a.kind, a.entity);
-                return (
-                  <TableRow key={a.id} className="cursor-pointer" onClick={() => setSelected(a.id)}>
-                    <TableCell><SeverityBadge level={a.severity} /></TableCell>
-                    <TableCell className="min-w-52">
-                      <button
-                        type="button"
-                        className="border-0 bg-transparent p-0 text-left text-sm font-medium text-fg shadow-none hover:underline focus-visible:outline-2 focus-visible:outline-accent"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelected(a.id);
-                        }}
-                      >
-                        {kindTitle(a.kind, t)}
-                      </button>
-                      <div className="text-xs text-muted">{on ? `${on} · ${devName(a.devid)}` : devName(a.devid)}</div>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <span className="num font-medium">{formatObserved(a.kind, a.observed)}</span>
-                      {exp && <div className="num text-xs text-muted">{`${t(exp)}: ${formatObserved(a.kind, a.expected)}`}</div>}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <time title={formatDateTime(a.last_seen)} className="num text-sm">{formatAgo(a.last_seen, now)}</time>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={a.status === "open" ? "danger" : a.status === "ack" ? "warning" : "neutral"}>{t(statusKey(a.status))}</Badge>
-                    </TableCell>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList aria-label={t("anom.title")}>
+          {PAGE_TABS.map((x) => <TabsTrigger key={x} value={x}>{t(`anom.tab.${x}`)}</TabsTrigger>)}
+        </TabsList>
+        <TabsContent value="findings" className="grid gap-4">
+          <section aria-label={t("mitre.title")} className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2">
+            {TACTICS.map((x) => {
+              const n = active.filter((a) => techniqueOf(a.kind)?.tactic === x).length;
+              return (
+                <button
+                  key={x}
+                  type="button"
+                  aria-pressed={tactic === x}
+                  onClick={() => setTactic(tactic === x ? null : x)}
+                  className={cn(
+                    "flex h-auto items-center justify-between gap-2 rounded-control border bg-surface px-3 py-2 text-left text-xs shadow-none hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent",
+                    tactic === x ? "border-accent ring-2 ring-accent/30" : "border-border",
+                    n ? "text-fg" : "text-muted",
+                  )}
+                >
+                  <span>{t(tacticKey(x))}</span>
+                  <strong className={cn("num text-sm", n > 0 && "text-danger-text")}>{n}</strong>
+                </button>
+              );
+            })}
+          </section>
+          <Input type="search" aria-label={t("anom.search")} placeholder={t("anom.search")} value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm" />
+          <Panel
+            title={t("anom.list")}
+            testId="anomaly-list"
+            isLoading={q.isLoading}
+            error={q.error}
+            onRetry={() => void q.refetch()}
+            bodyClassName="p-0 pt-3"
+            aside={
+              <Segmented<View>
+                label={t("anom.view")}
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "active", label: t("anom.view.active") },
+                  { value: "closed", label: t("anom.view.closed") },
+                  { value: "all", label: t("anom.view.all") },
+                ]}
+              />
+            }
+          >
+            {rows.length === 0 ? (
+              <EmptyState icon={<ShieldCheck size={24} />} title={t(filtered ? "anom.noMatch" : view === "active" ? "anom.emptyActive" : "anom.empty")} body={t(filtered ? "anom.noMatchBody" : "anom.emptyBody")} />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("anom.colSev")}</TableHead>
+                    <TableHead>{t("anom.colWhat")}</TableHead>
+                    <TableHead>ATT&amp;CK</TableHead>
+                    <TableHead>{t("anom.observed")}</TableHead>
+                    <TableHead>{t("anom.last")}</TableHead>
+                    <TableHead>{t("common.status")}</TableHead>
                   </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </Panel>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((a) => {
+                    const exp = expectedLabel(a.kind);
+                    const on = subject(a.kind, a.entity);
+                    return (
+                      <TableRow key={a.id} className="cursor-pointer" onClick={() => setSelected(a.id)}>
+                        <TableCell><SeverityBadge level={a.severity} /></TableCell>
+                        <TableCell className="min-w-52">
+                          <button
+                            type="button"
+                            className="border-0 bg-transparent p-0 text-left text-sm font-medium text-fg shadow-none hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelected(a.id);
+                            }}
+                          >
+                            {kindTitle(a.kind, t)}
+                          </button>
+                          <div className="text-xs text-muted">{on ? `${on} · ${devName(a.devid)}` : devName(a.devid)}</div>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-xs text-muted">{techniqueOf(a.kind)?.id ?? "—"}</TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <span className="num font-medium">{formatObserved(a.kind, a.observed)}</span>
+                          {exp && <div className="num text-xs text-muted">{`${t(exp)}: ${formatObserved(a.kind, a.expected)}`}</div>}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <time title={formatDateTime(a.last_seen)} className="num text-sm">{formatAgo(a.last_seen, now)}</time>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={a.status === "open" ? "danger" : a.status === "ack" ? "warning" : "neutral"}>{t(statusKey(a.status))}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+          </Panel>
+        </TabsContent>
+        <TabsContent value="entities"><Entities /></TabsContent>
+        <TabsContent value="lists"><SecurityLists isAdmin={isAdmin} /></TabsContent>
+      </Tabs>
       {current && <AnomalySheet key={current.id} item={current} device={devName(current.devid)} isAdmin={isAdmin} onClose={() => setSelected(null)} />}
     </section>
   );

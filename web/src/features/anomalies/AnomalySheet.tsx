@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Eye, RotateCcw, ScrollText, ThumbsDown } from "lucide-react";
+import { Check, Eye, RotateCcw, ScrollText, ShieldBan, ThumbsDown } from "lucide-react";
 import { Link } from "react-router";
-import { apiPatch } from "../../api/client";
+import { apiPatch, apiPost } from "../../api/client";
 import { SeverityBadge } from "../../components/SeverityBadge";
 import { Badge } from "../../components/ui/badge";
 import { Button, buttonVariants } from "../../components/ui/button";
@@ -15,6 +15,9 @@ import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatDateTime, formatInt, formatMax1 } from "../../lib/format";
 import { IpLink } from "../ip/IpLink";
 import { expectedLabel, formatObserved, kindText, kindTitle, logsUrl, statusKey, subject, type Anomaly, type AnomalyStatus } from "./anomaly";
+import { BlockScript } from "./BlockScript";
+import { tacticKey, techniqueOf, techniqueUrl } from "./mitre";
+import { LIST_KEY } from "./SecurityLists";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -33,17 +36,32 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
   const save = useMutation({
     mutationFn: (status: AnomalyStatus) => apiPatch(`/api/anomalies/${encodeURIComponent(item.id)}`, { status, note: note.trim() }),
     onSuccess: async (_r, status) => {
-      await Promise.all([qc.invalidateQueries({ queryKey: ["overview", "/api/anomalies"] }), qc.invalidateQueries({ queryKey: ["alerts-feed"] })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["overview", "/api/anomalies"] }), qc.invalidateQueries({ queryKey: ["overview", "/api/risk/entities"] }), qc.invalidateQueries({ queryKey: ["alerts-feed"] })]);
       toast.success(t("anom.saved", { status: t(statusKey(status)) }));
       onClose();
     },
     onError: (e) => toast.error(translateServerMessage(e.message, lang)),
   });
+  // Kalıcı istisna: aynı tür, cihaz ve konu bir daha bildirilmez; kayıt da hemen kapanır.
+  const except = useMutation({
+    mutationFn: async () => {
+      await apiPost("/api/security/list", { type: "exception", kind: item.kind, devid: item.devid, values: [item.entity], note: note.trim().slice(0, 200) });
+      await apiPatch(`/api/anomalies/${encodeURIComponent(item.id)}`, { status: "dismissed", note: note.trim() });
+    },
+    onSuccess: async () => {
+      await Promise.all([["overview", "/api/anomalies"], ["overview", "/api/risk/entities"], ["alerts-feed"], LIST_KEY].map((queryKey) => qc.invalidateQueries({ queryKey })));
+      toast.success(t("anom.excepted"));
+      onClose();
+    },
+    onError: (e) => toast.error(translateServerMessage(e.message, lang)),
+  });
+  const busy = save.isPending || except.isPending;
   const d = item.details;
+  const tech = techniqueOf(item.kind);
   const on = subject(item.kind, item.entity);
   const exp = expectedLabel(item.kind);
   const act = (status: AnomalyStatus, icon: ReactNode, label: string, primary = false) => (
-    <Button size="sm" variant={primary ? "default" : "outline"} disabled={save.isPending} onClick={() => save.mutate(status)}>
+    <Button size="sm" variant={primary ? "default" : "outline"} disabled={busy} onClick={() => save.mutate(status)}>
       {icon}
       {label}
     </Button>
@@ -65,9 +83,24 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           {exp && <Row label={t(exp)}><span className="num">{formatObserved(item.kind, item.expected)}</span></Row>}
           {!!d.ratio && <Row label={t("anom.ratio")}><span className="num">{t("anom.times", { n: formatMax1(d.ratio) })}</span></Row>}
           {d.target && <Row label={t(item.kind === "host_sweep" ? "anom.targetPort" : "anom.targetIp")}>{item.kind === "host_sweep" ? d.target : <IpLink ip={d.target} />}</Row>}
+          {d.source && <Row label={t("anom.source")}><IpLink ip={d.source} /></Row>}
+          {d.peer && <Row label={t("ent.peer")}><IpLink ip={d.peer} /></Row>}
+          {d.direction && <Row label={t("anom.direction")}>{t(d.direction === "out" ? "anom.dirOut" : "anom.dirIn")}</Row>}
+          {d.domain && <Row label={t("anom.domain")}><span className="mono text-xs">{d.domain}</span></Row>}
+          {(item.kind === "compromised_host" || item.kind === "dns_tunnel") && d.value && <Row label={t(item.kind === "dns_tunnel" ? "anom.sampleQuery" : "threats.signature")}><span className="mono break-all text-xs">{d.value}</span></Row>}
+          {d.ports && <Row label={t("anom.ports")}><span className="num">{d.ports}</span></Row>}
+          {!!d.interval && <Row label={t("anom.interval")}><span className="num">{t("anom.seconds", { n: formatInt(d.interval) })}</span></Row>}
+          {d.actions && <Row label={t("anom.actions")}>{d.actions}</Row>}
+          {d.passed !== undefined && <Row label={t("ent.passed")}><span className="num">{formatInt(d.passed)}</span></Row>}
           {!!d.attempts && <Row label={t("anom.attempts")}><span className="num">{formatInt(d.attempts)}</span></Row>}
-          {d.users && <Row label={t("anom.users")}>{d.users}</Row>}
+          {d.users && <Row label={t(item.kind === "config_change" ? "anom.changedBy" : "anom.users")}>{d.users}</Row>}
           {d.success && <Row label={t("anom.success")}><Badge variant="danger">{t("anom.successYes")}</Badge></Row>}
+          {tech && (
+            <Row label="MITRE ATT&CK">
+              <a href={techniqueUrl(tech.id)} target="_blank" rel="noreferrer" className="text-accent-text">{tech.id}</a> {tech.name}
+              <div className="text-xs text-muted">{t(tacticKey(tech.tactic))}</div>
+            </Row>
+          )}
           <Row label={t("anom.first")}><span className="num">{formatDateTime(item.first_seen)}</span></Row>
           <Row label={t("anom.last")}><span className="num">{formatDateTime(item.last_seen)}</span></Row>
           {item.updated_by && <Row label={t("anom.by")}>{item.updated_by}</Row>}
@@ -81,6 +114,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           <ScrollText size={14} aria-hidden="true" />
           {t("anom.openLogs")}
         </Link>
+        {active && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.entity} />}
         {isAdmin && (
           <div className="grid gap-3 border-t border-border pt-3">
             <Field label={t("anom.note")} htmlFor="anom-note" help={t("anom.dismissHint")}>
@@ -92,6 +126,10 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
                   {act("resolved", <Check size={14} aria-hidden="true" />, t("anom.do.resolve"), true)}
                   {act("ack", <Eye size={14} aria-hidden="true" />, item.status === "ack" ? t("anom.do.saveNote") : t("anom.do.ack"))}
                   {act("dismissed", <ThumbsDown size={14} aria-hidden="true" />, t("anom.do.dismiss"))}
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => except.mutate()}>
+                    <ShieldBan size={14} aria-hidden="true" />
+                    {t("anom.do.except")}
+                  </Button>
                 </>
               ) : (
                 act("open", <RotateCcw size={14} aria-hidden="true" />, t("anom.do.reopen"))

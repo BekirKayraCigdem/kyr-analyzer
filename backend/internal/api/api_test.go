@@ -33,6 +33,7 @@ var fixedNow = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 
 type fakeStore struct {
 	anomalies []store.Anomaly
+	totalsF   []query.Filter
 	pingErr   error
 	err       error
 	block     bool
@@ -124,6 +125,7 @@ func (f *fakeStore) DiskTotal(ctx context.Context) (uint64, error) { return f.di
 
 type env struct {
 	anom    AnomalyEngine
+	sec     SecurityList
 	reports *report.Service
 	h       http.Handler
 	fs      *fakeStore
@@ -201,6 +203,7 @@ func (e *env) rebuild() {
 		AlertFeed:    e.feed,
 		Anomalies:    e.anom,
 		Reports:      e.reports,
+		SecurityList: e.sec,
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },

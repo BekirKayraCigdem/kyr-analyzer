@@ -3,6 +3,7 @@ package anomaly
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -16,6 +17,29 @@ type fakeSrc struct {
 	fails      []store.LoginFail
 	countries  []store.Fresh
 	err        error
+	sig        map[string][]store.Signal // Compromised, Unblocked, Lateral, DNS, Config, Beacons, Watch
+}
+
+func (f *fakeSrc) Compromised(context.Context, time.Time, time.Time) ([]store.Signal, error) {
+	return f.sig["Compromised"], nil
+}
+func (f *fakeSrc) UnblockedThreats(context.Context, time.Time, time.Time) ([]store.Signal, error) {
+	return f.sig["Unblocked"], nil
+}
+func (f *fakeSrc) LateralMoves(context.Context, time.Time, time.Time, int) ([]store.Signal, error) {
+	return f.sig["Lateral"], nil
+}
+func (f *fakeSrc) DNSTunnels(context.Context, time.Time, time.Time, int) ([]store.Signal, error) {
+	return f.sig["DNS"], nil
+}
+func (f *fakeSrc) ConfigChanges(context.Context, time.Time, time.Time) ([]store.Signal, error) {
+	return f.sig["Config"], nil
+}
+func (f *fakeSrc) Beacons(context.Context, time.Time, time.Time, time.Time) ([]store.Signal, error) {
+	return f.sig["Beacons"], nil
+}
+func (f *fakeSrc) WatchHits(context.Context, time.Time, time.Time, []netip.Prefix, []string) ([]store.Signal, error) {
+	return f.sig["Watch"], nil
 }
 
 func (f *fakeSrc) DeviceHours(_ context.Context, from, to time.Time) ([]store.DeviceHour, error) {

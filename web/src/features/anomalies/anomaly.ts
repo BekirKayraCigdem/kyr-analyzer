@@ -13,7 +13,7 @@ export type Anomaly = {
   score: number;
   observed: number;
   expected: number;
-  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string };
+  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; direction?: string };
   note: string;
   updated_by: string;
   first_seen: number;
@@ -38,12 +38,19 @@ export function subject(kind: string, entity: string): string {
   return kind === "new_country" ? entity.replace(/^(src|dst):/, "") : entity;
 }
 
-const FIRST_SEEN = new Set(["new_admin_source", "new_country", "new_threat"]);
-const THRESHOLD = new Set(["port_scan", "host_sweep", "brute_force"]);
+// Tüm bulgu türleri (istisna formu ve süzgeçler için).
+export const KINDS = [
+  "compromised_host", "threat_passed", "watchlist_hit", "beacon", "lateral_movement", "dns_tunnel", "config_change", "brute_force", "port_scan", "host_sweep",
+  "upload_spike", "new_admin_source", "new_threat", "new_country", "deny_spike", "threat_spike", "log_spike", "log_drop", "resource_high",
+] as const;
+
+// Karşılaştırma değeri olmayan (tek başına anlamlı) türler.
+const NO_BASE = new Set(["new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit"]);
+const THRESHOLD = new Set(["port_scan", "host_sweep", "brute_force", "lateral_movement", "dns_tunnel"]);
 
 // Gözlenen değerin yanındaki karşılaştırmanın anlamı türe göre değişir.
 export function expectedLabel(kind: string): TKey | null {
-  if (FIRST_SEEN.has(kind)) return null;
+  if (NO_BASE.has(kind)) return null;
   return THRESHOLD.has(kind) ? "anom.threshold" : "anom.expected";
 }
 
@@ -81,7 +88,17 @@ export function logsUrl(a: Anomaly, now: number): string {
       eq("dstport", a.details.target ?? "");
       break;
     case "upload_spike":
+    case "lateral_movement":
       eq("srcip", a.entity);
+      break;
+    case "compromised_host":
+    case "dns_tunnel":
+      eq("srcip", a.entity);
+      p.set("tab", "security");
+      break;
+    case "beacon":
+      eq("srcip", a.entity);
+      eq("dstip", a.details.target ?? "");
       break;
     case "new_country":
       eq(a.entity.startsWith("src:") ? "srccountry" : "dstcountry", subject(a.kind, a.entity));
@@ -89,6 +106,9 @@ export function logsUrl(a: Anomaly, now: number): string {
     case "brute_force":
     case "new_admin_source":
     case "new_threat":
+    case "threat_passed":
+    case "config_change":
+    case "watchlist_hit":
       if (a.entity) p.set("q", a.entity);
       break;
   }

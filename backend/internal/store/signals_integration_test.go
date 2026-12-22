@@ -1,0 +1,149 @@
+package store
+
+import (
+	"fmt"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/query"
+)
+
+func TestSecuritySignals(t *testing.T) {
+	conn, ctx := migrated(t)
+	to := time.Now().UTC().Truncate(time.Hour)
+	from := to.Add(-3 * time.Hour)
+	ip := netip.MustParseAddr
+	var logs []model.Log
+	add := func(ts time.Time, l model.Log) {
+		l.Ts, l.ReceivedAt, l.DevID, l.SessionID = ts, ts, "FG1", uint64(len(logs))
+		for _, a := range []*netip.Addr{&l.SrcIP, &l.DstIP} {
+			if !a.IsValid() {
+				*a = netip.IPv6Unspecified()
+			}
+		}
+		logs = append(logs, l)
+	}
+	in := from.Add(10 * time.Minute)
+	utm := func(sub, act, sev, sig, src, dst string) model.Log {
+		l := model.Log{Type: "utm", Subtype: sub, Action: act, Severity: sev, SrcIP: ip(src), DstIP: ip(dst)}
+		if sub == "virus" {
+			l.Virus = sig
+		} else {
+			l.Attack = sig
+		}
+		return l
+	}
+	add(in, utm("ips", "dropped", "critical", "Botnet.X", "10.0.0.5", "6.6.6.6"))
+	add(in, utm("ips", "detected", "critical", "Botnet.X", "10.0.0.5", "6.6.6.7"))
+	add(in, utm("virus", "blocked", "", "EICAR", "10.0.0.6", "6.6.6.6"))     // engellenen virüs: ele geçirilmiş sayılmaz
+	add(in, utm("virus", "passthrough", "", "EICAR", "10.0.0.7", "6.6.6.6")) // geçen virüs
+	add(in, utm("ips", "detected", "low", "Dusuk", "1.1.1.1", "10.0.0.1"))
+	add(in, utm("webfilter", "passthrough", "high", "", "10.0.0.8", "8.8.8.8"))
+	for i := 0; i < 8; i++ {
+		add(in, model.Log{Type: "traffic", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip(fmt.Sprintf("192.168.1.%d", i+1)), DstPort: uint16([]int{445, 3389}[i%2])})
+		add(in, model.Log{Type: "utm", Subtype: "dns", Action: "pass", SrcIP: ip("10.0.0.10"), DstIP: ip("8.8.8.8"), Extra: map[string]string{"qname": fmt.Sprintf("%s%d.x.Tunel.com", strings.Repeat("a", 45), i)}})
+		add(in, model.Log{Type: "utm", Subtype: "dns", Action: "pass", SrcIP: ip("10.0.0.10"), DstIP: ip("8.8.8.8"), Extra: map[string]string{"qname": fmt.Sprintf("w%d.google.com", i)}})
+	}
+	add(in, model.Log{Type: "event", Subtype: "system", Action: "Delete", User: "admin", Extra: map[string]string{"cfgpath": "system.admin", "cfgobj": "x"}})
+	add(in, model.Log{Type: "event", Subtype: "system", Action: "Edit", User: "admin", Extra: map[string]string{"cfgpath": "system.dashboard"}})
+	for i := 0; i < 30; i++ {
+		at := from.Add(time.Duration(i) * 5 * time.Minute)
+		conn := func(src, dst string, ts time.Time) {
+			add(ts, model.Log{Type: "traffic", Action: "close", Proto: 6, SrcIP: ip(src), DstIP: ip(dst), DstPort: 443})
+		}
+		conn("10.0.0.20", "5.5.5.5", at.Add(time.Duration(i%3)*time.Second))
+		conn("10.0.0.20", "5.5.5.6", from.Add(time.Duration(i*i*11)*time.Second)) // düzensiz
+		conn("10.0.0.20", "5.5.5.7", at)                                          // eskiden bilinen
+		for _, s := range []string{"10.0.0.21", "10.0.0.22", "10.0.0.23"} {
+			conn(s, "5.5.5.8", at) // yaygın hedef
+		}
+	}
+	add(from.Add(-10*24*time.Hour), model.Log{Type: "traffic", Action: "close", Proto: 6, SrcIP: ip("10.0.0.1"), DstIP: ip("5.5.5.7"), DstPort: 443})
+	add(in, model.Log{Type: "traffic", Action: "deny", SrcIP: ip("7.7.7.7"), DstIP: ip("10.0.0.1")})
+	add(in, model.Log{Type: "utm", Subtype: "webfilter", Action: "passthrough", SrcIP: ip("10.0.0.30"), DstIP: ip("9.9.9.9"), Hostname: "CDN.kotu.com"})
+	add(in, model.Log{Type: "utm", Subtype: "webfilter", Action: "passthrough", SrcIP: ip("10.0.0.30"), DstIP: ip("9.9.9.9"), Hostname: "iyikotu.com"})
+	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(conn)
+	check := func(name string, got []Signal, err error, want ...string) {
+		t.Helper()
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			return
+		}
+		m := map[string]bool{}
+		for _, s := range got {
+			m[fmt.Sprintf("%s>%s %d/%d/%d", s.Entity, s.Extra, s.Count, s.Passed, s.Distinct)] = true
+		}
+		if len(m) != len(want) {
+			t.Errorf("%s: %+v, beklenen %v", name, got, want)
+		}
+		for _, w := range want {
+			if !m[w] {
+				t.Errorf("%s: %q yok: %+v", name, w, got)
+			}
+		}
+	}
+	g, err := r.Compromised(ctx, from, to)
+	check("Compromised", g, err, "10.0.0.5>Botnet.X 2/1/2", "10.0.0.7>EICAR 1/1/1")
+	g, err = r.UnblockedThreats(ctx, from, to)
+	check("UnblockedThreats", g, err, "Botnet.X>10.0.0.5 1/1/1", "EICAR>10.0.0.7 1/1/1")
+	g, err = r.LateralMoves(ctx, from, to, 5)
+	check("LateralMoves", g, err, "10.0.0.9>445, 3389 8/8/8")
+	g, err = r.DNSTunnels(ctx, from, to, 5)
+	if err != nil || len(g) != 1 || g[0].Target != "tunel.com" || g[0].Distinct != 8 {
+		t.Errorf("DNSTunnels: %+v %v", g, err)
+	}
+	g, err = r.ConfigChanges(ctx, from, to)
+	check("ConfigChanges", g, err, "system.admin>Delete 1/1/1")
+	g, err = r.Beacons(ctx, from, to, from.Add(-72*time.Hour))
+	if err != nil || len(g) != 1 || g[0].Target != "5.5.5.5" || g[0].Value < 295 || g[0].Value > 305 {
+		t.Errorf("Beacons: %+v %v", g, err)
+	}
+	g, err = r.WatchHits(ctx, from, to, []netip.Prefix{netip.MustParsePrefix("7.7.7.0/24"), netip.MustParsePrefix("5.5.5.6/32")}, []string{"kotu.com"})
+	check("WatchHits", g, err, "7.7.7.7>in 1/0/1", "5.5.5.6>out 30/30/1", "kotu.com>out 1/1/1")
+
+	// Saldırı özetleri ham ve saatlik kaynakta aynı sonucu verir.
+	f := query.Filter{From: from, To: to}
+	for _, src := range []query.Source{query.Raw, query.Hour} {
+		tot, err := r.ThreatTotals(ctx, f, src)
+		if err != nil || tot != (ThreatTotals{Events: 5, Passed: 3, Sources: 4, Targets: 3}) {
+			t.Errorf("%v toplam: %+v %v", src, tot, err)
+		}
+		fl, err := r.ThreatFlows(ctx, f, src, false, 10)
+		if err != nil || len(fl) != 5 || fl[0].Severity != "critical" || fl[4].Signature != "Dusuk" || fl[0].Src != "10.0.0.5" {
+			t.Errorf("%v akış: %+v %v", src, fl, err)
+		}
+		if fl, err = r.ThreatFlows(ctx, f, src, true, 10); err != nil || len(fl) != 3 {
+			t.Errorf("%v geçen: %+v %v", src, fl, err)
+		}
+		ips, err := r.ThreatIPs(ctx, f, src, 10)
+		if err != nil || len(ips) != 7 || ips[1].IP != "10.0.0.5" || ips[1].Critical != 2 || ips[1].Passed != 1 || ips[1].AsSrc != 2 || ips[1].AsDst != 0 {
+			t.Errorf("%v adresler: %+v %v", src, ips, err)
+		}
+	}
+}
+
+func TestSecurityListStore(t *testing.T) {
+	conn, ctx := migrated(t)
+	s := NewSecurityListStore(conn)
+	a := SecurityItem{ID: "a", Type: "watch", Value: "1.2.3.4", CreatedBy: "admin", CreatedAt: time.Now().UTC().Truncate(time.Millisecond)}
+	b := a
+	b.ID, b.Type, b.Kind, b.Value = "b", "exception", "port_scan", ""
+	if err := s.Put(ctx, a, b); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.List(ctx); err != nil || len(l) != 2 || l[0] != a || l[1] != b {
+		t.Errorf("liste: %+v %v", l, err)
+	}
+	if err := s.Delete(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.List(ctx); err != nil || len(l) != 1 || l[0].ID != "b" {
+		t.Errorf("silme sonrası: %+v %v", l, err)
+	}
+}

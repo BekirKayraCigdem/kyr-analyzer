@@ -1,0 +1,234 @@
+package anomaly
+
+import (
+	"context"
+	"math"
+	"net/netip"
+	"sort"
+	"strings"
+	"time"
+
+	"kyr-analyzer/backend/internal/store"
+)
+
+// Güvenlik odaklı bulgu türleri.
+const (
+	Compromised   = "compromised_host"
+	ThreatPassed  = "threat_passed"
+	Beacon        = "beacon"
+	Lateral       = "lateral_movement"
+	DNSTunnel     = "dns_tunnel"
+	ConfigChange  = "config_change"
+	WatchlistHit  = "watchlist_hit"
+	beaconWindow  = 3 * time.Hour
+	beaconHistory = 72 * time.Hour
+)
+
+func signal(kind, sev string, s store.Signal, observed, expected float64, d map[string]any) Finding {
+	return Finding{Kind: kind, Devid: s.Devid, Entity: s.Entity, Severity: sev, Score: observed, Observed: observed, Expected: expected, Details: d}
+}
+
+func compromised(ctx context.Context, src Source, now time.Time, _ Limits) ([]Finding, error) {
+	list, err := src.Compromised(ctx, now.Add(-window), now)
+	var out []Finding
+	for _, s := range list {
+		sev := High
+		if s.Value > 0 && s.Passed > 0 {
+			sev = Critical
+		}
+		out = append(out, signal(Compromised, sev, s, float64(s.Count), 0, map[string]any{"target": s.Target, "value": s.Extra, "passed": s.Passed}))
+	}
+	return out, err
+}
+
+func passedThreats(ctx context.Context, src Source, now time.Time, _ Limits) ([]Finding, error) {
+	list, err := src.UnblockedThreats(ctx, now.Add(-window), now)
+	var out []Finding
+	for _, s := range list {
+		sev := High
+		if s.Value > 0 {
+			sev = Critical
+		}
+		out = append(out, signal(ThreatPassed, sev, s, float64(s.Count), 0, map[string]any{"target": s.Target, "source": s.Extra, "targets": s.Distinct}))
+	}
+	return out, err
+}
+
+func lateral(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
+	min := max(l.Scan/4, 5)
+	list, err := src.LateralMoves(ctx, now.Add(-window), now, min)
+	var out []Finding
+	for _, s := range list {
+		sev := Medium
+		if s.Distinct >= uint64(4*min) {
+			sev = High
+		}
+		out = append(out, signal(Lateral, sev, s, float64(s.Distinct), float64(min), map[string]any{"target": s.Target, "ports": s.Extra, "attempts": s.Count, "passed": s.Passed}))
+	}
+	return out, err
+}
+
+func dnsTunnels(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
+	min := 2 * l.Scan
+	list, err := src.DNSTunnels(ctx, now.Add(-window), now, min)
+	var out []Finding
+	for _, s := range list {
+		out = append(out, signal(DNSTunnel, High, s, float64(s.Distinct), float64(min), map[string]any{"domain": s.Target, "value": s.Extra}))
+	}
+	return out, err
+}
+
+func configChanges(ctx context.Context, src Source, now time.Time, _ Limits) ([]Finding, error) {
+	list, err := src.ConfigChanges(ctx, now.Add(-window), now)
+	var out []Finding
+	for _, s := range list {
+		sev := Low
+		if strings.HasPrefix(s.Entity, "log.") || s.Entity == "system.admin" || s.Entity == "system.api-user" || s.Entity == "system.accprofile" {
+			sev = Medium
+			if s.Passed > 0 { // yönetici hesabı ya da log ayarı silindi
+				sev = High
+			}
+		}
+		out = append(out, signal(ConfigChange, sev, s, float64(s.Count), 0, map[string]any{"users": s.Target, "actions": s.Extra}))
+	}
+	return out, err
+}
+
+// beacons yalnız yeterli geçmişi olan cihazlarda çalışır: yeni kurulumda her hedef "yeni" görünür.
+func beacons(ctx context.Context, src Source, now time.Time, _ Limits) ([]Finding, error) {
+	start := now.Add(-beaconWindow)
+	hist, err := src.DeviceHours(ctx, start.Add(-firstSeen).Truncate(time.Hour), start)
+	if err != nil {
+		return nil, err
+	}
+	old := map[string]bool{}
+	for _, h := range hist {
+		if start.Sub(h.Hour) >= beaconHistory+24*time.Hour {
+			old[h.Devid] = true
+		}
+	}
+	if len(old) == 0 {
+		return nil, nil
+	}
+	list, err := src.Beacons(ctx, start, now, start.Add(-beaconHistory))
+	var out []Finding
+	for _, s := range list {
+		if old[s.Devid] {
+			out = append(out, signal(Beacon, Medium, s, float64(s.Count), 0, map[string]any{"target": s.Target, "ports": s.Extra, "interval": math.Round(s.Value), "passed": s.Passed}))
+		}
+	}
+	return out, err
+}
+
+func watchHits(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
+	if len(l.watch.nets)+len(l.watch.domains) == 0 {
+		return nil, nil
+	}
+	list, err := src.WatchHits(ctx, now.Add(-window), now, l.watch.nets, l.watch.domains)
+	var out []Finding
+	for _, s := range list {
+		sev := Medium
+		if s.Passed > 0 {
+			sev = High
+			if s.Extra == "out" {
+				sev = Critical
+			}
+		}
+		out = append(out, signal(WatchlistHit, sev, s, float64(s.Count), 0, map[string]any{"peer": s.Target, "direction": s.Extra, "passed": s.Passed}))
+	}
+	return out, err
+}
+
+// collapse aynı olayı iki kez anlatan bulgulardan daha açıklayıcı olanı bırakır.
+func collapse(found []Finding) []Finding {
+	has := map[string]bool{}
+	for _, f := range found {
+		has[f.key()] = true
+	}
+	out := found[:0]
+	for _, f := range found {
+		at := "|" + f.Devid + "|" + f.Entity
+		if f.Kind == HostSweep && has[Lateral+at] || f.Kind == NewThreat && has[ThreatPassed+at] {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// EntityRisk bir adresin etkin bulgular ve saldırı kayıtlarından çıkan riskidir.
+type EntityRisk struct {
+	IP        string
+	Internal  bool
+	Score     int
+	Anomalies []store.Anomaly
+	Threats   store.ThreatIP
+	Last      time.Time
+}
+
+// Entities adresleri risk puanına göre sıralar.
+func Entities(list []store.Anomaly, threats []store.ThreatIP, limit int) []EntityRisk {
+	by := map[string]*EntityRisk{}
+	sum := map[string]float64{}
+	at := func(ip string) *EntityRisk {
+		a, err := netip.ParseAddr(ip)
+		if err != nil {
+			return nil
+		}
+		ip = a.Unmap().String()
+		if by[ip] == nil {
+			by[ip] = &EntityRisk{IP: ip, Internal: isPrivate(ip)}
+		}
+		return by[ip]
+	}
+	for _, a := range list {
+		if a.Status != Open && a.Status != Ack {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, ip := range []string{a.Entity, detail(a, "peer")} {
+			e := at(ip)
+			if e == nil || seen[e.IP] {
+				continue
+			}
+			seen[e.IP] = true
+			e.Anomalies = append(e.Anomalies, a)
+			sum[e.IP] += sevWeight[a.Severity]
+			if a.LastSeen.After(e.Last) {
+				e.Last = a.LastSeen
+			}
+		}
+	}
+	for _, t := range threats {
+		e := at(t.IP)
+		if e == nil {
+			continue
+		}
+		e.Threats = t
+		p := 2 * math.Log2(1+4*float64(t.Critical)+2*float64(t.High)+0.25*float64(t.Other))
+		if t.AsSrc == 0 {
+			p /= 2 // yalnız hedef alınan adres, saldırandan az risklidir
+		}
+		if t.Passed > 0 {
+			p += 10
+		}
+		sum[e.IP] += min(p, 40)
+		if t.Last.After(e.Last) {
+			e.Last = t.Last
+		}
+	}
+	out := make([]EntityRisk, 0, len(by))
+	for ip, e := range by {
+		e.Score = score(sum[ip])
+		if e.Score > 0 {
+			out = append(out, *e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		return out[i].IP < out[j].IP
+	})
+	return out[:min(len(out), limit)]
+}

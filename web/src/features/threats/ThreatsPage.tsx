@@ -8,6 +8,7 @@ import type { Summary, ThreatRow } from "../../api/types";
 import { formatCount, formatInt } from "../../lib/format";
 import { filterToSearch } from "../../lib/filter";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
+import { AttackOverview } from "./AttackOverview";
 import { Panel } from "./Panel";
 import { RecentThreats } from "./RecentThreats";
 import { SeverityStrip } from "./SeverityStrip";
@@ -54,6 +55,7 @@ export function ThreatsPage() {
   return (
     <section className="page grid content-start gap-4">
       <PageHeader icon={ShieldAlert} title={t("threats.title")} summary={sum.data ? t("threats.summary", { n: formatInt(sum.data.data.threats) }) : undefined} />
+      <AttackOverview />
       <SeverityStrip />
       <div className="grid gap-4 lg:grid-cols-3">
         <ThreatMap />

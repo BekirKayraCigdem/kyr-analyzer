@@ -10,12 +10,13 @@ type QueryLike = { isLoading: boolean; error: Error | null; data: unknown; refet
 
 // Tehditler sayfasındaki her kapsayıcı: başlık + yükleniyor (iskelet) / hata (tekrar dene) / boş / içerik.
 export function Panel({
-  title, testId, q, empty, className, aside, children,
+  title, testId, q, empty, emptyText, className, aside, children,
 }: {
   title: string;
   testId?: string;
   q: QueryLike;
   empty: boolean;
+  emptyText?: string;
   className?: string;
   aside?: ReactNode;
   children: ReactNode;
@@ -24,7 +25,7 @@ export function Panel({
   let body: ReactNode;
   if (q.error && !q.data) body = <ErrorState message={translateServerMessage(q.error.message, lang)} onRetry={() => void q.refetch()} />;
   else if (q.isLoading) body = <LoadingState rows={4} />;
-  else if (empty) body = <EmptyState icon={<ShieldCheck size={20} />} title={t("threats.empty")} />;
+  else if (empty) body = <EmptyState icon={<ShieldCheck size={20} />} title={emptyText ?? t("threats.empty")} />;
   else body = children;
   return (
     <Card data-testid={testId} className={cn("flex min-w-0 flex-col", className)}>

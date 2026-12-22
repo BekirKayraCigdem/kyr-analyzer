@@ -62,6 +62,13 @@ type Source interface {
 	NewCountries(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	NewThreats(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	Resources(ctx context.Context, from, to time.Time) ([]store.Resource, error)
+	Compromised(ctx context.Context, from, to time.Time) ([]store.Signal, error)
+	UnblockedThreats(ctx context.Context, from, to time.Time) ([]store.Signal, error)
+	LateralMoves(ctx context.Context, from, to time.Time, min int) ([]store.Signal, error)
+	DNSTunnels(ctx context.Context, from, to time.Time, min int) ([]store.Signal, error)
+	ConfigChanges(ctx context.Context, from, to time.Time) ([]store.Signal, error)
+	Beacons(ctx context.Context, from, to, knownBefore time.Time) ([]store.Signal, error)
+	WatchHits(ctx context.Context, from, to time.Time, nets []netip.Prefix, domains []string) ([]store.Signal, error)
 }
 
 var _ Source = (*store.Reader)(nil)
@@ -86,8 +93,9 @@ func (f Finding) detailsJSON() string {
 	return string(b)
 }
 
-// Limits duyarlılığa göre eşiklerdir.
+// Limits duyarlılığa göre eşikler ve taramada kullanılan izleme listesidir.
 type Limits struct {
+	watch            watchlist
 	Z, Ratio, DropTo float64
 	UploadMin        uint64
 	Scan, Logins     int
@@ -365,6 +373,13 @@ func freshDetector(kind string, q func(Source) func(context.Context, time.Time, 
 }
 
 var detectors = []detector{
+	{[]string{Compromised}, compromised},
+	{[]string{ThreatPassed}, passedThreats},
+	{[]string{WatchlistHit}, watchHits},
+	{[]string{Beacon}, beacons},
+	{[]string{Lateral}, lateral},
+	{[]string{DNSTunnel}, dnsTunnels},
+	{[]string{ConfigChange}, configChanges},
 	{[]string{LogSpike, LogDrop, DenySpike, ThreatSpike}, volume},
 	{[]string{UploadSpike}, uploads},
 	{[]string{PortScan}, func(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
@@ -425,14 +440,26 @@ var detectors = []detector{
 	}},
 }
 
+var sevWeight = map[string]float64{Low: 3, Medium: 8, High: 20, Critical: 40}
+
+func score(sum float64) int { return int(math.Round(100 * (1 - math.Exp(-sum/50)))) }
+
+func detail(a store.Anomaly, key string) string {
+	var d map[string]any
+	if json.Unmarshal([]byte(a.Details), &d) != nil {
+		return ""
+	}
+	v, _ := d[key].(string)
+	return v
+}
+
 // RiskScore etkin (open/ack) anomalilerden 0-100 arası tek bir puan üretir.
 func RiskScore(list []store.Anomaly) int {
-	w := map[string]float64{Low: 3, Medium: 8, High: 20, Critical: 40}
 	var sum float64
 	for _, a := range list {
 		if a.Status == Open || a.Status == Ack {
-			sum += w[a.Severity]
+			sum += sevWeight[a.Severity]
 		}
 	}
-	return int(math.Round(100 * (1 - math.Exp(-sum/50))))
+	return score(sum)
 }

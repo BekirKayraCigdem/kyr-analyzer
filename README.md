@@ -183,6 +183,9 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/anomalies` | Seçili aralıkla kesişen anomaliler, 0-100 risk puanı ve motorun durumu (`{"data":{"items","risk","enabled","last_scan","failed"}}`, en çok 500 kayıt). Herkes |
 | `POST /api/anomalies/scan` | Taramayı şimdi çalıştırır; `204`, tarama sürüyorsa `409`. Yalnız `yonetici` |
 | `PATCH /api/anomalies/{id}` | `{"status":"open"\|"ack"\|"dismissed"\|"resolved","note":"..."}`; `200`, yoksa `404`. `dismissed` aynı durumu 7 gün susturur. Yalnız `yonetici` |
+| `GET /api/threats/overview` | Seçili aralığın ve önceki eşit dönemin saldırı toplamları (`current`, `previous`), kaynak → hedef eşleşmeleri (`flows`) ve engellenmeyenler (`passed`). Yalnız IPS, virüs, anomali ve WAF kayıtları. Herkes |
+| `GET /api/risk/entities` | Risk puanına göre en çok 50 adres, anomalileri ve saldırı sayılarıyla. Herkes |
+| `GET`, `POST /api/security/list`; `DELETE /api/security/list/{id}` | İzleme listesi (`type=watch`) ve istisnalar (`type=exception`): `{"type","kind","devid","values":[...],"note"}`. Okuma herkes, yazma yalnız `yonetici` |
 | `GET /api/reports/pdf` | Süzgece uyan loglardan PDF raporu. Log süzgeçlerine ek olarak `sections` (`summary,trend,heatmap,breakdown,talkers,apps,threats,anomalies,logs`), `rows` (1-1000), `lang` (`tr`/`en`), `title` (en çok 80 karakter), `download=1`. Aynı anda en çok 2 rapor, fazlasına `429`. Herkes |
 | `GET`, `POST /api/reports/schedules`; `PUT`, `DELETE /api/reports/schedules/{id}` | Zamanlanmış raporlar (en çok 10): `{"name","every":"daily"\|"weekly"\|"monthly","hour","weekday","day","query","to","enabled"}`. Yalnız `yonetici` |
 | `POST /api/reports/schedules/{id}/send` | Raporu şimdi e-postayla gönderir; `204`, e-posta ayarsızsa `400`, posta sunucusu reddederse `502`. Yalnız `yonetici` |
@@ -259,7 +262,7 @@ Arayüz, güvenlik ürünlerinden (Elastic Security / Kibana Discover, Wazuh, Fo
 
 - **Önem derecesi ölçeği:** kritik, yüksek, orta, düşük ve bilgi. Her yerde aynı renkle gösterilir, rozette nokta ve yazı da bulunur, yani renk tek işaret değildir.
 - **Loglar:** kategori kartları (sayı, değişim, sparkline), fareyle aralık seçilen histogram ve sol alan paneli. Alan panelinde bir değere tıklamak filtreye ekler, Alt+tık hariç tutar. Detay paneli yandan açılır (Tablo / JSON). Sayfalama Önceki/Sonraki ve sayfa numarasıyla yapılır, sayfa başına 25/50/100 satır gösterilir. Toplam yalnızca son 24 saatte ve filtresizken gösterilir. "Dışa Aktar" mevcut filtreyle en çok 10.000 satırı CSV indirir ve iptal edilebilir.
-- **Tehditler:** önem derecesi kartları, kaynak ülke haritası (ülkeye tıklamak loglara gider), önem derecesine göre zaman çizelgesi (en çok 7 gün; daha uzun aralıkta aksiyon kırılımı) ve sıralı listeler.
+- **Tehditler:** saldırı özeti (önceki döneme göre değişim), engellenmeyen saldırılar, kaynak → hedef eşleşmeleri, önem derecesi kartları, kaynak ülke haritası (ülkeye tıklamak loglara gider), önem derecesine göre zaman çizelgesi (en çok 7 gün; daha uzun aralıkta aksiyon kırılımı) ve sıralı listeler.
 - **Cihazlar:** durum özeti ve her cihaz için 24 saatlik etkinlik şeridi.
 - **Kütüphaneler:** Tailwind v4 (preflight yok), Radix, Recharts, TanStack Table/Virtual, d3-geo + topojson + world-atlas (harita), react-day-picker, cmdk, sonner, Lucide. ECharts kaldırılmıştır.
 
@@ -322,6 +325,22 @@ Ayarlar ve gizli bilgiler `/var/lib/kyr-analyzer/alerts/config.json` dosyasında
 ## Anomaliler
 
 API süreci logları 5 dakikada bir tarar (`backend/internal/anomaly`) ve bulguları `anomalies` tablosunda 180 gün saklar. Saatlik log, engelleme ve tehdit sayıları cihazın kendi geçmişiyle (medyan ve MAD) karşılaştırılır. Ayrıca olağan dışı veri gönderimi, port ve ağ taraması, tekrarlanan başarısız giriş, yeni adresten yönetici girişi, ilk kez görülen ülke ya da tehdit ve yüksek CPU/bellek kullanımı aranır. Geçmişe dayanan denetimler yeterli geçmiş birikene kadar bulgu üretmez. İlk açılışta son 72 saat taranır.
+
+Güvenlik denetimleri:
+
+| Tür | Neye bakar? |
+|---|---|
+| `compromised_host` | Yerel cihazın botnet/C2 kaydı ya da engellenmeyen virüs |
+| `threat_passed` | Yüksek/kritik önemde olup engellenmeyen IPS, virüs, anomali, WAF kaydı |
+| `beacon` | Son 3 saatte yeni bir dış adrese düzenli aralıklı (sapma en çok %15) bağlantı. En çok iki yerel cihazın konuştuğu, son 72 saatte ilk kez görülen hedefler sayılır; cihazın en az 4 günlük geçmişi olmalı |
+| `lateral_movement` | Yerel cihazın 22, 23, 135, 139, 445, 3389, 5985, 5986 portlarından çok sayıda iç adrese bağlanması |
+| `dns_tunnel` | Tek alan adının altında çok sayıda uzun ve farklı sorgu (FortiGate DNS süzgeci logları gerekir) |
+| `config_change` | Yönetici, kural, VPN, arayüz ya da log ayarı değişikliği |
+| `watchlist_hit` | İzleme listesindeki IP, ağ ya da alan adıyla trafik |
+
+Bu denetimler FortiGate'in gönderdiği loglara dayanır: ilgili güvenlik profili ya da log türü kapalıysa bulgu çıkmaz. Bulgular MITRE ATT&CK tekniklerine eşlenir (`web/src/features/anomalies/mitre.ts`).
+
+**Riskli adresler** sekmesi, bir adresin etkin anomalilerini ve saldırı kayıtlarını 0-100 puanda toplar. **İzleme ve istisnalar** sekmesindeki kayıtlar `security_list` tablosunda durur (en çok 1000 kayıt, 100 ağ, 200 alan adı). İstisnaya giren açık kayıt sonraki taramada kapanır. Ayrıntıdaki FortiGate engelleme komutu yalnız metindir; uygulama güvenlik duvarına bağlanmaz.
 
 Ayarlar: `anomaly.enabled`, `anomaly.sensitivity`. Yüksek ve kritik bulgular `anomaly` uyarı kuralıyla bildirim kanallarına gider.
 

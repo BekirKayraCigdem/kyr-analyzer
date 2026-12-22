@@ -31,7 +31,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Tehditler", () => {
   it("veri boşsa Bu aralıkta tehdit yok yazar", async () => {
     setup((u) => (u.startsWith("/api/stats/summary") ? env({ threats: 0 }) : env([])));
-    await waitFor(() => expect(screen.getAllByText("Bu aralıkta tehdit yok")).toHaveLength(7));
+    await waitFor(() => expect(screen.getAllByText("Bu aralıkta tehdit yok")).toHaveLength(8)); // engellenmeyen saldırılar kendi metnini yazar
   });
 
   it("şiddet renk eşlemesi", () => {

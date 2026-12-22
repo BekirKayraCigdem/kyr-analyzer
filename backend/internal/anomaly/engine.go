@@ -24,7 +24,7 @@ const (
 	// Every tarama aralığıdır.
 	Every        = 5 * time.Minute
 	resolveAfter = 30 * time.Minute // koşul kaybolduktan sonra kapanma süresi
-	freshTTL     = 24 * time.Hour   // new_* bulguları bu süre açık kalır
+	freshTTL     = 24 * time.Hour   // anlık bulgular (new_*, config_change) bu süre açık kalır
 	muteFor      = 7 * 24 * time.Hour
 	backfillSpan = 72 * time.Hour
 	queryTimeout = 20 * time.Second
@@ -67,6 +67,9 @@ type Engine struct {
 	opts func(context.Context) Options
 	now  func() time.Time
 	log  *slog.Logger
+
+	// Rules izleme listesi ve istisnaları okur (nil: yok). Run'dan önce atanır.
+	Rules func(context.Context) ([]store.SecurityItem, error)
 
 	scanMu sync.Mutex // aynı anda tek tarama
 	mu     sync.Mutex // depo oku-değiştir-yaz (tarama ve kullanıcı işlemleri)
@@ -160,6 +163,14 @@ func (e *Engine) Scan(ctx context.Context) error {
 
 func (e *Engine) scanAt(ctx context.Context, at time.Time) error {
 	l := LimitsFor(e.opts(ctx).Sensitivity)
+	var rules []store.SecurityItem
+	if e.Rules != nil {
+		var err error
+		if rules, err = e.Rules(ctx); err != nil {
+			return err // istisnalar bilinmeden tarama yanlış alarm üretir
+		}
+	}
+	l.watch = watchOf(rules)
 	var found []Finding
 	failed := map[string]bool{}
 	var errs []error
@@ -176,21 +187,21 @@ func (e *Engine) scanAt(ctx context.Context, at time.Time) error {
 		}
 		found = append(found, f...)
 	}
-	if err := e.apply(ctx, at, found, failed); err != nil {
+	if err := e.apply(ctx, at, collapse(found), failed, rules); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
 
 func isFresh(kind string) bool {
-	return kind == NewAdminSource || kind == NewCountry || kind == NewThreat
+	return kind == NewAdminSource || kind == NewCountry || kind == NewThreat || kind == ConfigChange
 }
 
 func anomalyKey(a store.Anomaly) string { return a.Kind + "|" + a.Devid + "|" + a.Entity }
 
 // apply bulguları kayıtlarla birleştirir: süren kayıt güncellenir, susturulan atlanır, yeni bulgu açılır,
 // bulgusu kalmayan kayıt kapanır.
-func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, failed map[string]bool) error {
+func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, failed map[string]bool, rules []store.SecurityItem) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	live, err := e.st.Live(ctx, at.Add(-muteFor))
@@ -209,7 +220,7 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 	seen := map[string]bool{}
 	for _, f := range found {
 		k := f.key()
-		if seen[k] {
+		if seen[k] || excepted(rules, f.Kind, f.Devid, f.Entity) {
 			continue
 		}
 		seen[k] = true
@@ -236,7 +247,8 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 		if isFresh(a.Kind) {
 			ttl = freshTTL
 		}
-		if seen[k] || failed[a.Kind] || at.Sub(a.LastSeen) < ttl {
+		// İstisnaya giren kayıt beklemeden kapanır.
+		if !excepted(rules, a.Kind, a.Devid, a.Entity) && (seen[k] || failed[a.Kind] || at.Sub(a.LastSeen) < ttl) {
 			continue
 		}
 		a.Status, a.UpdatedBy = Resolved, ""
