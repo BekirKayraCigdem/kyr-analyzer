@@ -12,6 +12,7 @@ import { AttackOverview } from "./AttackOverview";
 import { Panel } from "./Panel";
 import { RecentThreats } from "./RecentThreats";
 import { SeverityStrip } from "./SeverityStrip";
+import { ThreatUsers } from "./ThreatUsers";
 import { ThreatMap } from "./ThreatMap";
 import { ThreatTimeline } from "./ThreatTimeline";
 import { logsLink, ThreatTable } from "./ThreatTable";
@@ -62,6 +63,7 @@ export function ThreatsPage() {
         <BarBox title={t("threats.bySubtype")} dim="subtype" testId="threat-subtype" field="subtype" limit={10} />
       </div>
       <ThreatTimeline />
+      <ThreatUsers />
       <div className="grid gap-4 lg:grid-cols-3">
         <BarBox title={t("threats.topSignatures")} dim="signature" testId="threat-signatures" field={null} limit={20} />
         <TableBox title={t("threats.srcIps")} dim="srcip" testId="threat-srcip" field="srcip" label={t("ov.choice.srcip")} limit={10} />

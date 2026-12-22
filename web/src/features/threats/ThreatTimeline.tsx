@@ -6,7 +6,7 @@ import { Panel } from "./Panel";
 import { useSeverityTimeline } from "./useSeverityTimeline";
 
 // Tehdit (utm) olayları zaman çizelgesi: group=severity (ham kaynak), önem ölçeğine göre yığılmış çubuklar.
-export function ThreatTimeline() {
+export function ThreatTimeline({ title }: { title?: string }) {
   const { t } = useT();
   const { q, meta, buckets, bySeverity } = useSeverityTimeline();
   const [hover, setHover] = useState<number | null>(null);
@@ -22,7 +22,7 @@ export function ThreatTimeline() {
       .join(", ");
   return (
     <Panel
-      title={t("threats.timeline")}
+      title={title ?? t("threats.timeline")}
       testId="threat-timeline"
       q={q}
       empty={n === 0 || total === 0}

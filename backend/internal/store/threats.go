@@ -89,6 +89,50 @@ func (r *Reader) ThreatFlows(ctx context.Context, f query.Filter, src query.Sour
 	return out, rows.Err()
 }
 
+// ThreatUser tehdit kaydı olan bir kullanıcının (adı yoksa yerel adresin) özetidir.
+type ThreatUser struct {
+	Key                             string
+	Events, Blocked, Passed, Severe uint64
+	Signature                       string // en sık tehdit
+	Signatures                      uint64
+	Last                            time.Time
+	IPs                             []string
+}
+
+// ThreatUsers tehdit kayıtlarını (threatCond) kullanıcıya göre toplar. Adı bilinmeyen dış adresler
+// kullanıcı değildir, sayılmaz.
+func (r *Reader) ThreatUsers(ctx context.Context, f query.Filter, src query.Source, limit int) ([]ThreatUser, error) {
+	if src != query.Raw {
+		src = query.Hour
+	}
+	where, args, err := buildWhere(f, src, true)
+	if err != nil {
+		return nil, err
+	}
+	table, usr, sig, cnt, last := "threat_users_1h", "user", "signature", "cnt", "hour"
+	if src == query.Raw {
+		table, usr, sig, cnt, last = "logs", rawUser, threatDims["signature"].rawExpr, "toUInt64(1)", "toDateTime(ts, 'UTC')"
+		where += " AND " + threatCond
+	}
+	rows, err := r.conn.Query(ctx, "SELECT if(u != '', u, "+ipText("srcip")+") AS k, sum(c) AS n, sumIf(c, action IN "+blockedActions+"), sumIf(c, action IN "+passedActions+"), sumIf(c, sev IN ('critical', 'high')), "+
+		"arrayElement(topKWeightedIf(1)(g, c, g != ''), 1), uniqIf(g, g != ''), max(l), groupUniqArray(3)("+ipText("srcip")+") FROM (SELECT "+usr+" AS u, srcip, action, toString(severity) AS sev, toString("+sig+") AS g, "+cnt+" AS c, "+last+" AS l FROM "+table+
+		" WHERE "+where+") WHERE u != '' OR "+privateIP("srcip")+" GROUP BY k ORDER BY n DESC, k LIMIT ?", append(args, limit)...)
+	if err != nil {
+		return nil, fmt.Errorf("tehdit kullanıcıları: %w", err)
+	}
+	defer rows.Close()
+	out := []ThreatUser{}
+	for rows.Next() {
+		var x ThreatUser
+		if err := rows.Scan(&x.Key, &x.Events, &x.Blocked, &x.Passed, &x.Severe, &x.Signature, &x.Signatures, &x.Last, &x.IPs); err != nil {
+			return nil, fmt.Errorf("tehdit kullanıcısı tarama: %w", err)
+		}
+		x.Last = x.Last.UTC()
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
 // ThreatIPs saldırılarda en çok geçen adreslerdir (kaynak ve hedef birlikte).
 func (r *Reader) ThreatIPs(ctx context.Context, f query.Filter, src query.Source, limit int) ([]ThreatIP, error) {
 	table, _, cnt, tcol, where, args, err := threatSource(f, src)

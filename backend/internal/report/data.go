@@ -18,6 +18,8 @@ import (
 
 // Bölümler, rapordaki sırasıyla. Kapak her zaman vardır.
 const (
+	SecProfile   = "profile" // tek kullanıcı raporunun kimlik kartı; who yoksa çizilmez
+	SecURLs      = "urls"
 	SecSummary   = "summary"
 	SecAdvice    = "advice"
 	SecTrend     = "trend"
@@ -37,7 +39,7 @@ const (
 )
 
 // AllSections geçerli bölümlerdir.
-var AllSections = []string{SecSummary, SecAdvice, SecTrend, SecHeatmap, SecBreakdown, SecDevices, SecTalkers, SecApps, SecWeb, SecUsers,
+var AllSections = []string{SecProfile, SecSummary, SecAdvice, SecTrend, SecHeatmap, SecBreakdown, SecDevices, SecTalkers, SecApps, SecWeb, SecURLs, SecUsers,
 	SecThreats, SecPorts, SecAnomalies, SecBans, SecAdmin, SecLogs}
 
 const (
@@ -110,6 +112,8 @@ type Source interface {
 	DeniedPorts(ctx context.Context, f query.Filter, limit int) ([]store.PortRow, error)
 	AdminActivity(ctx context.Context, f query.Filter, limit int) ([]store.AdminRow, error)
 	WebKinds(ctx context.Context, f query.Filter) (map[string]uint64, error)
+	WebURLs(ctx context.Context, q store.WebQuery, limit int) ([]store.WebURL, error)
+	ThreatUsers(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatUser, error)
 	WebTotals(ctx context.Context, q store.WebQuery) (store.WebRow, error)
 	WebTop(ctx context.Context, q store.WebQuery, dim string, byBytes bool, limit int) ([]store.WebRow, error)
 }
@@ -148,6 +152,9 @@ type Data struct {
 	Web                   store.WebRow
 	Sites, Cats, BadSites []store.WebRow
 	Users                 []webUser
+	URLs                  []store.WebURL
+	BadUsers              []store.ThreatUser
+	Person                *person
 	FromLands, ToLands    []store.CountryRow
 	Flows                 []store.ThreatFlow
 	Ports                 []store.PortRow
@@ -157,7 +164,7 @@ type Data struct {
 
 	webKinds map[string]uint64
 	host     func(string) string
-	person   func(string) (store.DirUser, bool)
+	lookup   func(string) (store.DirUser, bool)
 
 	Anomalies []store.Anomaly
 	Risk      int
@@ -261,6 +268,9 @@ func Collect(ctx context.Context, src Source, ex Extra, sp Spec, now time.Time, 
 		}
 	}
 	if d.Anomalies, err = src.Anomalies(ctx, f.From, f.To, f.Devids, 200); err != nil {
+		return nil, err
+	}
+	if err := d.collectPerson(ctx, src, ex); err != nil {
 		return nil, err
 	}
 	d.Risk = anomaly.RiskScore(d.Anomalies)

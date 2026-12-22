@@ -12,7 +12,15 @@ export type WidgetType =
   | "logtabs"
   | "devices"
   | "system"
-  | "recent";
+  | "recent"
+  | "web"
+  | "people"
+  | "attacks"
+  | "map"
+  | "timeline"
+  | "anoms"
+  | "risk"
+  | "bans";
 export type Width = 4 | 6 | 12;
 export type OptValue = string | number;
 export type Opts = Record<string, OptValue>;
@@ -30,8 +38,12 @@ export interface Layout {
   widgets: Widget[];
 }
 
+export const WIDGET_GROUPS = ["general", "security", "users", "system"] as const;
+export type WidgetGroup = (typeof WIDGET_GROUPS)[number];
+
 export interface CatalogEntry {
   nameKey: TKey;
+  group: WidgetGroup;
   defaultW: Width;
   defaultOpts: Opts;
   optChoices: Record<string, readonly OptValue[]>;
@@ -41,25 +53,38 @@ const TOP_DIMS = ["srcip", "dstip", "app", "appcat", "srccountry", "dstcountry",
 const THREAT_DIMS = ["signature", "srcip", "dstip", "severity", "subtype"] as const;
 
 export const CATALOG: Record<WidgetType, CatalogEntry> = {
-  kpis: { nameKey: "ov.cat.kpis", defaultW: 12, defaultOpts: {}, optChoices: {} },
-  events: { nameKey: "ov.cat.events", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  kpis: { nameKey: "ov.cat.kpis", group: "general", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  events: { nameKey: "ov.cat.events", group: "general", defaultW: 12, defaultOpts: {}, optChoices: {} },
   top: {
-    nameKey: "ov.cat.top",
+    nameKey: "ov.cat.top", group: "general",
     defaultW: 6,
     defaultOpts: { dim: "srcip", metric: "logs", limit: 10 },
     optChoices: { dim: TOP_DIMS, metric: ["logs", "sessions", "bytes"], limit: [5, 10, 20] },
   },
-  actions: { nameKey: "ov.cat.actions", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  actions: { nameKey: "ov.cat.actions", group: "general", defaultW: 6, defaultOpts: {}, optChoices: {} },
   threats: {
-    nameKey: "ov.cat.threats",
+    nameKey: "ov.cat.threats", group: "security",
     defaultW: 6,
     defaultOpts: { dim: "signature", limit: 10 },
     optChoices: { dim: THREAT_DIMS, limit: [5, 10, 20] },
   },
-  logtabs: { nameKey: "ov.cat.logtabs", defaultW: 6, defaultOpts: {}, optChoices: {} },
-  devices: { nameKey: "ov.cat.devices", defaultW: 6, defaultOpts: {}, optChoices: {} },
-  system: { nameKey: "ov.cat.system", defaultW: 6, defaultOpts: {}, optChoices: {} },
-  recent: { nameKey: "ov.cat.recent", defaultW: 12, defaultOpts: { limit: 10 }, optChoices: { limit: [10, 20] } },
+  logtabs: { nameKey: "ov.cat.logtabs", group: "general", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  devices: { nameKey: "ov.cat.devices", group: "system", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  system: { nameKey: "ov.cat.system", group: "system", defaultW: 6, defaultOpts: {}, optChoices: {} },
+  web: {
+    nameKey: "ov.cat.web", group: "users",
+    defaultW: 6,
+    defaultOpts: { dim: "site", limit: 10 },
+    optChoices: { dim: ["site", "who", "cat"], limit: [5, 10, 20] },
+  },
+  people: { nameKey: "ov.cat.people", group: "users", defaultW: 12, defaultOpts: { limit: 10 }, optChoices: { limit: [5, 10, 20] } },
+  attacks: { nameKey: "ov.cat.attacks", group: "security", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  map: { nameKey: "ov.cat.map", group: "security", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  timeline: { nameKey: "ov.cat.timeline", group: "security", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  anoms: { nameKey: "ov.cat.anoms", group: "security", defaultW: 6, defaultOpts: { limit: 5 }, optChoices: { limit: [5, 10, 20] } },
+  risk: { nameKey: "ov.cat.risk", group: "security", defaultW: 6, defaultOpts: { limit: 10 }, optChoices: { limit: [5, 10, 20] } },
+  bans: { nameKey: "ov.cat.bans", group: "security", defaultW: 6, defaultOpts: { limit: 5 }, optChoices: { limit: [5, 10, 20] } },
+  recent: { nameKey: "ov.cat.recent", group: "general", defaultW: 12, defaultOpts: { limit: 10 }, optChoices: { limit: [10, 20] } },
 };
 
 export const DEFAULT_LAYOUT: Layout = {

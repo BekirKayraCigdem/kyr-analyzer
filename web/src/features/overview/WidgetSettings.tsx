@@ -26,6 +26,9 @@ const CHOICES = new Set([
   "vd",
   "signature",
   "severity",
+  "site",
+  "who",
+  "cat",
 ]);
 
 const choiceLabel = (v: OptValue, t: (k: TKey) => string) => (CHOICES.has(String(v)) ? t(`ov.choice.${v}` as TKey) : String(v));

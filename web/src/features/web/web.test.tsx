@@ -44,6 +44,16 @@ describe("Web kullanımı", () => {
     await waitFor(() => expect(screen.getByTestId("loc")).not.toHaveTextContent("site="));
   });
 
+  it("site sekmesinde en çok gezenleri gösterir; seçilen kişinin raporuna bağlar", async () => {
+    setup({ ...FULL, identity: { name: "Ayşe Yılmaz", department: "BT", host: "", title: "", mail: "" } });
+    const top = await screen.findByTestId("web-top-users");
+    expect(screen.queryByRole("link", { name: /rapor/i })).toBeNull();
+    fireEvent.click(await within(top).findByRole("button", { name: "Ayşe Yılmaz" }));
+    const link = await screen.findByRole("link", { name: "Bu kullanıcının raporu" });
+    expect(link.getAttribute("href")).toMatch(/^\/reports\?.*tpl=user.*who=ayse/);
+    expect(screen.queryByTestId("web-top-users")).toBeNull();
+  });
+
   it("tam adresleri süzgeçle birlikte ister", async () => {
     const calls = setup(FULL, "/web?tab=urls&who=ayse");
     expect(await screen.findByText("ornek.com/spor")).toBeInTheDocument();

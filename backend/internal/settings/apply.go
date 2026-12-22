@@ -26,7 +26,7 @@ const (
 
 // HourTables retention.hour_days'in uygulandığı saatlik özet tablolarıdır
 // (sabit liste; system.tables'tan okunmaz).
-var HourTables = []string{"events_1h", "apps_1h", "countries_1h", "threats_1h", "ips_1h", "web_1h"}
+var HourTables = []string{"events_1h", "apps_1h", "countries_1h", "threats_1h", "ips_1h", "web_1h", "threat_users_1h"}
 
 // DayTables retention.hour_days'in uygulandığı günlük özet tablolarıdır; zaman
 // kolonu day (Date) olduğundan TTL ifadesi day + INTERVAL N DAY olur.

@@ -23,6 +23,7 @@ const (
 	rawSpan   = 31 * 24 * time.Hour // ham log isteyen bölümler en çok bu kadar geriye bakar
 	siteRows  = 12
 	userRows  = 25
+	urlRows   = 25
 	adminRows = 40
 	banRows   = 40
 )
@@ -32,6 +33,16 @@ type webUser struct {
 	store.WebRow
 	Name, Department, Site string
 	Bytes                  uint64
+}
+
+// person tek kullanıcı raporunun konusudur.
+type person struct {
+	store.DirUser
+	Key, Host string
+	IPs       []string
+	Web       store.WebRow // ziyaret toplamı
+	Bytes     uint64
+	Last      time.Time
 }
 
 type deviceRow struct {
@@ -45,10 +56,60 @@ type advice struct {
 	args []any
 }
 
+// collectPerson who seçiliyse kişiyi tanımlar; adresle tutulan kayıtları (anomali, engel) kişinin
+// bilgisayarlarıyla sınırlar.
+func (d *Data) collectPerson(ctx context.Context, src Source, ex Extra) error {
+	d.host, d.lookup = ex.Host, ex.User
+	f := d.Spec.Filter
+	if f.Who == "" {
+		return nil
+	}
+	p := &person{Key: f.Who}
+	if d.lookup != nil {
+		p.DirUser, _ = d.lookup(f.Who)
+	}
+	q := store.WebQuery{F: query.Snap(query.Filter{From: f.From, To: f.To, Devids: f.Devids, VDs: f.VDs}, query.Hour), Who: f.Who}
+	for _, k := range []string{store.WebTraffic, store.WebFilter, store.WebDNS, store.WebApp} {
+		q.Kind = k
+		l, err := src.WebTop(ctx, q, "who", false, 1)
+		if err != nil {
+			return err
+		}
+		for _, x := range l {
+			for _, ip := range x.IPs {
+				if !slices.Contains(p.IPs, ip) {
+					p.IPs = append(p.IPs, ip)
+				}
+			}
+			if x.Last.After(p.Last) {
+				p.Last = x.Last
+			}
+			if k == store.WebTraffic {
+				p.Bytes = x.Sent + x.Rcvd
+			} else if p.Web.Count == 0 {
+				p.Web = x
+			}
+		}
+	}
+	if len(p.IPs) == 0 && strings.ContainsAny(f.Who, ".:") {
+		p.IPs = []string{f.Who}
+	}
+	for _, ip := range p.IPs {
+		if d.host != nil && p.Host == "" {
+			p.Host = d.host(ip)
+		}
+	}
+	d.Person = p
+	d.Anomalies = slices.DeleteFunc(d.Anomalies, func(a store.Anomaly) bool { return !slices.Contains(p.IPs, a.Entity) })
+	return nil
+}
+
+// label kişinin raporda görünen adıdır.
+func (p *person) label() string { return first(p.Name, p.Key) }
+
 // collectExtra ayrıntı bölümlerinin verisini toplar.
 func (d *Data) collectExtra(ctx context.Context, src Source, ex Extra) error {
 	sp, f := d.Spec, d.Spec.Filter
-	d.host, d.person = ex.Host, ex.User
 	raw := f
 	if raw.To.Sub(raw.From) > rawSpan {
 		raw.From = raw.To.Add(-rawSpan)
@@ -83,7 +144,7 @@ func (d *Data) collectExtra(ctx context.Context, src Source, ex Extra) error {
 	}
 	// Web verisi raporun cihaz ve zaman seçimine uyar; diğer log süzgeçleri uygulanmaz.
 	wf := query.Snap(query.Filter{From: f.From, To: f.To, Devids: f.Devids, VDs: f.VDs}, query.Hour)
-	if sp.has(SecWeb) || sp.has(SecUsers) || sp.has(SecAdvice) {
+	if sp.has(SecWeb) || sp.has(SecURLs) || sp.has(SecUsers) || sp.has(SecAdvice) {
 		kinds, err := src.WebKinds(ctx, wf)
 		if err != nil {
 			return err
@@ -95,7 +156,7 @@ func (d *Data) collectExtra(ctx context.Context, src Source, ex Extra) error {
 			}
 		}
 	}
-	wq := store.WebQuery{F: wf, Kind: d.WebKind}
+	wq := store.WebQuery{F: wf, Kind: d.WebKind, Who: f.Who}
 	if d.WebKind != "" && sp.has(SecWeb) {
 		var err error
 		if d.Web, err = src.WebTotals(ctx, wq); err != nil {
@@ -110,6 +171,16 @@ func (d *Data) collectExtra(ctx context.Context, src Source, ex Extra) error {
 		bq := wq
 		bq.Blocked = true
 		if d.BadSites, err = src.WebTop(ctx, bq, "site", false, siteRows); err != nil {
+			return err
+		}
+	}
+	if sp.has(SecURLs) && d.webKinds[store.WebFilter] > 0 {
+		uq := wq
+		if uq.F.To.Sub(uq.F.From) > rawSpan {
+			uq.F.From = uq.F.To.Add(-rawSpan)
+		}
+		var err error
+		if d.URLs, err = src.WebURLs(ctx, uq, urlRows); err != nil {
 			return err
 		}
 	}
@@ -129,6 +200,11 @@ func (d *Data) collectExtra(ctx context.Context, src Source, ex Extra) error {
 			return err
 		}
 		s = query.ChooseTop(f, d.Now, false)
+		if f.Who == "" {
+			if d.BadUsers, err = src.ThreatUsers(ctx, query.Snap(f, s), s, 15); err != nil {
+				return err
+			}
+		}
 		if d.Flows, err = src.ThreatFlows(ctx, query.Snap(f, s), s, false, 15); err != nil {
 			return err
 		}
@@ -151,7 +227,7 @@ func (d *Data) collectExtra(ctx context.Context, src Source, ex Extra) error {
 			return err
 		}
 		for _, b := range l {
-			if b.CreatedAt.Before(f.To) {
+			if b.CreatedAt.Before(f.To) && (d.Person == nil || slices.Contains(d.Person.IPs, b.IP)) {
 				d.Bans = append(d.Bans, b)
 			}
 		}
@@ -189,8 +265,8 @@ func (d *Data) collectUsers(ctx context.Context, src Source, wq store.WebQuery) 
 	}
 	for i, x := range list {
 		u := webUser{WebRow: x, Bytes: size[x.Key]}
-		if d.person != nil {
-			if p, ok := d.person(x.Key); ok {
+		if d.lookup != nil {
+			if p, ok := d.lookup(x.Key); ok {
 				u.Name, u.Department = p.Name, p.Department
 			}
 		}
@@ -364,6 +440,108 @@ func (p *pdf) web() {
 			return l.num(float64(x.Count)), red, true
 		}
 		return l.num(float64(x.Users)), ink, false
+	})
+	p.y += 15
+}
+
+func (p *pdf) profile() {
+	d, l := p.d, p.l
+	u := d.Person
+	if u == nil {
+		return
+	}
+	var rows [][2]string
+	add := func(k, v string) {
+		if v != "" {
+			rows = append(rows, [2]string{l.t(k), v})
+		}
+	}
+	add("who.account", u.Key)
+	add("col.dept", u.Department)
+	add("who.title", u.DirUser.Title)
+	add("who.mail", u.Mail)
+	add("who.host", u.Host)
+	add("col.addr", strings.Join(u.IPs, ", "))
+	if !u.Last.IsZero() {
+		add("who.last", l.date(u.Last.In(d.Loc)))
+	}
+	h := 16 + 6*float64(len(rows))
+	p.section(l.t("who"), l.t("who.sub"), h+26)
+	p.card(margin, p.y, bodyW, h)
+	p.font("B", 13, ink)
+	p.text(margin+5, p.y+9, p.fit(u.label(), bodyW-10), "L")
+	for i, r := range rows {
+		y := p.y + 17 + 6*float64(i)
+		p.font("", 8.5, muted)
+		p.text(margin+5, y, r[0], "L")
+		p.font("", 9, ink)
+		p.text(margin+42, y, p.fit(r[1], bodyW-50), "L")
+	}
+	p.y += h + 5
+	const w = (bodyW - 12) / 4
+	for i, k := range [][2]string{{"col.visits", l.num(float64(u.Web.Count))}, {"col.site", l.num(float64(u.Web.Sites))}, {"blocked", l.num(float64(u.Web.Blocked))}, {"traffic", l.bytes(float64(u.Bytes))}} {
+		x := margin + (w+4)*float64(i)
+		p.card(x, p.y, w, 17)
+		p.font("", 8, muted)
+		p.text(x+4, p.y+6, l.t(k[0]), "L")
+		p.font("B", 13, ink)
+		p.text(x+4, p.y+13, k[1], "L")
+	}
+	p.y += 32
+}
+
+func (p *pdf) urls() {
+	d, l := p.d, p.l
+	if len(d.URLs) == 0 {
+		return
+	}
+	p.section(l.t("urls"), l.t("urls.sub"), 28)
+	p.table([]column{{l.t("col.addr"), 112}, {l.t("col.visits"), 22}, {l.t("blocked"), 22}, {l.t("col.users"), 22}}, len(d.URLs), 6.5, func(i, c int) (string, rgb, bool) {
+		x := d.URLs[i]
+		switch c {
+		case 0:
+			return x.URL, ink, false
+		case 1:
+			return l.num(float64(x.Count)), ink, false
+		case 2:
+			if x.Blocked > 0 {
+				return l.num(float64(x.Blocked)), red, true
+			}
+			return "0", muted, false
+		}
+		return l.num(float64(x.Users)), muted, false
+	})
+	p.y += 15
+}
+
+// badUsers en çok tehdit kaydı üreten kullanıcılardır.
+func (p *pdf) badUsers() {
+	d, l := p.d, p.l
+	if len(d.BadUsers) == 0 {
+		return
+	}
+	p.section(l.t("badusers"), l.t("badusers.sub"), 28)
+	p.table([]column{{l.t("col.user"), 58}, {l.t("threats"), 20}, {l.t("blocked"), 22}, {l.t("col.passed"), 20}, {l.t("col.topthreat"), 58}}, len(d.BadUsers), 7, func(i, c int) (string, rgb, bool) {
+		x := d.BadUsers[i]
+		switch c {
+		case 0:
+			if d.lookup != nil {
+				if u, ok := d.lookup(x.Key); ok && u.Name != "" {
+					return u.Name + " (" + x.Key + ")", ink, false
+				}
+			}
+			return d.named(x.Key), ink, false
+		case 1:
+			return l.num(float64(x.Events)), ink, false
+		case 2:
+			return l.num(float64(x.Blocked)), ink, false
+		case 3:
+			if x.Passed > 0 {
+				return l.num(float64(x.Passed)), red, true
+			}
+			return "0", muted, false
+		}
+		return first(x.Signature, "—"), muted, false
 	})
 	p.y += 15
 }

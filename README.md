@@ -140,6 +140,8 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/stats/summary`, `/api/stats/timeseries`, `/api/stats/top` | Genel bakış istatistikleri |
 | `GET /api/threats/top` | Tehdit top-N. Tehdit = `type='utm'`, izin verilen web, DNS ve uygulama kayıtları (sıradan gezinti) hariç |
 | `GET /api/threats/countries` | Saldırı ve engellenen bağlantıların GeoIP ülkeleri: `{"data":{"src":[{"cc","events","blocked"}],"dst":[…]}}`; yerel adresler sayılmaz |
+| `GET /api/threats/users` | En çok tehdit kaydı olan kullanıcılar (adı yoksa yerel adres): `events`, `blocked`, `passed`, `severe`, en sık `signature` |
+| `GET /api/web/people` | Aralıkta kaydı olan kullanıcı ve cihazlar (en çok 500); rapordaki kullanıcı seçicisi kullanır |
 | `GET /api/web/overview` | Web kullanımı: siteler, kullanıcılar, kategoriler, zaman serisi. Parametreler: `kind=web\|dns\|app` (boşsa dolu olan seçilir), `who`, `site`, `cat`, `blocked=1` |
 | `GET /api/web/urls` | En çok açılan tam adresler (en çok 31 gün, `?` sonrası atılır); aynı süzgeçler |
 | `GET /api/bans` | Etkin ve biten engeller, karar bekleyen adresler, kurallar, listelerin son okunuşu |
@@ -273,7 +275,7 @@ Arayüz, güvenlik ürünlerinden (Elastic Security / Kibana Discover, Wazuh, Fo
 
 - **Önem derecesi ölçeği:** kritik, yüksek, orta, düşük ve bilgi. Her yerde aynı renkle gösterilir, rozette nokta ve yazı da bulunur, yani renk tek işaret değildir.
 - **Loglar:** kategori kartları (sayı, değişim, sparkline), fareyle aralık seçilen histogram ve sol alan paneli. Alan panelinde bir değere tıklamak filtreye ekler, Alt+tık hariç tutar. Detay paneli yandan açılır (Tablo / JSON). Sayfalama Önceki/Sonraki ve sayfa numarasıyla yapılır, sayfa başına 25/50/100 satır gösterilir. Toplam yalnızca son 24 saatte ve filtresizken gösterilir. "Dışa Aktar" mevcut filtreyle en çok 10.000 satırı CSV indirir ve iptal edilebilir.
-- **Tehditler:** saldırı özeti (önceki döneme göre değişim), engellenmeyen saldırılar, kaynak → hedef eşleşmeleri, önem derecesi kartları, kaynak ve hedef ülke haritası (GeoIP; dış kaynak yoksa hedef ülkeler gösterilir, ülkeye tıklamak loglara gider), önem derecesine göre zaman çizelgesi (en çok 7 gün; daha uzun aralıkta aksiyon kırılımı) ve sıralı listeler.
+- **Tehditler:** saldırı özeti (önceki döneme göre değişim), engellenmeyen saldırılar, kaynak → hedef eşleşmeleri, önem derecesi kartları, kaynak ve hedef ülke haritası (GeoIP; dış kaynak yoksa hedef ülkeler gösterilir, ülkeye tıklamak loglara gider), önem derecesine göre zaman çizelgesi (en çok 7 gün; daha uzun aralıkta aksiyon kırılımı) en çok tehdit kaydı olan kullanıcılar (kullanıcı adı loglarda yoksa cihaz adı ya da adresi) ve sıralı listeler.
 - **Cihazlar:** durum özeti ve her cihaz için 24 saatlik etkinlik şeridi.
 - **Kütüphaneler:** Tailwind v4 (preflight yok), Radix, Recharts, TanStack Table/Virtual, d3-geo + topojson + world-atlas (harita), react-day-picker, cmdk, sonner, Lucide. ECharts kaldırılmıştır.
 
@@ -294,19 +296,24 @@ Ana sayfa (`/`) koyu tema ağırlıklı bir izleme panosudur:
 
 Genel Bakış sayfası widget'lardan oluşur. Düzen kullanıcıya özeldir ve sunucuda saklanır (`user_prefs` tablosu, anahtar `overview`); bu yüzden hangi tarayıcıdan girilirse girilsin aynı düzen gelir. Kayıtlı düzeni olmayan kullanıcıda varsayılan düzen görünür; bu düzen eski sayfayla aynıdır: Özet kartları, Olay grafiği, "Kaynak IP (trafik)", "Hedef IP (trafik)", "Uygulama" ve "Hedef ülke" listeleri ile Aksiyon dağılımı.
 
-Widget kataloğu (9 tür):
+Widget kataloğu (17 tür; ekleme penceresinde konuya göre gruplanır):
 
 | Widget | Ayarlanabilir seçenekler |
 |---|---|
 | Özet kartları | yok |
-| Olay grafiği | yok |
+| Olay grafiği | görünüm ve seriler grafiğin üstünden seçilir |
 | En çok listesi | boyut (`srcip`, `dstip`, `app`, `appcat`, `srccountry`, `dstcountry`, `action`, `type`, `subtype`, `devid`, `vd`), ölçü (`logs`, `sessions`, `bytes`), adet (5/10/20) |
 | Aksiyon dağılımı | yok |
 | Tehditler | boyut (`signature`, `srcip`, `dstip`, `severity`, `subtype`), adet (5/10/20) |
+| Web kullanımı | siteler, kullanıcılar ya da kategoriler; adet (5/10/20) |
+| Tehdit üreten kullanıcılar, Açık anomaliler, Riskli adresler, Etkin engeller | adet (5/10/20) |
+| Saldırı özeti, Tehdit haritası, Tehdit zaman çizelgesi | yok |
 | Log kategorileri | yok |
 | Cihazlar | yok |
 | Sistem durumu | yok |
 | Son loglar | adet (10/20) |
+
+**Olay grafiği:** varsayılan görünüm sonuçtur (izin verilen, engellenen, sistem olayları). Üstteki seçiciyle eylem, log türü ya da cihaza göre bakılabilir; bu görünümlerde en çok görülen 5 öğe açıktır, kalanı "Diğer" olarak toplanır. Öğeler düğmelerinden açılıp kapatılır; seçim tarayıcıda saklanır.
 
 **Düzenleme modu:** sayfa başlığındaki "Düzenle" düğmesi modu açar. Her widget'ta sürükleme tutamacı, "Yukarı taşı", "Aşağı taşı", "Genişlik" (4, 6 veya 12 sütun), "Ayarlar" (başlık ve widget seçenekleri) ve "Kaldır" denetimleri çıkar. Üstteki çubukta "Widget ekle" (en çok 30 widget), "Varsayılana dön" (onay ister; kayıtlı düzeni siler), "Vazgeç" ve "Kaydet" düğmeleri bulunur. Değişiklikler "Kaydet"e basılana kadar yalnız tarayıcıdadır; kayıt başarısızsa çubukta "Düzen kaydedilemedi: ..." görünür. Düzen yalnız oturumdaki kullanıcıya aittir: istek başka kullanıcıyı adlandıramaz (`/api/me/prefs/overview`). Kullanıcı silinince düzeni de silinir; bu temizlik başarısız olursa yalnız günlüğe yazılır ("kullanıcı tercihleri silinemedi"), silme isteği başarılı sayılır.
 
@@ -359,9 +366,9 @@ Ayarlar: `anomaly.enabled`, `anomaly.sensitivity`. Yüksek ve kritik bulgular `a
 
 ## Raporlar
 
-Raporlar sayfası, seçilen loglardan grafikli PDF üretir. Loglar sayfasındaki "Rapor oluştur" geçerli süzgeci taşır. PDF, Go içinde çizilir (`backend/internal/report`, gömülü Inter yazı tipi, SIL OFL 1.1); tarayıcı ya da dış servis gerekmez. Anomaliler bölümü cihaz geneline aittir, log süzgecinden etkilenmez.
+Raporlar sayfası grafikli PDF üretir. Önce rapor seçilir (yönetici özeti, güvenlik, web kullanımı, kullanıcı raporu, tam rapor), sonra dönem. Log süzgeci, bölümler, başlık ve dil "Gelişmiş" altındadır. **Kullanıcı raporu** tek kişi ya da cihaz içindir: hesap bilgileri, gezdiği siteler ve tam adresler, uygulamalar, yoğun olduğu saatler ve tehdit kayıtları (`who` parametresi; kullanıcı adı ya da IP). Web kullanımı sayfasında kişi seçiliyken "Bu kullanıcının raporu" bağlantısı da aynı rapora gider. Loglar sayfasındaki "Rapor oluştur" geçerli süzgeci taşır. PDF, Go içinde çizilir (`backend/internal/report`, gömülü Inter yazı tipi, SIL OFL 1.1); tarayıcı ya da dış servis gerekmez. Anomaliler bölümü cihaz geneline aittir, log süzgecinden etkilenmez.
 
-Seçilebilen bölümler: özet, öneriler, zaman çizelgesi, yoğunluk haritası, dağılım, cihazlar, en aktif adresler, uygulamalar, web kullanımı, kullanıcılar, tehditler (ülkeler ve saldırgan-hedef eşleşmeleriyle), engellenen portlar, anomaliler, engellenen adresler, yönetici etkinliği ve log kayıtları. Bölümleri önceden seçilmiş zamanlanmış raporlar yeni bölümleri kendiliğinden almaz; raporu düzenleyip ekleyin.
+Seçilebilen bölümler: kullanıcı bilgileri (yalnız kullanıcı raporunda), en çok açılan adresler, özet, öneriler, zaman çizelgesi, yoğunluk haritası, dağılım, cihazlar, en aktif adresler, uygulamalar, web kullanımı, kullanıcılar, tehditler (ülkeler ve saldırgan-hedef eşleşmeleriyle), engellenen portlar, anomaliler, engellenen adresler, yönetici etkinliği ve log kayıtları. Bölümleri önceden seçilmiş zamanlanmış raporlar yeni bölümleri kendiliğinden almaz; raporu düzenleyip ekleyin.
 
 Zamanlanmış raporlar e-posta kanalının SMTP ayarlarıyla gönderilir ve uyarı dizinindeki `reports.json` dosyasında tutulur. Saatler `DEVICE_DEFAULT_TZ` dilimindedir. Başarısız gönderim 24 saat boyunca 15 dakikada bir yeniden denenir.
 

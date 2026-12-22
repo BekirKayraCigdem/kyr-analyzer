@@ -44,6 +44,13 @@ func (f *fakeStore) WebTop(ctx context.Context, q store.WebQuery, dim string, _ 
 func (f *fakeStore) WebSeries(ctx context.Context, _ store.WebQuery, _ time.Duration) ([]store.WebPoint, error) {
 	return []store.WebPoint{{T: fixedNow, Count: 3}}, f.wait(ctx)
 }
+func (f *fakeStore) WebPeople(ctx context.Context, _ query.Filter, _ int) ([]store.WebRow, error) {
+	return []store.WebRow{{Key: "ayse", Count: 9, IPs: []string{"10.0.0.5"}}}, f.wait(ctx)
+}
+func (f *fakeStore) ThreatUsers(ctx context.Context, q query.Filter, src query.Source, _ int) ([]store.ThreatUser, error) {
+	f.gotF, f.gotSrc = q, src
+	return []store.ThreatUser{{Key: "ayse", Events: 7, Blocked: 6, Signature: "TikTok"}}, f.wait(ctx)
+}
 func (f *fakeStore) WebURLs(ctx context.Context, _ store.WebQuery, _ int) ([]store.WebURL, error) {
 	return []store.WebURL{{URL: "ornek.com/a", Count: 2}}, f.wait(ctx)
 }
@@ -99,7 +106,13 @@ func TestWebAndCountries(t *testing.T) {
 	if w := e.do("GET", "/api/threats/countries", "", "", ck); !strings.Contains(w.Body.String(), `"dst":[{"cc":"DS","events":4,"blocked":3}]`) {
 		t.Error(w.Body)
 	}
-	for _, p := range []string{"/api/web/overview", "/api/web/urls", "/api/threats/countries", "/api/bans", "/api/directory"} {
+	if w := e.do("GET", "/api/threats/users?range=x", "", "", ck); !strings.Contains(w.Body.String(), `"key":"ayse"`) || !strings.Contains(w.Body.String(), `"signature":"TikTok"`) {
+		t.Error(w.Body)
+	}
+	if w := e.do("GET", "/api/web/people", "", "", ck); !strings.Contains(w.Body.String(), `"ips":["10.0.0.5"]`) {
+		t.Error(w.Body)
+	}
+	for _, p := range []string{"/api/threats/users", "/api/web/people", "/api/web/overview", "/api/web/urls", "/api/threats/countries", "/api/bans", "/api/directory"} {
 		if w := e.do("GET", p, "", "", nil); w.Code != 401 {
 			t.Errorf("oturumsuz %s: %d", p, w.Code)
 		}

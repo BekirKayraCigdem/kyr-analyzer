@@ -17,6 +17,10 @@ function setup(o: { url?: string; role?: string; schedules?: Schedule[]; email?:
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.startsWith("/api/web/people")) return env([
+        { key: "ayse", name: "Ayşe Yılmaz", department: "BT", host: "", ips: ["10.0.0.5"], last: 1 },
+        { key: "10.0.0.7", name: "", department: "", host: "pc7", ips: ["10.0.0.7"], last: 1 },
+      ]);
       if (url === "/api/auth/me") return env({ username: "u", role: o.role ?? "yonetici" });
       if (url.startsWith("/api/logs/count")) return env({ total: 57293 });
       if (url.startsWith("/api/reports/pdf")) return o.pdf?.() ?? new Response("%PDF-", { headers: { "Content-Disposition": 'attachment; filename="kyr-rapor-1.pdf"' } });
@@ -66,6 +70,39 @@ describe("Raporlar", () => {
     expect(Number(p.get("to")) - Number(p.get("from"))).toBe(7 * 86_400_000);
   });
 
+  it("kullanıcı raporu: kişi aranıp seçilir, istek ve sayım ona göre süzülür", async () => {
+    const calls = setup();
+    fireEvent.click(screen.getByRole("button", { name: /Kullanıcı raporu/ }));
+    expect(screen.getByText("Önce bir kullanıcı seçin.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "PDF indir" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: /pc7/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Kullanıcı ara"), { target: { value: "yılmaz" } });
+    expect(screen.queryByRole("button", { name: /pc7/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Ayşe Yılmaz/ }));
+    expect(screen.getByTestId("report-user")).toHaveTextContent("Ayşe Yılmaz");
+    expect(screen.getByText("Kullanıcı Raporu: Ayşe Yılmaz")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "PDF indir" }));
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/reports/pdf"))).toBe(true));
+    const p = q(calls.find((c) => c.url.startsWith("/api/reports/pdf"))!.url);
+    expect([p.get("who"), p.get("sections")]).toEqual(["ayse", "profile,summary,trend,heatmap,apps,web,urls,threats"]);
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/logs/count") && c.url.includes("who=ayse"))).toBe(true));
+    // Başka rapora geçince kişi süzgeci sessizce taşınmaz.
+    fireEvent.click(screen.getByRole("button", { name: /Tam rapor/ }));
+    fireEvent.click(screen.getByRole("button", { name: "PDF indir" }));
+    await waitFor(() => expect(calls.filter((c) => c.url.startsWith("/api/reports/pdf"))).toHaveLength(2));
+    const full = q(calls.filter((c) => c.url.startsWith("/api/reports/pdf"))[1].url);
+    expect([full.get("who"), full.get("sections")!.includes("profile")]).toEqual([null, false]);
+  });
+
+  it("listede olmayan hesap yazılarak seçilebilir; bağlantıdaki kişi hazır gelir", async () => {
+    setup({ url: "/reports?range=7d&tpl=user&who=ayse" });
+    await waitFor(() => expect(screen.getByTestId("report-user")).toHaveTextContent("BT"));
+    fireEvent.click(screen.getByRole("button", { name: "Değiştir" }));
+    fireEvent.change(await screen.findByLabelText("Kullanıcı ara"), { target: { value: "Mehmet.K" } });
+    fireEvent.click(screen.getByRole("button", { name: "“Mehmet.K” için hazırla" }));
+    expect(screen.getByTestId("report-user")).toHaveTextContent("mehmet.k");
+  });
+
   it("sunucu hatasını gösterir ve düğmeyi yeniden açar", async () => {
     setup({ pdf: () => new Response(JSON.stringify({ error: "too many reports are being generated, try again shortly" }), { status: 429 }) });
     fireEvent.click(screen.getByRole("button", { name: "PDF indir" }));
@@ -78,7 +115,8 @@ describe("Raporlar", () => {
     setup();
     fireEvent.click(screen.getByRole("button", { name: "Yeni sekmede önizle" }));
     expect(String(open.mock.calls[0][0])).toContain("/api/reports/pdf?");
-    for (const b of within(screen.getByRole("group", { name: "Bölümler" })).getAllByRole("checkbox")) fireEvent.click(b);
+    fireEvent.click(screen.getByText("Gelişmiş"));
+    for (const b of within(screen.getByRole("group", { name: "Bölümler" })).getAllByRole("checkbox", { checked: true })) fireEvent.click(b);
     expect(screen.getByText("En az bir bölüm seçin.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "PDF indir" })).toBeDisabled();
   });

@@ -22,7 +22,7 @@ export function countryLogsLink(global: URLSearchParams, side: Side, cc: string)
 
 // Saldırı ülkeleri: tehdit ve engellenen bağlantı kayıtlarındaki dış adresler. Kaynakta dış adres yoksa
 // (yalnız iç ağdan çıkan bağlantılar engellenmişse) hedef ülkeler gösterilir.
-export function ThreatMap() {
+export function ThreatMap({ title }: { title?: string }) {
   const { t, lang } = useT();
   const navigate = useNavigate();
   const { filter } = useGlobalFilter();
@@ -36,7 +36,7 @@ export function ThreatMap() {
   const onSelect = useCallback((cc: string) => navigate(countryLogsLink(filterToSearch(filter), side, cc)), [navigate, filter, side]);
   return (
     <Panel
-      title={t(`threats.map.${side}`)}
+      title={title ?? t(`threats.map.${side}`)}
       testId="threat-map"
       q={q}
       empty={rows.length === 0}

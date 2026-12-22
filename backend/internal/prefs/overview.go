@@ -47,9 +47,14 @@ type optSpec struct {
 }
 
 var widgetTypes = map[string]optSpec{
-	"kpis": {}, "events": {}, "actions": {}, "logtabs": {}, "devices": {}, "system": {},
+	"kpis": {}, "events": {}, "actions": {}, "logtabs": {}, "devices": {}, "system": {}, "map": {}, "attacks": {}, "timeline": {},
 	"top":     {strs: map[string][]string{"dim": topDims, "metric": metrics}, nums: map[string][]int{"limit": limits}},
 	"threats": {strs: map[string][]string{"dim": thrDims}, nums: map[string][]int{"limit": limits}},
+	"web":     {strs: map[string][]string{"dim": {"site", "who", "cat"}}, nums: map[string][]int{"limit": limits}},
+	"people":  {nums: map[string][]int{"limit": limits}},
+	"risk":    {nums: map[string][]int{"limit": limits}},
+	"anoms":   {nums: map[string][]int{"limit": limits}},
+	"bans":    {nums: map[string][]int{"limit": limits}},
 	"recent":  {nums: map[string][]int{"limit": recLimit}},
 }
 

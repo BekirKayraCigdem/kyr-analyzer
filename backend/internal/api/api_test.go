@@ -663,6 +663,9 @@ func TestTimeseries_SeverityGuards(t *testing.T) {
 			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body)
 		}
 	}
+	if w := e.do("GET", "/api/stats/timeseries?group=severity&threats=1&"+rangeQ(time.Hour), "", "", ck); w.Code != 200 {
+		t.Errorf("threats=1 (Tehditler sayfası): %d %s", w.Code, w.Body)
+	}
 	if w := e.do("GET", "/api/stats/timeseries?group=severity&type=utm&"+rangeQ(7*24*time.Hour), "", "", ck); w.Code != 200 {
 		t.Errorf("7 gün: %d %s", w.Code, w.Body)
 	}

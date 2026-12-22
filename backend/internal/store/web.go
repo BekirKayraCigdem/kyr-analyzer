@@ -48,7 +48,8 @@ type WebPoint struct {
 }
 
 const (
-	siteOf  = "if(cutToFirstSignificantSubdomain(%[1]s) = '', %[1]s, cutToFirstSignificantSubdomain(%[1]s))"
+	// IP adresleri alan adı gibi kısaltılmaz ("1.1.1.187" → "1.187" olmasın).
+	siteOf  = "if(isIPv4String(%[1]s) OR isIPv6String(%[1]s) OR cutToFirstSignificantSubdomain(%[1]s) = '', %[1]s, cutToFirstSignificantSubdomain(%[1]s))"
 	rawUser = "lowerUTF8(if(user != '', user, extra['unauthuser']))"
 )
 
@@ -137,6 +138,27 @@ func (r *Reader) WebTop(ctx context.Context, q WebQuery, dim string, byBytes boo
 		var x WebRow
 		if err := rows.Scan(&x.Key, &x.Count, &x.Blocked, &x.Users, &x.Sites, &x.Sent, &x.Rcvd, &x.Last, &x.Cat, &x.IPs); err != nil {
 			return nil, fmt.Errorf("web tarama: %w", err)
+		}
+		x.Last = x.Last.UTC()
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// WebPeople aralıkta kaydı olan kullanıcı ve adreslerdir (bütün kaynaklar), en etkin önce.
+func (r *Reader) WebPeople(ctx context.Context, f query.Filter, limit int) ([]WebRow, error) {
+	w, args := WebQuery{F: f}.where()
+	rows, err := r.conn.Query(ctx, "SELECT "+webWho+" AS k, sumIf(cnt, kind != 'traffic'), sumIf(cnt, kind != 'traffic' AND action IN "+blockedActions+"), sum(sent_bytes), sum(rcvd_bytes), max(hour), groupUniqArray(3)("+ipText("srcip")+
+		") FROM web_1h WHERE kind != ? AND "+w[len("kind = ? AND "):]+" AND (user != '' OR "+privateIP("srcip")+") GROUP BY k ORDER BY any(user) = '', sum(cnt) DESC, k LIMIT ?", append(args, limit)...)
+	if err != nil {
+		return nil, fmt.Errorf("kullanıcı listesi: %w", err)
+	}
+	defer rows.Close()
+	var out []WebRow
+	for rows.Next() {
+		var x WebRow
+		if err := rows.Scan(&x.Key, &x.Count, &x.Blocked, &x.Sent, &x.Rcvd, &x.Last, &x.IPs); err != nil {
+			return nil, err
 		}
 		x.Last = x.Last.UTC()
 		out = append(out, x)

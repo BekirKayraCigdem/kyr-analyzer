@@ -147,8 +147,8 @@ func Render(w io.Writer, d *Data) error {
 		sec  string
 		draw func()
 	}{
-		{SecSummary, p.summary}, {SecAdvice, p.advice}, {SecTrend, p.trend}, {SecHeatmap, p.heatmap}, {SecBreakdown, p.breakdown}, {SecDevices, p.devices},
-		{SecTalkers, p.talkers}, {SecApps, p.apps}, {SecWeb, p.web}, {SecUsers, p.users}, {SecThreats, func() { p.threats(); p.threatDetail() }},
+		{SecProfile, p.profile}, {SecSummary, p.summary}, {SecAdvice, p.advice}, {SecTrend, p.trend}, {SecHeatmap, p.heatmap}, {SecBreakdown, p.breakdown}, {SecDevices, p.devices},
+		{SecTalkers, p.talkers}, {SecApps, p.apps}, {SecWeb, p.web}, {SecURLs, p.urls}, {SecUsers, p.users}, {SecThreats, func() { p.threats(); p.badUsers(); p.threatDetail() }},
 		{SecPorts, p.ports}, {SecAnomalies, p.anomalies}, {SecBans, p.bans}, {SecAdmin, p.admin}, {SecLogs, p.logs},
 	} {
 		if d.Spec.has(s.sec) {
@@ -161,6 +161,9 @@ func Render(w io.Writer, d *Data) error {
 func (p *pdf) title() string {
 	if p.d.Spec.Title != "" {
 		return p.d.Spec.Title
+	}
+	if u := p.d.Person; u != nil {
+		return p.l.t("title.who") + ": " + u.label()
 	}
 	return p.l.t("title")
 }
@@ -271,6 +274,9 @@ func (p *pdf) filterText() string {
 			op = " ≠ "
 		}
 		s = append(s, k+op+strings.Join(v, ", "))
+	}
+	if f.Who != "" {
+		s = append(s, p.l.t("col.user")+": "+f.Who)
 	}
 	add("type", f.Types, false)
 	add("action", f.Actions, false)

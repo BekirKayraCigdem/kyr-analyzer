@@ -53,6 +53,8 @@ type Store interface {
 	WebBytes(ctx context.Context, q store.WebQuery) (map[string]uint64, error)
 	ThreatTotals(ctx context.Context, f query.Filter, src query.Source) (store.ThreatTotals, error)
 	ThreatFlows(ctx context.Context, f query.Filter, src query.Source, passedOnly bool, limit int) ([]store.ThreatFlow, error)
+	ThreatUsers(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatUser, error)
+	WebPeople(ctx context.Context, f query.Filter, limit int) ([]store.WebRow, error)
 	ThreatIPs(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatIP, error)
 	TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error)
 }
@@ -218,6 +220,8 @@ func NewRouter(o Options) http.Handler {
 	route("PATCH", "/api/anomalies/{id}", hf(s.anomalyPatch), adminOnly)
 	route("GET", "/api/threats/overview", hf(s.threatsOverview), authed)
 	route("GET", "/api/threats/countries", hf(s.threatCountries), authed)
+	route("GET", "/api/threats/users", hf(s.threatUsers), authed)
+	route("GET", "/api/web/people", hf(s.webPeople), authed)
 	route("GET", "/api/web/overview", hf(s.webOverview), authed)
 	route("GET", "/api/web/urls", hf(s.webURLs), authed)
 	route("GET", "/api/bans", hf(s.bansGet), authed)

@@ -133,6 +133,61 @@ func TestThreatCountries(t *testing.T) {
 	}
 }
 
+func TestPeople(t *testing.T) {
+	conn, ctx := migrated(t)
+	at := time.Now().UTC().Truncate(time.Hour).Add(-30 * time.Minute)
+	var logs []model.Log
+	add := func(user, src, sub, act, sev, app, host string) {
+		logs = append(logs, model.Log{Ts: at, ReceivedAt: at, DevID: "FG1", Type: "utm", Subtype: sub, Action: act, Severity: sev, App: app, Hostname: host, User: user,
+			SrcIP: netip.MustParseAddr(src), DstIP: netip.MustParseAddr("93.184.216.34")})
+	}
+	add("AYSE", "10.0.0.5", "app-ctrl", "block", "", "TikTok", "")
+	add("ayse", "10.0.0.6", "app-ctrl", "block", "", "TikTok", "")
+	add("ayse", "10.0.0.5", "ips", "detected", "critical", "", "")
+	add("", "10.0.0.7", "webfilter", "blocked", "", "", "192.0.1.187")
+	add("", "10.0.0.7", "webfilter", "passthrough", "", "", "192.0.1.187")
+	add("", "93.184.216.99", "ips", "dropped", "high", "", "") // dış saldırgan kullanıcı değildir
+	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(conn)
+	f := query.Snap(query.Filter{From: at, To: at.Add(time.Minute)}, query.Hour)
+	check := func() {
+		t.Helper()
+		for _, src := range []query.Source{query.Raw, query.Hour} {
+			l, err := r.ThreatUsers(ctx, f, src, 10)
+			if err != nil || len(l) != 2 {
+				t.Fatalf("%v: %+v %v", src, l, err)
+			}
+			a, b := l[0], l[1]
+			if a.Key != "ayse" || a.Events != 3 || a.Blocked != 2 || a.Passed != 1 || a.Severe != 1 || a.Signature != "TikTok" || len(a.IPs) != 2 || b.Key != "10.0.0.7" || b.Events != 1 {
+				t.Errorf("%v: %+v", src, l)
+			}
+		}
+	}
+	check()
+	s, err := r.WebTop(ctx, WebQuery{F: f, Kind: WebFilter}, "site", false, 5)
+	if err != nil || len(s) != 1 || s[0].Key != "192.0.1.187" { // IP adresi "1.187" olarak kısaltılmaz
+		t.Errorf("site: %+v %v", s, err)
+	}
+	p, err := r.WebPeople(ctx, f, 5)
+	if err != nil || len(p) != 1 || p[0].Key != "10.0.0.7" || p[0].Count != 2 {
+		t.Errorf("kişiler: %+v %v", p, err)
+	}
+	wf := f
+	wf.Who = "ayse"
+	if s, err := r.Summary(ctx, wf, query.Raw); err != nil || s.Logs != 3 {
+		t.Errorf("kullanıcı süzgeci: %+v %v", s, err)
+	}
+	if err := conn.Exec(ctx, "ALTER TABLE schema_migrations DELETE WHERE version LIKE '0025%' SETTINGS mutations_sync = 2"); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := Migrate(ctx, conn, migrations.FS); err != nil || len(done) != 1 {
+		t.Fatalf("yeniden=%v %v", done, err)
+	}
+	check()
+}
+
 func TestBrowsingIsNotThreat(t *testing.T) {
 	conn, ctx := migrated(t)
 	at := time.Now().UTC().Truncate(time.Hour).Add(-30 * time.Minute)

@@ -222,6 +222,72 @@ func (s *server) webURLs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, analytic(q.F, query.Raw, 0, out))
 }
 
+// webPeople rapor ve süzgeç seçicisi için kullanıcı listesidir.
+func (s *server) webPeople(w http.ResponseWriter, r *http.Request) {
+	q, err := s.webQuery(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	ctx, cancel := s.ctx(r)
+	defer cancel()
+	l, err := s.Store.WebPeople(ctx, q.F, 500)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]webUserJSON, 0, len(l))
+	for _, x := range l {
+		out = append(out, s.webUser(x))
+	}
+	writeJSON(w, http.StatusOK, analytic(q.F, query.Hour, 0, out))
+}
+
+type threatUserJSON struct {
+	Key        string   `json:"key"`
+	Name       string   `json:"name"`
+	Department string   `json:"department"`
+	Host       string   `json:"host"`
+	IPs        []string `json:"ips"`
+	Events     uint64   `json:"events"`
+	Blocked    uint64   `json:"blocked"`
+	Passed     uint64   `json:"passed"`
+	Severe     uint64   `json:"severe"`
+	Signature  string   `json:"signature"`
+	Signatures uint64   `json:"signatures"`
+	Last       int64    `json:"last"`
+}
+
+// threatUsers en çok tehdit kaydı olan kullanıcılardır.
+func (s *server) threatUsers(w http.ResponseWriter, r *http.Request) {
+	now := s.Now()
+	f, err := query.Parse(r.URL.Query(), now)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	limit, err := parseLimit(r, 10)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	src := query.ChooseTop(f, now, false)
+	f = query.Snap(f, src)
+	ctx, cancel := s.ctx(r)
+	defer cancel()
+	l, err := s.Store.ThreatUsers(ctx, f, src, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]threatUserJSON, 0, len(l))
+	for _, x := range l {
+		u := s.webUser(store.WebRow{Key: x.Key, IPs: x.IPs})
+		out = append(out, threatUserJSON{x.Key, u.Name, u.Department, u.Host, u.IPs, x.Events, x.Blocked, x.Passed, x.Severe, x.Signature, x.Signatures, ms(x.Last)})
+	}
+	writeJSON(w, http.StatusOK, analytic(f, src, 0, out))
+}
+
 type countryJSON struct {
 	CC      string `json:"cc"`
 	Events  uint64 `json:"events"`

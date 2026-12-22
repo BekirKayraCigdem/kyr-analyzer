@@ -77,13 +77,20 @@ func (f *fakeSource) AdminActivity(context.Context, query.Filter, int) ([]store.
 func (f *fakeSource) WebKinds(context.Context, query.Filter) (map[string]uint64, error) {
 	return map[string]uint64{"web": 10, "dns": 5, "traffic": 3}, nil
 }
+func (f *fakeSource) WebURLs(context.Context, store.WebQuery, int) ([]store.WebURL, error) {
+	return []store.WebURL{{URL: "ornek.com/spor", Count: 5, Users: 1}, {URL: "ornek.com/x", Count: 1, Blocked: 1}}, nil
+}
+func (f *fakeSource) ThreatUsers(context.Context, query.Filter, query.Source, int) ([]store.ThreatUser, error) {
+	f.calls = append(f.calls, "threatusers")
+	return []store.ThreatUser{{Key: "ayse", Events: 9, Blocked: 8, Passed: 1, Signature: "TikTok"}, {Key: "10.0.0.9", Events: 2}}, nil
+}
 func (f *fakeSource) WebTotals(context.Context, store.WebQuery) (store.WebRow, error) {
 	return store.WebRow{Count: 10, Sites: 2, Users: 1}, nil
 }
 func (f *fakeSource) WebTop(_ context.Context, q store.WebQuery, dim string, _ bool, _ int) ([]store.WebRow, error) {
 	f.calls = append(f.calls, "web:"+q.Kind+":"+dim)
 	key := map[string]string{"site": "ornek.com", "who": "ayse", "cat": "News"}[dim]
-	return []store.WebRow{{Key: key, Count: 7, Blocked: 1, Users: 1, Sites: 2, Sent: 1000, Rcvd: 5000, Cat: "News"}}, nil
+	return []store.WebRow{{Key: key, Count: 7, Blocked: 1, Users: 1, Sites: 2, Sent: 1000, Rcvd: 5000, Cat: "News", IPs: []string{"10.0.0.5"}, Last: now}}, nil
 }
 
 var extra = Extra{
@@ -146,6 +153,37 @@ func TestCollectAndRender(t *testing.T) {
 		if !bytes.HasPrefix(b.Bytes(), []byte("%PDF-")) || !bytes.Contains(b.Bytes()[b.Len()-10:], []byte("%%EOF")) {
 			t.Fatal("PDF değil")
 		}
+	}
+}
+
+func TestUserReport(t *testing.T) {
+	src := &fakeSource{oldest: now.AddDate(0, 0, -30), rows: 5}
+	sp, err := ParseSpec(url.Values{"who": {"AYSE"}, "from": {"1797750000000"}, "to": {"1797900000000"}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := Collect(context.Background(), src, extra, sp, now, ist, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Person == nil || d.Person.Name != "Ayşe Yılmaz" || d.Person.Bytes != 6000 || d.Person.IPs[0] != "10.0.0.5" {
+		t.Fatalf("kişi: %+v", d.Person)
+	}
+	// 10.0.0.9'un anomalisi ve başkalarının engelleri bu kişinin raporuna girmez.
+	if len(d.Anomalies) != 0 || d.Risk != 0 || len(d.Bans) != 0 || len(d.BadUsers) != 0 {
+		t.Errorf("başkasının kaydı: %d anomali, %d engel, %d kullanıcı", len(d.Anomalies), len(d.Bans), len(d.BadUsers))
+	}
+	for _, q := range src.sums {
+		if q.Who != "ayse" {
+			t.Errorf("süzülmemiş özet: %+v", q)
+		}
+	}
+	var b bytes.Buffer
+	if err := Render(&b, d); err != nil {
+		t.Fatal(err)
+	}
+	if p := os.Getenv("KYR_REPORT_OUT"); p != "" {
+		_ = os.WriteFile(p+"user.pdf", b.Bytes(), 0o600)
 	}
 }
 

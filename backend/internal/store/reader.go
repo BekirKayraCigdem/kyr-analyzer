@@ -103,6 +103,10 @@ func buildWhere(f query.Filter, src query.Source, stats bool) (string, []any, er
 			args = append(args, l.vals)
 		}
 	}
+	if f.Who != "" {
+		conds = append(conds, "if("+rawUser+" != '', "+rawUser+", "+ipText("srcip")+") = ?")
+		args = append(args, f.Who)
+	}
 	if f.Threats {
 		conds = append(conds, threatCond)
 	}

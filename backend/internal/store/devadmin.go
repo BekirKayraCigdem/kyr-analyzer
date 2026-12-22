@@ -111,7 +111,7 @@ func (d *DeviceAdmin) Delete(ctx context.Context, devid string) error {
 }
 
 // purgeTables devid'e göre temizlenen veri tablolarıdır (sabit; SQL'e gömülür).
-var purgeTables = []string{"logs", "events_1m", "events_1h", "apps_1h", "countries_1h", "threats_1h", "ips_1h", "ips_1d", "web_1h"}
+var purgeTables = []string{"logs", "events_1m", "events_1h", "apps_1h", "countries_1h", "threats_1h", "ips_1h", "ips_1d", "web_1h", "threat_users_1h"}
 
 // Purge cihazın log ve özet verisini hafif DELETE ile siler (§7.1; asenkron). Hafif
 // DELETE yalnız _row_exists maskesini yazar; klasik ALTER ... DELETE her parçanın tüm

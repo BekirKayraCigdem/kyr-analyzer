@@ -38,11 +38,12 @@ type Filter struct {
 	Devids, VDs, Types, Actions []string
 	Fields                      []FieldCond
 	Q                           string
-	Threats                     bool // yalnız tehdit kayıtları (threats=1): izin verilen web/DNS/uygulama kayıtları hariç utm
+	Who                         string // kullanıcı (küçük harf); adı yoksa kaynak adres
+	Threats                     bool   // yalnız tehdit kayıtları (threats=1): izin verilen web/DNS/uygulama kayıtları hariç utm
 }
 
 // RawOnly rollup tablolarıyla karşılanamayan (ham tablo gerektiren) filtre mi.
-func (f Filter) RawOnly() bool { return len(f.Fields) > 0 || f.Q != "" }
+func (f Filter) RawOnly() bool { return len(f.Fields) > 0 || f.Q != "" || f.Who != "" }
 
 type fieldKind int
 
@@ -127,6 +128,9 @@ func Parse(v url.Values, now time.Time) (Filter, error) {
 	f.Types = v["type"]
 	f.Actions = v["action"]
 	f.Threats = v.Get("threats") == "1"
+	if f.Who = strings.ToLower(strings.TrimSpace(v.Get("who"))); len(f.Who) > maxQLen {
+		return f, errf("value is too long")
+	}
 
 	for _, raw := range v["f"] {
 		if err := f.addField(raw); err != nil {

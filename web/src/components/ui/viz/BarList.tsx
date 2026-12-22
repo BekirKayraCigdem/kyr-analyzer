@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { cn } from "../../../lib/cn";
 
 export type BarListItem = {
+  id?: string; // adlar aynı olabiliyorsa ayırt edici anahtar
   name: string;
   value: number;
   href?: string;
@@ -40,7 +41,7 @@ export function BarList({
         );
         const cls = "flex min-w-0 items-center gap-2 text-sm text-fg";
         return (
-          <li key={d.name} className="flex items-center justify-between gap-3">
+          <li key={d.id ?? d.name} className="flex items-center justify-between gap-3">
             <div className="relative flex h-7 min-w-0 flex-1 items-center">
               <div aria-hidden className={cn("absolute inset-y-0 left-0 rounded-[4px]", color)} style={{ width: `${d.pct}%` }} />
               <div className="relative min-w-0 px-2">

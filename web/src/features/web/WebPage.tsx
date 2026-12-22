@@ -22,6 +22,7 @@ import { downloadText, toCsv } from "../../lib/csv";
 import { formatBytes, formatCount, formatDateTime, formatInt } from "../../lib/format";
 import { filterToSearch } from "../../lib/filter";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
+import { userLabel } from "../../lib/users";
 import { isValidIp } from "../ip/useIpCard";
 import { IpLink } from "../ip/IpLink";
 import { LOG_CLI, type WebKind, type WebOverview, type WebUrl, type WebUser } from "./web";
@@ -34,12 +35,6 @@ const linkCls = "border-0 bg-transparent p-0 text-left text-sm font-medium text-
 
 function Blocked({ n }: { n: number }) {
   return <TableCell className={n > 0 ? "num text-right text-danger-text" : "num text-right text-muted"}>{formatCount(n)}</TableCell>;
-}
-
-export function userLabel(u: Pick<WebUser, "key" | "name" | "host">): { title: string; sub: string } {
-  if (u.name) return { title: u.name, sub: [u.key, u.host].filter(Boolean).join(" · ") };
-  if (u.host && isValidIp(u.key)) return { title: u.host, sub: u.key };
-  return { title: u.key, sub: u.host };
 }
 
 function Urls({ params }: { params: Record<string, string> }) {
@@ -99,8 +94,6 @@ export function WebPage() {
   const { t } = useT();
   const [params, setParams] = useSearchParams();
   const { filter } = useGlobalFilter();
-  const report = filterToSearch(filter);
-  report.set("tpl", "web");
   const tab: Tab = TABS.find((x) => x === params.get("tab")) ?? "sites";
   const set = (o: Record<string, string | null>) =>
     setParams((p) => {
@@ -121,6 +114,9 @@ export function WebPage() {
   const none = !!d && sources.length === 0 && !traffic;
   const hasUser = (d?.users ?? []).some((u) => !isValidIp(u.key));
   const who = params.get("who");
+  const report = filterToSearch(filter);
+  report.set("tpl", "user");
+  if (who) report.set("who", who);
   const chip = (k: (typeof FILTERS)[number]) => {
     const v = params.get(k);
     if (!v) return null;
@@ -160,7 +156,12 @@ export function WebPage() {
           <StatCard icon={Ban} label={t("web.blocked")} value={d ? formatCount(d.totals.blocked) : "–"} />
         </div>
         {who && d?.identity && (
-          <Panel title={d.identity.name || d.identity.host || who} testId="web-identity" bodyClassName="grid gap-4 p-4 md:grid-cols-2">
+          <Panel title={d.identity.name || d.identity.host || who} testId="web-identity" aside={
+            <Link to={`/reports?${report.toString()}`} className="inline-flex items-center gap-1.5 text-sm">
+              <FileText size={14} aria-hidden="true" />
+              {t("web.userReport")}
+            </Link>
+          } bodyClassName="grid gap-4 p-4 md:grid-cols-2">
             <dl className="m-0 grid grid-cols-[auto_1fr] content-start gap-x-4 gap-y-1 text-sm">
               {([["web.account", who], ["web.dept", d.identity.department], ["web.titleCol", d.identity.title], ["web.mail", d.identity.mail], ["web.host", d.identity.host]] as const)
                 .filter(([, v]) => v)
@@ -220,6 +221,19 @@ export function WebPage() {
               </Table>
             </Panel>
             <div className="grid gap-4">
+              {!who && (
+                <Panel
+                  title={t("web.topUsers")}
+                  testId="web-top-users"
+                  {...panel}
+                  bodyClassName="p-4 pt-3"
+                  empty={!d?.users.length}
+                  emptyText={t(filtered ? "web.noMatch" : "web.noVisits")}
+                  aside={<Button variant="ghost" size="sm" onClick={() => set({ tab: "users" })}>{t("web.allUsers")}</Button>}
+                >
+                  <BarList aria-label={t("web.topUsers")} valueFormatter={formatCount} data={(d?.users ?? []).slice(0, 10).map((u) => ({ id: u.key, name: userLabel(u).title, value: u.count, onClick: () => set({ who: u.key }) }))} />
+                </Panel>
+              )}
               <Panel title={t("web.cats")} testId="web-cats" {...panel} bodyClassName="p-4 pt-3" empty={!d?.cats.length} emptyText={t("web.noCats")}>
                 <BarList aria-label={t("web.cats")} valueFormatter={formatCount} data={(d?.cats ?? []).map((c) => ({ name: c.key, value: c.count, onClick: () => set({ cat: c.key }) }))} />
               </Panel>
@@ -284,12 +298,6 @@ export function WebPage() {
         icon={Globe2}
         title={t("web.title")}
         summary={t("web.summary")}
-        actions={
-          <Link to={`/reports?${report.toString()}`} className="inline-flex items-center gap-1.5 text-sm">
-            <FileText size={14} aria-hidden="true" />
-            {t("web.report")}
-          </Link>
-        }
       />
       {content}
     </section>
