@@ -5,6 +5,7 @@ import { KpiCards } from "../KpiCards";
 import { CATALOG, type Widget } from "../layout";
 import { TopList, type TopMetric } from "../TopList";
 import { AttackOverview } from "../../threats/AttackOverview";
+import type { ThreatKind } from "../../threats/kind";
 import { ThreatMap } from "../../threats/ThreatMap";
 import { ThreatTimeline } from "../../threats/ThreatTimeline";
 import { ThreatUsers } from "../../threats/ThreatUsers";
@@ -34,7 +35,7 @@ export function renderWidget(w: Widget): ReactNode {
     case "actions":
       return <ActionBreakdown key={w.id} title={title} />;
     case "threats":
-      return <ThreatsWidget key={w.id} title={title} dim={str(o.dim, "signature")} limit={num(o.limit, 10)} />;
+      return <ThreatsWidget key={w.id} title={title} kind={str(o.kind, "attack") as ThreatKind} dim={str(o.dim, "signature")} limit={num(o.limit, 10)} />;
     case "logtabs":
       return <LogTabsWidget key={w.id} title={title} />;
     case "devices":
@@ -44,13 +45,13 @@ export function renderWidget(w: Widget): ReactNode {
     case "web":
       return <WebWidget key={w.id} title={title} dim={str(o.dim, "site") as "site" | "who" | "cat"} limit={num(o.limit, 10)} />;
     case "people":
-      return <ThreatUsers key={w.id} title={title} limit={num(o.limit, 10)} />;
+      return <ThreatUsers key={w.id} title={title} kind={str(o.kind, "policy") as ThreatKind} limit={num(o.limit, 10)} />;
     case "attacks":
       return <AttackOverview key={w.id} />;
     case "map":
       return <ThreatMap key={w.id} title={title} />;
     case "timeline":
-      return <ThreatTimeline key={w.id} title={title} />;
+      return <ThreatTimeline key={w.id} title={title} kind={str(o.kind, "attack") as ThreatKind} />;
     case "anoms":
       return <AnomaliesWidget key={w.id} title={title} limit={num(o.limit, 5)} />;
     case "risk":

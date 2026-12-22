@@ -99,7 +99,7 @@ type ThreatUser struct {
 	IPs                             []string
 }
 
-// ThreatUsers tehdit kayıtlarını (threatCond) kullanıcıya göre toplar. Adı bilinmeyen dış adresler
+// ThreatUsers f.Threats türündeki güvenlik kayıtlarını kullanıcıya göre toplar. Adı bilinmeyen dış adresler
 // kullanıcı değildir, sayılmaz.
 func (r *Reader) ThreatUsers(ctx context.Context, f query.Filter, src query.Source, limit int) ([]ThreatUser, error) {
 	if limit < 1 || limit > 100 {
@@ -108,14 +108,17 @@ func (r *Reader) ThreatUsers(ctx context.Context, f query.Filter, src query.Sour
 	if src != query.Raw {
 		src = query.Hour
 	}
+	kind := threatKind(f.Threats)
+	f.Threats = "" // özet tabloda type kolonu yoktur
 	where, args, err := buildWhere(f, src, true)
 	if err != nil {
 		return nil, err
 	}
+	where += " AND " + kind
 	table, usr, sig, cnt, last := "threat_users_1h", "user", "signature", "cnt", "hour"
 	if src == query.Raw {
 		table, usr, sig, cnt, last = "logs", rawUser, threatDims["signature"].rawExpr, "toUInt64(1)", "toDateTime(ts, 'UTC')"
-		where += " AND " + threatCond
+		where += " AND type = 'utm'"
 	}
 	rows, err := r.conn.Query(ctx, "SELECT if(u != '', u, "+ipText("srcip")+") AS k, sum(c) AS n, sumIf(c, action IN "+blockedActions+"), sumIf(c, action IN "+passedActions+"), sumIf(c, sev IN ('critical', 'high')), "+
 		"arrayElement(topKWeightedIf(1)(g, c, g != ''), 1), uniqIf(g, g != ''), max(l), groupUniqArray(3)("+ipText("srcip")+") FROM (SELECT "+usr+" AS u, srcip, action, toString(severity) AS sev, toString("+sig+") AS g, "+cnt+" AS c, "+last+" AS l FROM "+table+

@@ -196,7 +196,7 @@ func run(log *slog.Logger) error {
 	go anom.Run(sigCtx, ready.Load)
 
 	dir := &directory.Service{Cfg: &conffile.File[directory.Config]{Path: filepath.Join(cfg.AlertsDir, "directory.json"), Default: directory.Defaults},
-		Store: store.NewDirectoryStore(wconn), Local: reader.LocalSources, Now: time.Now, Log: log}
+		Store: store.NewDirectoryStore(wconn), Local: reader.LocalSources, Names: reader.LogHosts, Now: time.Now, Log: log}
 	go dir.Run(sigCtx, ready.Load)
 	bans := &ban.Engine{Cfg: &conffile.File[ban.Config]{Path: filepath.Join(cfg.AlertsDir, "bans.json"), Default: ban.Defaults},
 		Store: store.NewBanStore(wconn), Src: reader, Watch: secList.List, Extra: dir.Servers, Now: time.Now, Log: log}

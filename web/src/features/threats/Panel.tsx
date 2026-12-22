@@ -25,7 +25,7 @@ export function Panel({
   let body: ReactNode;
   if (q.error && !q.data) body = <ErrorState message={translateServerMessage(q.error.message, lang)} onRetry={() => void q.refetch()} />;
   else if (q.isLoading) body = <LoadingState rows={4} />;
-  else if (empty) body = <EmptyState icon={<ShieldCheck size={20} />} title={emptyText ?? t("threats.empty")} />;
+  else if (empty) body = <EmptyState icon={<ShieldCheck size={20} />} title={emptyText ?? t("threats.empty.attack")} />;
   else body = children;
   return (
     <Card data-testid={testId} className={cn("flex min-w-0 flex-col", className)}>

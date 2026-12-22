@@ -9,7 +9,8 @@ export type Summary = {
   sent_bytes: number;
   rcvd_bytes: number;
   blocked: number;
-  threats: number;
+  threats: number; // saldırı ve politika engeli birlikte
+  attacks: number;
   eps: number;
 };
 

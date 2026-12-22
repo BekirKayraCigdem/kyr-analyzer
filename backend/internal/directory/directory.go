@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/go-ldap/ldap/v3"
 
@@ -361,6 +362,8 @@ type Service struct {
 	Store Store
 	// Local ters DNS'i sorulacak yerel adresleri verir.
 	Local func(ctx context.Context, from time.Time, limit int) ([]string, error)
+	// Names loglarda geçen cihaz adlarını verir (nil ise kullanılmaz); AD ya da DNS adı olan adreste yok sayılır.
+	Names func(ctx context.Context, from, to time.Time) ([]store.DirHost, error)
 	Now   func() time.Time
 	Log   *slog.Logger
 
@@ -369,6 +372,9 @@ type Service struct {
 	users  map[string]store.DirUser
 	hosts  map[string]store.DirHost
 	st     Status
+
+	namesAt time.Time            // loglardan ad toplamanın kaldığı an (yalnız Run)
+	written map[string]time.Time // log adının son yazıldığı an (yalnız Run)
 }
 
 // ErrBusy eşitleme sürerken yenisinin istenmesidir.
@@ -404,6 +410,82 @@ func (s *Service) Host(ip string) string {
 	return s.hosts[ip].Name
 }
 
+// HostNames bilinen bütün cihaz adlarıdır (adres -> ad).
+func (s *Service) HostNames() map[string]string {
+	out := map[string]string{}
+	if s == nil {
+		return out
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for ip, h := range s.hosts {
+		out[ip] = h.Name
+	}
+	return out
+}
+
+const (
+	namesEvery   = 5 * time.Minute
+	namesFirst   = 6 * time.Hour  // açılışta geriye bakılan süre; daha eskisi tabloda kayıtlıdır
+	namesOverlap = time.Minute    // geç ulaşan loglar kaçmasın
+	namesRefresh = 24 * time.Hour // değişmeyen ad bu aralıkla yeniden yazılır, 30 günlük süresi dolmaz
+)
+
+// collect loglardaki cihaz adlarını ekler. Cihaz adını kendi bildirir: AD ve DNS adının yerine geçmez.
+func (s *Service) collect(ctx context.Context) error {
+	now := s.Now().UTC()
+	if s.Names == nil || now.Sub(s.namesAt) < namesEvery || !s.syncMu.TryLock() {
+		return nil
+	}
+	defer s.syncMu.Unlock()
+	from := s.namesAt.Add(-namesOverlap)
+	if now.Sub(from) > namesFirst {
+		from = now.Add(-namesFirst)
+	}
+	list, err := s.Names(ctx, from, now)
+	if err != nil {
+		s.namesAt = now.Add(-namesEvery) // geniş aralık zaman aşımına uğradıysa yinelenmez
+		return err
+	}
+	if s.written == nil {
+		s.written = map[string]time.Time{}
+	}
+	var put []store.DirHost
+	s.mu.RLock()
+	for _, h := range list {
+		h.Name = clean(h.Name)
+		old, ok := s.hosts[h.IP]
+		if h.Name == "" || ok && old.Source != "log" || old.Name == h.Name && now.Sub(s.written[h.IP]) < namesRefresh {
+			continue
+		}
+		put = append(put, h)
+	}
+	s.mu.RUnlock()
+	if err := s.Store.PutHosts(ctx, put, now); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hosts == nil {
+		s.hosts = map[string]store.DirHost{}
+	}
+	for _, h := range put {
+		s.hosts[h.IP], s.written[h.IP] = h, now
+	}
+	s.namesAt = now
+	return nil
+}
+
+// clean adın görünmeyen karakterlerini atar.
+func clean(name string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, name))
+}
+
 // Servers ayardaki AD ve DNS sunucularının adresleridir (engellenmemeleri için).
 func (s *Service) Servers() []string {
 	c, err := s.Cfg.Load()
@@ -418,7 +500,8 @@ func (s *Service) Servers() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for ip, h := range s.hosts {
-		if strings.Contains(strings.ToLower(h.OS), "server") {
+		// Logdaki işletim sistemi cihazın bildirdiğidir; engelden kaçmak için kullanılamaz.
+		if h.Source != "log" && strings.Contains(strings.ToLower(h.OS), "server") {
 			out = append(out, ip) // sunucuların (DC dahil) engellenmesi kurumu durdurur
 		}
 	}
@@ -471,6 +554,11 @@ func (s *Service) Run(ctx context.Context, ready func() bool) {
 					s.Log.Warn("dizin kayıtları okunamadı", "err", err)
 				} else {
 					loaded = true
+				}
+			}
+			if loaded {
+				if err := s.collect(ctx); err != nil {
+					s.Log.Warn("cihaz adları loglardan okunamadı", "err", err)
 				}
 			}
 			if c, err := s.Cfg.Load(); err == nil && loaded && (c.Enabled || c.DNSEnabled) {

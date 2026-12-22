@@ -36,12 +36,13 @@ type summaryJSON struct {
 	SentBytes uint64  `json:"sent_bytes"`
 	RcvdBytes uint64  `json:"rcvd_bytes"`
 	Blocked   uint64  `json:"blocked"`
-	Threats   uint64  `json:"threats"`
+	Threats   uint64  `json:"threats"` // saldırı ve politika engeli birlikte
+	Attacks   uint64  `json:"attacks"`
 	EPS       float64 `json:"eps"`
 }
 
 func toSummary(s store.Summary) summaryJSON {
-	return summaryJSON{s.Logs, s.Sessions, s.SentBytes, s.RcvdBytes, s.Blocked, s.Threats, s.EPS}
+	return summaryJSON{s.Logs, s.Sessions, s.SentBytes, s.RcvdBytes, s.Blocked, s.Threats, s.Attacks, s.EPS}
 }
 
 type pointJSON struct {

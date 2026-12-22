@@ -107,8 +107,8 @@ func buildWhere(f query.Filter, src query.Source, stats bool) (string, []any, er
 		c, a := whoCond(f.Who)
 		conds, args = append(conds, c), append(args, a...)
 	}
-	if f.Threats {
-		conds = append(conds, threatCond)
+	if f.Threats != "" {
+		conds = append(conds, "(type = 'utm' AND "+threatKind(f.Threats)+")")
 	}
 	for _, fc := range f.Fields {
 		c, a, err := fieldCond(fc)

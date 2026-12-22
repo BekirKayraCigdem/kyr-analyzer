@@ -289,14 +289,47 @@ func TestBrowsingIsNotThreat(t *testing.T) {
 		s, err := r.Summary(ctx, f, src)
 		top, err2 := r.ThreatTop(ctx, f, src, "subtype", 10)
 		tf := f
-		tf.Threats = true
+		tf.Threats = query.ThreatsAll
 		ser, err3 := r.Timeseries(ctx, tf, src, time.Hour, "type")
-		if err != nil || err2 != nil || err3 != nil || s.Threats != 3 || s.Blocked != 2 || len(top) != 3 || len(ser) != 1 || ser[0].Logs != 3 {
+		if err != nil || err2 != nil || err3 != nil || s.Threats != 3 || s.Attacks != 1 || s.Blocked != 2 || len(top) != 3 || len(ser) != 1 || ser[0].Logs != 3 {
 			t.Errorf("%v: %+v %+v %+v %v %v %v", src, s, top, ser, err, err2, err3)
 		}
+		for kind, want := range map[string]uint64{query.ThreatsAll: 3, query.ThreatsAttack: 1, query.ThreatsPolicy: 2} {
+			tf.Threats = kind
+			top, err := r.ThreatTop(ctx, tf, src, "signature", 10)
+			us, err2 := r.ThreatUsers(ctx, tf, src, 10)
+			ser, err3 := r.Timeseries(ctx, tf, src, time.Hour, "type")
+			if err != nil || err2 != nil || err3 != nil || len(top) != 1 || top[0].Logs != want || len(us) != 1 || us[0].Events != want || len(ser) != 1 || ser[0].Logs != want {
+				t.Errorf("%v %s: %+v %+v %+v %v %v %v", src, kind, top, us, ser, err, err2, err3)
+			}
+		}
 	}
-	if n, err := r.ThreatCount(ctx, at.Add(-time.Hour)); err != nil || n != 3 {
+	if n, err := r.ThreatCount(ctx, at.Add(-time.Hour)); err != nil || n != 1 {
 		t.Errorf("uyarı sayısı %d %v", n, err)
+	}
+}
+
+func TestLogHosts(t *testing.T) {
+	conn, ctx := migrated(t)
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+	var logs []model.Log
+	add := func(ip, name string, sec int) {
+		ts := at.Add(time.Duration(sec) * time.Second)
+		logs = append(logs, model.Log{Ts: ts, ReceivedAt: ts, DevID: "FG1", Type: "traffic", SrcIP: netip.MustParseAddr(ip), Extra: map[string]string{"srcname": name, "osname": "macOS"}})
+	}
+	add("10.0.0.5", "eski", 0)
+	add("10.0.0.5", "Creative-iMac", 1)
+	add("8.8.8.8", "dis", 0)
+	add("10.0.0.6", "10.0.0.6", 0)
+	for i, n := range []string{"a", "b", "c", "d"} {
+		add("10.0.0.7", n, i)
+	}
+	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewReader(conn).LogHosts(ctx, at, at.Add(time.Minute))
+	if err != nil || len(got) != 1 || got[0] != (DirHost{"10.0.0.5", "Creative-iMac", "macOS", "log"}) {
+		t.Errorf("%+v %v", got, err)
 	}
 }
 

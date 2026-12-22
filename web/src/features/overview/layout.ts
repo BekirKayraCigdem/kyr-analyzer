@@ -50,6 +50,7 @@ export interface CatalogEntry {
 }
 
 const TOP_DIMS = ["srcip", "dstip", "app", "appcat", "srccountry", "dstcountry", "action", "type", "subtype", "devid", "vd"] as const;
+const THREAT_KINDS = ["attack", "policy"] as const;
 const THREAT_DIMS = ["signature", "srcip", "dstip", "severity", "subtype"] as const;
 
 export const CATALOG: Record<WidgetType, CatalogEntry> = {
@@ -65,8 +66,8 @@ export const CATALOG: Record<WidgetType, CatalogEntry> = {
   threats: {
     nameKey: "ov.cat.threats", group: "security",
     defaultW: 6,
-    defaultOpts: { dim: "signature", limit: 10 },
-    optChoices: { dim: THREAT_DIMS, limit: [5, 10, 20] },
+    defaultOpts: { kind: "attack", dim: "signature", limit: 10 },
+    optChoices: { kind: THREAT_KINDS, dim: THREAT_DIMS, limit: [5, 10, 20] },
   },
   logtabs: { nameKey: "ov.cat.logtabs", group: "general", defaultW: 6, defaultOpts: {}, optChoices: {} },
   devices: { nameKey: "ov.cat.devices", group: "system", defaultW: 6, defaultOpts: {}, optChoices: {} },
@@ -77,10 +78,10 @@ export const CATALOG: Record<WidgetType, CatalogEntry> = {
     defaultOpts: { dim: "site", limit: 10 },
     optChoices: { dim: ["site", "who", "cat"], limit: [5, 10, 20] },
   },
-  people: { nameKey: "ov.cat.people", group: "users", defaultW: 12, defaultOpts: { limit: 10 }, optChoices: { limit: [5, 10, 20] } },
+  people: { nameKey: "ov.cat.people", group: "users", defaultW: 12, defaultOpts: { kind: "policy", limit: 10 }, optChoices: { kind: THREAT_KINDS, limit: [5, 10, 20] } },
   attacks: { nameKey: "ov.cat.attacks", group: "security", defaultW: 12, defaultOpts: {}, optChoices: {} },
   map: { nameKey: "ov.cat.map", group: "security", defaultW: 12, defaultOpts: {}, optChoices: {} },
-  timeline: { nameKey: "ov.cat.timeline", group: "security", defaultW: 12, defaultOpts: {}, optChoices: {} },
+  timeline: { nameKey: "ov.cat.timeline", group: "security", defaultW: 12, defaultOpts: { kind: "attack" }, optChoices: { kind: THREAT_KINDS } },
   anoms: { nameKey: "ov.cat.anoms", group: "security", defaultW: 6, defaultOpts: { limit: 5 }, optChoices: { limit: [5, 10, 20] } },
   risk: { nameKey: "ov.cat.risk", group: "security", defaultW: 6, defaultOpts: { limit: 10 }, optChoices: { limit: [5, 10, 20] } },
   bans: { nameKey: "ov.cat.bans", group: "security", defaultW: 6, defaultOpts: { limit: 5 }, optChoices: { limit: [5, 10, 20] } },

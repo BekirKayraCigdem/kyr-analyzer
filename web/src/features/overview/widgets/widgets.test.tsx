@@ -61,7 +61,7 @@ describe("widget'lar", () => {
   it("threats: başlık ve değerler, IP anahtarı IpLink", async () => {
     stub((u) => (u.startsWith("/api/threats/top") ? env([{ key: "10.0.0.9", logs: 1500 }]) : env([])));
     setup(renderWidget(w("threats", { dim: "srcip", limit: 5 })));
-    expect(screen.getByText("Tehditler")).toBeInTheDocument();
+    expect(screen.getByText("Saldırılar")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "10.0.0.9" })).toBeInTheDocument();
     expect(screen.getByText("1,5 bin")).toBeInTheDocument();
     expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]).includes("dim=srcip") && String(c[0]).includes("limit=5"))).toBe(true);

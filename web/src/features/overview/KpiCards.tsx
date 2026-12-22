@@ -14,7 +14,7 @@ export function KpiCards() {
     [t("kpi.logs"), s ? formatCount(s.logs ?? 0) : "–"],
     [t("kpi.traffic"), s ? formatBytes((s.sent_bytes ?? 0) + (s.rcvd_bytes ?? 0)) : "–"],
     [t("kpi.blocked"), s ? formatCount(s.blocked ?? 0) : "–", s?.blocked],
-    [t("kpi.threats"), s ? formatCount(s.threats ?? 0) : "–", s?.threats],
+    [t("kpi.attacks"), s ? formatCount(s.attacks ?? 0) : "–", s?.attacks],
   ];
   return (
     <div className="grid gap-3" data-testid="kpis">

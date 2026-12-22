@@ -37,6 +37,7 @@ var (
 	topDims  = []string{"srcip", "dstip", "app", "appcat", "srccountry", "dstcountry", "action", "type", "subtype", "devid", "vd"}
 	metrics  = []string{"logs", "sessions", "bytes"}
 	thrDims  = []string{"signature", "srcip", "dstip", "severity", "subtype"}
+	thrKinds = []string{"attack", "policy"}
 	recLimit = []int{10, 20}
 )
 
@@ -47,15 +48,16 @@ type optSpec struct {
 }
 
 var widgetTypes = map[string]optSpec{
-	"kpis": {}, "events": {}, "actions": {}, "logtabs": {}, "devices": {}, "system": {}, "map": {}, "attacks": {}, "timeline": {},
-	"top":     {strs: map[string][]string{"dim": topDims, "metric": metrics}, nums: map[string][]int{"limit": limits}},
-	"threats": {strs: map[string][]string{"dim": thrDims}, nums: map[string][]int{"limit": limits}},
-	"web":     {strs: map[string][]string{"dim": {"site", "who", "cat"}}, nums: map[string][]int{"limit": limits}},
-	"people":  {nums: map[string][]int{"limit": limits}},
-	"risk":    {nums: map[string][]int{"limit": limits}},
-	"anoms":   {nums: map[string][]int{"limit": limits}},
-	"bans":    {nums: map[string][]int{"limit": limits}},
-	"recent":  {nums: map[string][]int{"limit": recLimit}},
+	"kpis": {}, "events": {}, "actions": {}, "logtabs": {}, "devices": {}, "system": {}, "map": {}, "attacks": {},
+	"top":      {strs: map[string][]string{"dim": topDims, "metric": metrics}, nums: map[string][]int{"limit": limits}},
+	"threats":  {strs: map[string][]string{"dim": thrDims, "kind": thrKinds}, nums: map[string][]int{"limit": limits}},
+	"web":      {strs: map[string][]string{"dim": {"site", "who", "cat"}}, nums: map[string][]int{"limit": limits}},
+	"people":   {strs: map[string][]string{"kind": thrKinds}, nums: map[string][]int{"limit": limits}},
+	"timeline": {strs: map[string][]string{"kind": thrKinds}},
+	"risk":     {nums: map[string][]int{"limit": limits}},
+	"anoms":    {nums: map[string][]int{"limit": limits}},
+	"bans":     {nums: map[string][]int{"limit": limits}},
+	"recent":   {nums: map[string][]int{"limit": recLimit}},
 }
 
 // objectKeys ham nesneyi çözer ve anahtarların tam eşleşmesini (büyük/küçük harf duyarlı) denetler.

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
 import type { SeriesPoint } from "../../api/types";
 import { buildSeries } from "../../lib/series";
+import type { ThreatKind } from "./kind";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { normalizeSeverity, SEVERITIES, type Severity } from "../../lib/severity";
 
@@ -13,11 +14,12 @@ export type SevBucket = { t: number; total: number } & Record<Severity, number>;
 // Tehdit (utm) olaylarının önem kademesine göre zaman serisi (group=severity yalnız ham kaynaktan gelir).
 // FortiGate'in severity/level değerleri normalizeSeverity ile beş kademeye indirgenir; aynı kademeye
 // düşen anahtarlar toplanır.
-export function useSeverityTimeline() {
+export function useSeverityTimeline(kind: ThreatKind) {
   const { filter } = useGlobalFilter();
   // Geniş aralıkta önem kırılımı istenmez; eylem kırılımlı (rollup) seri toplam olarak gösterilir.
-  const bySeverity = filter.to - filter.from <= SEVERITY_MAX_SPAN;
-  const q = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { threats: "1", group: bySeverity ? "severity" : "action" });
+  // Politika engellerinde önem yazmaz.
+  const bySeverity = kind === "attack" && filter.to - filter.from <= SEVERITY_MAX_SPAN;
+  const q = useOverviewQuery<SeriesPoint[]>("/api/stats/timeseries", { threats: kind, group: bySeverity ? "severity" : "action" });
   const meta = q.data?.meta;
   const buckets = useMemo<SevBucket[]>(() => {
     const pts = Array.isArray(q.data?.data) ? q.data.data : [];

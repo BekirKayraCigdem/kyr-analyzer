@@ -121,8 +121,8 @@ export function KpiRow() {
       <KpiCard label={t("kpi.blocked")} tip={t("dash.kpi.tipBlocked")} tone={s.blocked > 0 ? "warning" : "neutral"}>
         {formatCount(s.blocked)}
       </KpiCard>
-      <KpiCard label={t("kpi.threats")} tip={t("dash.kpi.tipThreats")} tone={s.threats > 0 ? "danger" : "success"}>
-        {formatCount(s.threats)}
+      <KpiCard label={t("kpi.attacks")} tip={t("dash.kpi.tipThreats")} tone={s.attacks > 0 ? "danger" : "success"}>
+        {formatCount(s.attacks)}
       </KpiCard>
       <KpiCard
         label={t("dash.kpi.devices")}

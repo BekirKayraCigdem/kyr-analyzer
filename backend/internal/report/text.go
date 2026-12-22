@@ -21,9 +21,9 @@ var texts = map[string][2]string{
 	"who.last":      {"Son etkinlik", "Last activity"},
 	"urls":          {"En çok açılan adresler", "Most visited addresses"},
 	"urls.sub":      {"Tam adresler (en çok son 31 gün); “?” sonrası atılır", "Full addresses (last 31 days at most); the part after “?” is removed"},
-	"badusers":      {"Tehdit üreten kullanıcılar", "Users with threat records"},
+	"badusers":      {"Güvenlik kurallarına takılan kullanıcılar", "Users stopped by security rules"},
 	"badusers.sub":  {"Kullanıcı adı loglarda yoksa cihazın adresi yazılır", "The device address is shown when the log has no user name"},
-	"col.topthreat": {"En sık tehdit", "Most frequent threat"},
+	"col.topthreat": {"En sık kayıt", "Most frequent record"},
 	"period":        {"DÖNEM", "PERIOD"},
 	"devices":       {"CİHAZLAR", "DEVICES"},
 	"filter":        {"SÜZGEÇ", "FILTER"},
@@ -39,7 +39,8 @@ var texts = map[string][2]string{
 	"summary.sub":   {"Dönemin ana göstergeleri ve öne çıkanlar", "Key figures and highlights for the period"},
 	"logs":          {"Toplam log", "Total logs"},
 	"blocked":       {"Engellenen", "Blocked"},
-	"threats":       {"Tehdit", "Threats"},
+	"attacks":       {"Saldırı", "Attacks"},
+	"records":       {"Kayıt", "Records"},
 	"traffic":       {"Trafik", "Traffic"},
 	"eps":           {"Ortalama log/sn", "Average logs/s"},
 	"anoms":         {"Anomali", "Anomalies"},
@@ -64,9 +65,13 @@ var texts = map[string][2]string{
 	"apps.sub":      {"Log sayısına göre", "By log count"},
 	"app":           {"Uygulama / servis", "Application / service"},
 	"land":          {"Hedef ülke", "Destination country"},
-	"threat":        {"Tehditler", "Threats"},
-	"threat.sub":    {"Güvenlik modüllerinin (UTM) yakaladığı olaylar", "Events caught by the security modules (UTM)"},
-	"threat.none":   {"Bu dönemde tehdit kaydı yok.", "No threat records in this period."},
+	"threat":        {"Saldırılar", "Attacks"},
+	"threat.sub":    {"IPS, antivirüs, anomali ve WAF modüllerinin yakaladığı olaylar", "Events caught by the IPS, antivirus, anomaly and WAF modules"},
+	"threat.none":   {"Bu dönemde saldırı kaydı yok.", "No attack records in this period."},
+	"policy":        {"Politika engelleri", "Policy blocks"},
+	"policy.sub":    {"Kurum kurallarına takılan uygulama, site ve dosyalar; saldırı değildir", "Applications, sites and files stopped by company rules; not attacks"},
+	"bymod":         {"Modül", "Module"},
+	"byname":        {"Uygulama ya da site", "Application or site"},
 	"bysev":         {"Önem", "Severity"},
 	"bysig":         {"İmza", "Signature"},
 	"anom":          {"Anomaliler", "Anomalies"},
@@ -118,7 +123,7 @@ var texts = map[string][2]string{
 	"users":         {"Kullanıcılara göre web kullanımı", "Web usage by user"},
 	"users.sub":     {"Kullanıcı adı loglarda yoksa cihazın adresi yazılır", "The device address is shown when the logs carry no user name"},
 	"lands":         {"Saldırıların ülkeleri", "Attack countries"},
-	"lands.sub":     {"Tehdit ve engellenen bağlantı kayıtlarındaki dış adreslere göre", "By external addresses in threat and blocked connection records"},
+	"lands.sub":     {"Saldırı ve engellenen bağlantı kayıtlarındaki dış adreslere göre", "By external addresses in attack and blocked connection records"},
 	"lands.from":    {"Kaynak ülke", "Source country"},
 	"lands.to":      {"Hedef ülke", "Destination country"},
 	"flows":         {"Saldırgan ve hedef eşleşmeleri", "Attacker and target pairs"},
@@ -177,8 +182,8 @@ var texts = map[string][2]string{
 	"i.src":    {"En aktif kaynak %s; logların %s kadarını üretti.", "Most active source is %s, producing %s of the logs."},
 	"i.up":     {"Log sayısı önceki döneme göre %s arttı.", "Log volume rose %s from the previous period."},
 	"i.down":   {"Log sayısı önceki döneme göre %s azaldı.", "Log volume fell %s from the previous period."},
-	"i.threat": {"%s tehdit kaydı var.", "There are %s threat records."},
-	"i.nothr":  {"Güvenlik modülleri tehdit kaydı üretmedi.", "The security modules recorded no threats."},
+	"i.threat": {"%s saldırı kaydı var.", "There are %s attack records."},
+	"i.nothr":  {"Saldırı kaydı yok. Kurum kurallarına takılan güvenlik kaydı: %s.", "No attack records. Security records from company rules: %s."},
 	"i.anom":   {"%d anomali bulundu, %d tanesi hâlâ açık.", "%d anomalies were found, %d still open."},
 	"i.noanom": {"Anomali bulunmadı.", "No anomalies were found."},
 }
@@ -331,10 +336,10 @@ func (d *Data) insights() []string {
 	if len(d.Src) > 0 {
 		out = append(out, l.t("i.src", d.Src[0].Key, l.pct(min(1, float64(d.Src[0].Logs)/total))))
 	}
-	if d.Cur.Threats > 0 {
-		out = append(out, l.t("i.threat", l.num(float64(d.Cur.Threats))))
+	if d.Cur.Attacks > 0 {
+		out = append(out, l.t("i.threat", l.num(float64(d.Cur.Attacks))))
 	} else {
-		out = append(out, l.t("i.nothr"))
+		out = append(out, l.t("i.nothr", l.num(float64(d.Cur.Threats))))
 	}
 	if n := len(d.Anomalies); n > 0 {
 		open := 0

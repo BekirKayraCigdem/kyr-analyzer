@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"kyr-analyzer/backend/internal/query"
 )
 
 // Signal güvenlik dedektörlerinin ortak satırıdır; Target, Extra ve Value'nun anlamı sorguya göredir.
@@ -27,7 +29,20 @@ const attackSubtypes = `('ips','virus','anomaly','waf')`
 const (
 	notBrowsing = "NOT (subtype IN ('webfilter','dns','app-ctrl') AND action IN ('passthrough','pass','monitored','accept','allowed','permit'))"
 	threatCond  = "(type = 'utm' AND " + notBrowsing + ")"
+	// attackCond gerçek saldırıdır; threatCond'un kalanı politika gereği engellenen kullanımdır.
+	attackCond = "(type = 'utm' AND subtype IN " + attackSubtypes + ")"
 )
+
+// threatKind güvenlik kaydı türünün (query.Threats*) alt tür koşuludur; boş tür hepsidir.
+func threatKind(kind string) string {
+	switch kind {
+	case query.ThreatsAttack:
+		return "subtype IN " + attackSubtypes
+	case query.ThreatsPolicy:
+		return "(subtype NOT IN " + attackSubtypes + " AND " + notBrowsing + ")"
+	}
+	return notBrowsing
+}
 
 func ipText(col string) string { return "replaceOne(toString(" + col + "), '::ffff:', '')" }
 

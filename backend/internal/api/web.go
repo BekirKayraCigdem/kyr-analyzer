@@ -280,7 +280,7 @@ func (s *server) threatUsers(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	src := query.ChooseTop(f, now, false)
+	src := query.ChooseThreat(f, now)
 	f = query.Snap(f, src)
 	ctx, cancel := s.ctx(r)
 	defer cancel()
@@ -295,6 +295,11 @@ func (s *server) threatUsers(w http.ResponseWriter, r *http.Request) {
 		out = append(out, threatUserJSON{x.Key, u.Name, u.Department, u.Host, u.IPs, x.Events, x.Blocked, x.Passed, x.Severe, x.Signature, x.Signatures, ms(x.Last)})
 	}
 	writeJSON(w, http.StatusOK, analytic(f, src, 0, out))
+}
+
+// hosts yerel adreslerin bilinen cihaz adlarıdır; panel adresin yanında gösterir.
+func (s *server) hosts(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, envelope{Data: s.Directory.HostNames()})
 }
 
 type countryJSON struct {

@@ -115,7 +115,7 @@ func TestWebAndCountries(t *testing.T) {
 	if w := e.do("GET", "/api/web/people", "", "", ck); !strings.Contains(w.Body.String(), `"ips":["10.0.0.5"]`) {
 		t.Error(w.Body)
 	}
-	for _, p := range []string{"/api/threats/users", "/api/web/people", "/api/web/overview", "/api/web/urls", "/api/web/bytes", "/api/threats/countries", "/api/bans", "/api/directory"} {
+	for _, p := range []string{"/api/threats/users", "/api/web/people", "/api/web/overview", "/api/web/urls", "/api/web/bytes", "/api/hosts", "/api/threats/countries", "/api/bans", "/api/directory"} {
 		if w := e.do("GET", p, "", "", nil); w.Code != 401 {
 			t.Errorf("oturumsuz %s: %d", p, w.Code)
 		}
@@ -217,6 +217,12 @@ func TestDirectoryAPI(t *testing.T) {
 	put(`{"enabled":true,"domain":"corp.local","tls":"none","user":"u2","hours":12}`, 400)
 	if w := e.do("POST", "/api/directory/test", js, `{"enabled":true,"domain":"corp.local","tls":"ldaps","dns_servers":["203.0.113.1"],"user":"u2","hours":12}`, ck); w.Code != 400 {
 		t.Errorf("deneme %d %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/hosts", "", "", ck); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"data":{}}` {
+		t.Errorf("adlar %d %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/threats/top?dim=signature&threats=x", "", "", ck); w.Code != 400 {
+		t.Errorf("geçersiz tür %d", w.Code)
 	}
 	if w := e.do("GET", "/api/directory", "", "", ck); !strings.Contains(w.Body.String(), `"password_set":true`) || strings.Contains(w.Body.String(), "gizli") {
 		t.Error(w.Body)

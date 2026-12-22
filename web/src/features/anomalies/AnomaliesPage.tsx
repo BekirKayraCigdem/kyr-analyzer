@@ -26,6 +26,7 @@ import { cn } from "../../lib/cn";
 import { formatAgo, formatDateTime } from "../../lib/format";
 import { SEVERITY_VAR } from "../../lib/severity";
 import { useNow } from "../../lib/useNow";
+import { useHostName } from "../ip/HostNames";
 import { expectedLabel, formatObserved, isActive, kindTitle, statusKey, subject, type AnomalyList } from "./anomaly";
 import { AnomalySheet } from "./AnomalySheet";
 import { Entities } from "./Entities";
@@ -73,12 +74,13 @@ export function AnomaliesPage() {
   const count = (sev: string) => active.filter((a) => a.severity === sev).length;
   const inView = view === "all" ? items : items.filter((a) => isActive(a) === (view === "active"));
   const current = items.find((a) => a.id === selected);
+  const hostName = useHostName();
   const devName = (id: string) => devices.data?.data?.find((d) => d.devid === id)?.devname || id || "—";
   const needle = search.trim().toLocaleLowerCase(lang);
   const rows = inView.filter(
     (a) =>
       (!tactic || techniqueOf(a.kind)?.tactic === tactic) &&
-      (!needle || [kindTitle(a.kind, t), a.entity, devName(a.devid), techniqueOf(a.kind)?.id ?? "", a.note].some((x) => x.toLocaleLowerCase(lang).includes(needle))),
+      (!needle || [kindTitle(a.kind, t), a.entity, hostName(a.entity), devName(a.devid), techniqueOf(a.kind)?.id ?? "", a.note].some((x) => x.toLocaleLowerCase(lang).includes(needle))),
   );
   const filtered = tactic !== null || needle !== "";
   const level = riskLevel(data?.risk ?? 0);
@@ -196,7 +198,7 @@ export function AnomaliesPage() {
                           >
                             {kindTitle(a.kind, t)}
                           </button>
-                          <div className="text-xs text-muted">{on ? `${on} · ${devName(a.devid)}` : devName(a.devid)}</div>
+                          <div className="text-xs text-muted">{[on, on && hostName(on), devName(a.devid)].filter(Boolean).join(" · ")}</div>
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-xs text-muted">{techniqueOf(a.kind)?.id ?? "—"}</TableCell>
                         <TableCell className="whitespace-nowrap">

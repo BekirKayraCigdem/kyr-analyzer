@@ -12,6 +12,7 @@ import { BarList } from "../../components/ui/viz/BarList";
 import { WorldMap } from "../../components/ui/viz/WorldMap";
 import { formatAgo, formatBytes, formatDateTime, formatInt } from "../../lib/format";
 import { countryFlag, countryName } from "./country";
+import { useHostName } from "./HostNames";
 import { useIpCard } from "./useIpCard";
 
 const SCOPES = new Set(["public", "private", "reserved"]);
@@ -34,6 +35,7 @@ export function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void })
   const { t, lang } = useT();
   const { isAdmin } = useMe();
   const { open } = useIpCard();
+  const hostName = useHostName();
   const { data, error, isLoading } = useQuery({
     queryKey: ["ip", ip],
     queryFn: () => apiGet<{ data: IpInfo }>(`/api/ip/${encodeURIComponent(ip)}`),
@@ -128,7 +130,7 @@ export function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void })
                 <BarList
                   aria-label={t("ip.topPeers")}
                   valueFormatter={formatInt}
-                  data={d.top_peers.map((p) => ({ name: p.ip, value: p.count, onClick: () => open(p.ip) }))}
+                  data={d.top_peers.map((p) => ({ name: p.ip, hint: hostName(p.ip), value: p.count, onClick: () => open(p.ip) }))}
                 />
               </section>
             )}

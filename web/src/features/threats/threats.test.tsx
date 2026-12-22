@@ -28,10 +28,31 @@ function setup(handler: (u: string) => Response, url = "/threats?range=24h&devid
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Tehditler", () => {
-  it("veri boşsa Bu aralıkta tehdit yok yazar", async () => {
-    setup((u) => (u.startsWith("/api/stats/summary") ? env({ threats: 0 }) : env([])));
-    await waitFor(() => expect(screen.getAllByText("Bu aralıkta tehdit yok")).toHaveLength(8)); // engellenmeyen saldırılar kendi metnini yazar
+describe("Güvenlik olayları", () => {
+  it("saldırı yoksa boş kutular yerine tek açıklama ve politika engeli sayısı yazar", async () => {
+    setup((u) => (u.startsWith("/api/stats/summary") ? env({ threats: 4200, attacks: 0 }) : env([])));
+    const box = await screen.findByTestId("no-attacks");
+    expect(box).toHaveTextContent("Bu aralıkta saldırı kaydı yok");
+    expect(box).toHaveTextContent("Politika engeli sayısı: 4,2");
+    expect(screen.queryByTestId("threat-signatures")).toBeNull();
+  });
+
+  it("politika sekmesi yalnız politika kayıtlarını ister ve adreste kalır", async () => {
+    const calls: string[] = [];
+    setup((u) => {
+      calls.push(u);
+      if (u.startsWith("/api/stats/summary")) return env({ threats: 9, attacks: 2 });
+      if (u.includes("dim=signature")) return env([{ key: "Steam", logs: 7 }]);
+      return env([]);
+    });
+    const tab = await screen.findByRole("tab", { name: /Politika engelleri\s*7/ });
+    calls.length = 0;
+    fireEvent.mouseDown(tab);
+    await waitFor(() => expect(screen.getByTestId("policy-names")).toHaveTextContent("Steam"));
+    expect(screen.getByTestId("loc")).toHaveTextContent("kind=policy");
+    const own = calls.filter((c) => /threats\/(top|users)|timeseries|\/api\/logs\?/.test(c));
+    expect(own.length).toBeGreaterThan(4);
+    for (const c of own) expect(c).toContain("threats=policy");
   });
 
   it("şiddet renk eşlemesi", () => {
@@ -42,9 +63,9 @@ describe("Tehditler", () => {
     expect(severityColor("")).toBe("var(--text-muted)");
   });
 
-  it("önemi yazılmamış tehditler Bilgi kartında sayılır", async () => {
+  it("önemi yazılmamış saldırılar Bilgi kartında sayılır", async () => {
     setup((u) => {
-      if (u.startsWith("/api/stats/summary")) return env({ threats: 1000 });
+      if (u.startsWith("/api/stats/summary")) return env({ threats: 5000, attacks: 1000 });
       if (u.includes("dim=severity")) return env([{ key: "critical", logs: 10 }]);
       return env([]);
     });
@@ -55,7 +76,7 @@ describe("Tehditler", () => {
 
   it("imza satırı Log Gezgini'ne q ile gider, global filtre korunur", async () => {
     setup((u) => {
-      if (u.startsWith("/api/stats/summary")) return env({ threats: 7 });
+      if (u.startsWith("/api/stats/summary")) return env({ threats: 7, attacks: 7 });
       if (u.includes("dim=signature")) return env([{ key: "SQL.Injection", logs: 7 }]);
       return env([]);
     });
@@ -89,7 +110,7 @@ describe("Tehditler", () => {
 
   it("önem şeridi şiddet sayılarını gösterir", async () => {
     setup((u) => {
-      if (u.startsWith("/api/stats/summary")) return env({ threats: 12 });
+      if (u.startsWith("/api/stats/summary")) return env({ threats: 12, attacks: 12 });
       if (u.includes("dim=severity")) return env([{ key: "critical", logs: 5 }, { key: "high", logs: 4 }, { key: "medium", logs: 3 }]);
       return env([]);
     });
@@ -114,7 +135,7 @@ describe("Tehditler", () => {
     expect(await within(map).findByText("Hedef alınan ülkeler")).toBeInTheDocument();
     expect(map).toHaveTextContent("dışarıdan gelen saldırı kaydı yok");
     fireEvent.click(within(map).getByRole("button", { name: "Kaynak" }));
-    expect(within(map).getByText("Dış kaynaklı tehdit ya da engellenen bağlantı yok")).toBeInTheDocument();
+    expect(within(map).getByText("Dış kaynaklı saldırı ya da engellenen bağlantı yok")).toBeInTheDocument();
   });
 
   it("zaman çizelgesi utm türüyle group=severity ister ve önem ölçeğine göre yığar ve dilimleri çizer", async () => {
@@ -132,7 +153,7 @@ describe("Tehditler", () => {
     const chart = await screen.findByTestId("threat-timeline-chart");
     expect(chart.getAttribute("data-buckets")).toBe("2");
     const ts = calls.find((c) => c.startsWith("/api/stats/timeseries"))!;
-    expect(ts).toContain("threats=1");
+    expect(ts).toContain("threats=attack");
     expect(ts).toContain("group=severity");
     expect(chart.querySelectorAll("[data-sev=critical]")).toHaveLength(2);
     expect(chart.querySelectorAll("[data-sev=low]")).toHaveLength(2);
@@ -162,7 +183,7 @@ describe("Tehditler", () => {
     setup((u) => {
       if (u.startsWith("/api/logs/")) return env({ id: "1-a", ts: 1, srcip: "10.1.1.1", attack: "SQL.Injection" });
       if (u.startsWith("/api/logs?")) {
-        expect(u).toContain("threats=1");
+        expect(u).toContain("threats=attack");
         return env({ rows: [{ id: "1-a", ts: 1_765_289_109_000, attack: "SQL.Injection", severity: "high", srcip: "10.1.1.1" }], next: "" });
       }
       return env([]);

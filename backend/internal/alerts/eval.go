@@ -382,8 +382,8 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 		}
 		if n > uint64(rule.Threshold) {
 			out[id] = active{
-				title:  fmt.Sprintf("Threat spike: %d in 5 min", n),
-				detail: fmt.Sprintf("UTM events exceed the threshold of %d per 5 min.", rule.Threshold),
+				title:  fmt.Sprintf("Attack spike: %d in 5 min", n),
+				detail: fmt.Sprintf("IPS, antivirus, anomaly and WAF events exceed the threshold of %d per 5 min.", rule.Threshold),
 			}
 		}
 	}

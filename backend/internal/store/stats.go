@@ -12,8 +12,8 @@ import (
 
 // Summary seçili aralığın özet sayaçlarıdır.
 type Summary struct {
-	Logs, Sessions, SentBytes, RcvdBytes, Blocked, Threats uint64
-	EPS                                                    float64
+	Logs, Sessions, SentBytes, RcvdBytes, Blocked, Threats, Attacks uint64
+	EPS                                                             float64
 }
 
 // countExprs ham tablo (logs) veya rollup için (logs, sessions, sent, rcvd)
@@ -50,11 +50,11 @@ func eventsTable(src query.Source) string {
 	return "logs"
 }
 
-// aggregates kaynağa göre (logs, sessions, sent, rcvd, blocked, threats) ifadeleri.
+// aggregates kaynağa göre (logs, sessions, sent, rcvd, blocked, threats, attacks) ifadeleri.
 func aggregates(src query.Source) (table, sel string) {
 	raw := src == query.Raw
 	return eventsTable(src), countExprs(eventsTable(src)) + ",\n" +
-		condCount(raw, "action IN "+blockedActions) + ", " + condCount(raw, threatCond)
+		condCount(raw, "action IN "+blockedActions) + ", " + condCount(raw, threatCond) + ", " + condCount(raw, attackCond)
 }
 
 // Summary özet sayaçları verilen kaynaktan okur. Rollup kaynakları için
@@ -67,7 +67,7 @@ func (r *Reader) Summary(ctx context.Context, f query.Filter, src query.Source) 
 	table, sel := aggregates(src)
 	var s Summary
 	err = r.conn.QueryRow(ctx, "SELECT "+sel+" FROM "+table+" WHERE "+where, args...).
-		Scan(&s.Logs, &s.Sessions, &s.SentBytes, &s.RcvdBytes, &s.Blocked, &s.Threats)
+		Scan(&s.Logs, &s.Sessions, &s.SentBytes, &s.RcvdBytes, &s.Blocked, &s.Threats, &s.Attacks)
 	if err != nil {
 		return Summary{}, fmt.Errorf("özet sorgusu: %w", err)
 	}
@@ -217,7 +217,7 @@ var threatDims = map[string]struct {
 	"subtype":   {"subtype", "subtype", false},
 }
 
-// ThreatTop tehdit (threatCond) kayıtlarını dim'e göre sayar; yalnız Logs dolu.
+// ThreatTop f.Threats türündeki güvenlik kayıtlarını dim'e göre sayar; yalnız Logs dolu.
 func (r *Reader) ThreatTop(ctx context.Context, f query.Filter, src query.Source, dim string, limit int) ([]TopRow, error) {
 	d, ok := threatDims[dim]
 	if !ok {
@@ -229,11 +229,13 @@ func (r *Reader) ThreatTop(ctx context.Context, f query.Filter, src query.Source
 	if src == query.Minute {
 		src = query.Hour
 	}
+	kind := threatKind(f.Threats)
+	f.Threats = "" // özet tabloda type kolonu yoktur
 	where, args, err := buildWhere(f, src, true)
 	if err != nil {
 		return nil, err
 	}
-	where += " AND " + notBrowsing
+	where += " AND " + kind
 	table, expr, cnt := "threats_1h", d.hourCol, "sum(cnt)"
 	if src == query.Raw {
 		table, expr, cnt = "logs", d.rawExpr, "count()"

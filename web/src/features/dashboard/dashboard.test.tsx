@@ -403,7 +403,7 @@ describe("Son inceleme düzeltmeleri", () => {
     expect(await within(c).findByTestId("main-chart")).toBeInTheDocument();
     const typeCall = calls.find((x) => x.url.startsWith("/api/stats/timeseries") && x.url.includes("group=type"));
     expect(typeCall).toBeTruthy();
-    expect(within(c).getByText("Tehdit")).toBeInTheDocument();
+    expect(within(c).getByText("Saldırı")).toBeInTheDocument();
   });
 
   it("tehdit sorgusu hata verirse grafik hata durumunu gösterir", async () => {

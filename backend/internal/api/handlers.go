@@ -133,7 +133,7 @@ func (s *server) timeseries(w http.ResponseWriter, r *http.Request) {
 	src := query.ChooseSeries(f, now)
 	if store.NeedsRawSeries(q.Get("group")) {
 		// Ham tarama pahalıdır: type zorunlu, aralık sınırlı.
-		if q.Get("type") == "" && !f.Threats {
+		if q.Get("type") == "" && f.Threats == "" {
 			s.fail(w, r, &query.Error{Msg: "severity grouping requires type"})
 			return
 		}
@@ -201,7 +201,7 @@ func (s *server) threatsTop(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	src := query.ChooseTop(f, now, false)
+	src := query.ChooseThreat(f, now)
 	f = query.Snap(f, src)
 	ctx, cancel := s.ctx(r)
 	defer cancel()

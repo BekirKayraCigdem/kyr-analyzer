@@ -14,7 +14,7 @@ type DirUser struct {
 	Disabled                               bool
 }
 
-// DirHost bir yerel adresin bilgisayar adıdır. Source: ad | dns.
+// DirHost bir yerel adresin bilgisayar adıdır. Source: ad | dns | log.
 type DirHost struct{ IP, Name, OS, Source string }
 
 // DirectoryStore dir_users ve dir_hosts tablolarını okur ve yazar.
@@ -79,6 +79,26 @@ func (s *DirectoryStore) Hosts(ctx context.Context) ([]DirHost, error) {
 	for rows.Next() {
 		var h DirHost
 		if err := rows.Scan(&h.IP, &h.Name, &h.OS, &h.Source); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// LogHosts [from, to) arasında FortiGate'in yerel adresler için bildirdiği en son cihaz adlarıdır. Kısa sürede
+// üçten çok ad taşıyan adres (NAT, paylaşımlı kablosuz) atlanır.
+func (r *Reader) LogHosts(ctx context.Context, from, to time.Time) ([]DirHost, error) {
+	rows, err := r.conn.Query(ctx, "SELECT "+ipText("srcip")+", argMax(n, ts), argMax(extra['osname'], ts) FROM (SELECT srcip, ts, extra, extra['srcname'] AS n FROM logs WHERE type IN ('traffic', 'utm') AND "+tsRange+
+		" AND "+privateIP("srcip")+") WHERE n != '' AND length(n) <= 64 AND toIPv6OrNull(n) IS NULL GROUP BY srcip HAVING uniqExact(n) <= 3 ORDER BY srcip LIMIT 20000 SETTINGS max_threads = 2", from.UnixMilli(), to.UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("log cihaz adları: %w", err)
+	}
+	defer rows.Close()
+	var out []DirHost
+	for rows.Next() {
+		h := DirHost{Source: "log"}
+		if err := rows.Scan(&h.IP, &h.Name, &h.OS); err != nil {
 			return nil, err
 		}
 		out = append(out, h)

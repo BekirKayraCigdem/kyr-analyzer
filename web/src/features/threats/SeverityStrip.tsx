@@ -14,20 +14,20 @@ import { normalizeSeverity, SEVERITIES, SEVERITY_KEY, SEVERITY_VAR, type Severit
 
 const SEV_ICON: Record<Severity, LucideIcon> = { critical: OctagonAlert, high: TriangleAlert, medium: CircleAlert, low: CircleDot, info: Info };
 
-// Önem şeridi: toplam tehdit + beş kademe. FortiGate `severity` değerleri normalizeSeverity ile kademeye indirgenir.
+// Önem şeridi: toplam saldırı + beş kademe. FortiGate `severity` değerleri normalizeSeverity ile kademeye indirgenir.
 export function SeverityStrip() {
   const { t, lang } = useT();
   const sum = useOverviewQuery<Summary>("/api/stats/summary");
-  const sev = useOverviewQuery<ThreatRow[]>("/api/threats/top", { dim: "severity", limit: "20" });
-  const total = sum.data?.data.threats;
+  const sev = useOverviewQuery<ThreatRow[]>("/api/threats/top", { dim: "severity", limit: "20", threats: "attack" });
+  const total = sum.data?.data.attacks;
   const counts = useMemo(() => {
     const c: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
     for (const r of sev.data?.data ?? []) c[normalizeSeverity(r.key)] += r.logs;
-    // Uygulama ve web süzgeci kayıtlarında önem yazmaz, sunucu da onları listelemez; zaman çizelgesi gibi "Bilgi" sayılır.
+    // Önem yazmayan kayıtları (ör. virüs) sunucu listelemez; zaman çizelgesi gibi "Bilgi" sayılır.
     if (sev.data && total !== undefined) c.info += Math.max(0, total - SEVERITIES.reduce((n, s) => n + c[s], 0));
     return c;
   }, [sev.data, total]);
-  const { perSeverity, buckets } = useSeverityTimeline();
+  const { perSeverity, buckets } = useSeverityTimeline("attack");
   const totalSpark = useMemo(() => buckets.map((b) => b.total), [buckets]);
   return (
     <section aria-label={t("threats.sevStrip")} className="grid gap-3">
@@ -46,7 +46,7 @@ export function SeverityStrip() {
         <StatCard
           data-testid="threat-kpi"
           icon={ShieldAlert}
-          label={t("threats.kpi")}
+          label={t("kpi.attacks")}
           value={<span className={total ? "text-danger" : undefined}>{sum.isLoading ? <Skeleton className="inline-block h-7 w-16 align-middle" /> : total === undefined ? "–" : formatCount(total)}</span>}
           spark={totalSpark}
           sparkColor="var(--sev-critical)"

@@ -42,7 +42,7 @@ export function hoursLabel(h: number, t: T): string {
 function Address({ ip, host }: { ip: string; host: string }) {
   return (
     <>
-      <IpLink ip={ip} />
+      <IpLink ip={ip} bare={!!host} />
       {host && <div className="text-xs text-muted">{host}</div>}
     </>
   );

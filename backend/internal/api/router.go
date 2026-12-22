@@ -231,6 +231,7 @@ func NewRouter(o Options) http.Handler {
 	route("PUT", "/api/ban-settings", hf(s.banSettings), adminOnly)
 	route("POST", "/api/ban-settings/token", hf(s.banToken), adminOnly)
 	route("GET", "/api/feed/{name}", hf(s.feed), public) // kendi kimlik doğrulaması var (Basic)
+	route("GET", "/api/hosts", hf(s.hosts), authed)
 	route("GET", "/api/directory", hf(s.directoryGet), adminOnly)
 	route("PUT", "/api/directory", hf(s.directoryPut), adminOnly)
 	route("POST", "/api/directory/test", hf(s.directoryTest), adminOnly)

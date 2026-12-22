@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
+import { HostNamesProvider } from "../features/ip/HostNames";
 import { IpCard } from "../features/ip/IpCard";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
@@ -32,17 +33,19 @@ export function Layout() {
   }, [drawer]);
 
   return (
-    <div className="layout">
-      <Sidebar drawerOpen={drawer} onNavigate={() => setDrawer(false)} />
-      {drawer && <div className="nav-backdrop" data-testid="nav-backdrop" onClick={() => setDrawer(false)} />}
-      <div className="main">
-        <TopBar onMenu={() => setDrawer((d) => !d)} menuOpen={drawer} />
-        <main className="content mx-auto w-full max-w-[var(--content-max)]">
-          <Outlet />
-        </main>
+    <HostNamesProvider>
+      <div className="layout">
+        <Sidebar drawerOpen={drawer} onNavigate={() => setDrawer(false)} />
+        {drawer && <div className="nav-backdrop" data-testid="nav-backdrop" onClick={() => setDrawer(false)} />}
+        <div className="main">
+          <TopBar onMenu={() => setDrawer((d) => !d)} menuOpen={drawer} />
+          <main className="content mx-auto w-full max-w-[var(--content-max)]">
+            <Outlet />
+          </main>
+        </div>
+        <IpCard />
+        <Toaster />
       </div>
-      <IpCard />
-      <Toaster />
-    </div>
+    </HostNamesProvider>
   );
 }

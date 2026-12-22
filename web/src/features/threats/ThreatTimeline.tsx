@@ -3,12 +3,13 @@ import { useT } from "../../i18n";
 import { formatDateTime, formatInt, formatTime } from "../../lib/format";
 import { SEVERITIES, SEVERITY_BG, SEVERITY_KEY } from "../../lib/severity";
 import { Panel } from "./Panel";
+import type { ThreatKind } from "./kind";
 import { useSeverityTimeline } from "./useSeverityTimeline";
 
 // Tehdit (utm) olayları zaman çizelgesi: group=severity (ham kaynak), önem ölçeğine göre yığılmış çubuklar.
-export function ThreatTimeline({ title }: { title?: string }) {
+export function ThreatTimeline({ title, kind = "attack" }: { title?: string; kind?: ThreatKind }) {
   const { t } = useT();
-  const { q, meta, buckets, bySeverity } = useSeverityTimeline();
+  const { q, meta, buckets, bySeverity } = useSeverityTimeline(kind);
   const [hover, setHover] = useState<number | null>(null);
   const total = buckets.reduce((n, b) => n + b.total, 0);
   const max = Math.max(1, ...buckets.map((b) => b.total));
@@ -22,14 +23,15 @@ export function ThreatTimeline({ title }: { title?: string }) {
       .join(", ");
   return (
     <Panel
-      title={title ?? t("threats.timeline")}
+      title={title ?? t(`threats.timeline.${kind}`)}
       testId="threat-timeline"
       q={q}
       empty={n === 0 || total === 0}
+      emptyText={t(`threats.empty.${kind}`)}
       aside={
         <div className="flex items-center gap-3 text-xs text-muted">
           <span aria-live="polite" className="num hidden min-[560px]:inline">
-            {hb ? t("threats.tl.bucket", { time: formatDateTime(hb.t), n: formatInt(hb.total), parts: parts(hb) || "–" }) : t("threats.tl.hint")}
+            {hb ? t("threats.tl.bucket", { time: formatDateTime(hb.t), n: formatInt(hb.total) }) + (bySeverity && parts(hb) ? ` (${parts(hb)})` : "") : t("threats.tl.hint")}
           </span>
           <span aria-hidden="true" className={bySeverity ? "flex items-center gap-2" : "hidden"}>
             {SEVERITIES.map((s) => (
@@ -64,7 +66,7 @@ export function ThreatTimeline({ title }: { title?: string }) {
               </div>
             ))}
           </div>
-          {!bySeverity && (
+          {kind === "attack" && !bySeverity && (
             <p data-testid="threat-timeline-hint" className="m-0 mt-2 text-xs text-muted">
               {t("threats.tl.rangeHint")}
             </p>

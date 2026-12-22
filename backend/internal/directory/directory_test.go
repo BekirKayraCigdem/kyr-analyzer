@@ -160,6 +160,57 @@ func TestSync(t *testing.T) {
 	}
 }
 
+func TestLogNames(t *testing.T) {
+	now := time.Now()
+	m := &mem{hosts: []store.DirHost{{IP: "10.0.0.2", Name: "dc1", OS: "Windows Server 2022", Source: "ad"}}}
+	seen := []store.DirHost{{IP: "10.0.0.2", Name: "sahte", Source: "log"}, {IP: "10.0.0.9", Name: "iMac\x00", OS: "Windows Server", Source: "log"}}
+	var from []time.Time
+	s := &Service{Cfg: &conffile.File[Config]{Path: filepath.Join(t.TempDir(), "d.json"), Default: Defaults}, Store: m, Now: func() time.Time { return now },
+		Names: func(_ context.Context, f, _ time.Time) ([]store.DirHost, error) {
+			from = append(from, f)
+			return seen, nil
+		}}
+	run := func() {
+		t.Helper()
+		if err := s.collect(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if s.Host("10.0.0.2") != "dc1" || s.Host("10.0.0.9") != "iMac" || len(s.HostNames()) != 2 || len(m.hosts) != 1 {
+		t.Errorf("%v %+v", s.HostNames(), m.hosts)
+	}
+	if got := strings.Join(s.Servers(), " "); got != "10.0.0.2" {
+		t.Errorf("logdaki işletim sistemi adresi engelden korudu: %s", got)
+	}
+	run() // süresi dolmadan yeniden okunmaz
+	now = now.Add(namesEvery)
+	run() // değişmeyen ad yeniden yazılmaz
+	if len(from) != 2 || !from[1].Equal(now.Add(-namesEvery-namesOverlap).UTC()) || len(m.hosts) != 0 {
+		t.Errorf("%v %+v", from, m.hosts)
+	}
+	now = now.Add(namesEvery)
+	seen[1].Name = "yeni"
+	run()
+	if s.Host("10.0.0.9") != "yeni" {
+		t.Error("ad güncellenmedi")
+	}
+	s.namesAt = time.Time{}
+	ok := s.Names
+	s.Names = func(context.Context, time.Time, time.Time) ([]store.DirHost, error) { return nil, io.EOF }
+	if s.collect(context.Background()) == nil {
+		t.Error("hata yutuldu")
+	}
+	s.Names = ok
+	run()
+	if last := from[len(from)-1]; now.Sub(last) > 2*namesEvery {
+		t.Errorf("hatadan sonra geniş aralık yinelendi: %s", last)
+	}
+}
+
 func TestTestSteps(t *testing.T) {
 	st := Test(context.Background(), config(fakeLDAP(t)))
 	if len(st) != 3 || !st[2].OK || st[2].Detail != "2 / 1" {

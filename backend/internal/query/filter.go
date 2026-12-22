@@ -39,8 +39,15 @@ type Filter struct {
 	Fields                      []FieldCond
 	Q                           string
 	Who                         string // kullanıcı (küçük harf); adı yoksa kaynak adres
-	Threats                     bool   // yalnız tehdit kayıtları (threats=1): izin verilen web/DNS/uygulama kayıtları hariç utm
+	Threats                     string // güvenlik kaydı türü: "" (süzme), ThreatsAll, ThreatsAttack, ThreatsPolicy
 }
+
+// Güvenlik (utm) kaydı türleri; izin verilen web/DNS/uygulama kayıtları hiçbirine girmez.
+const (
+	ThreatsAll    = "1"
+	ThreatsAttack = "attack" // IPS, virüs, anomali, WAF
+	ThreatsPolicy = "policy" // kalanlar: web süzgeci, uygulama denetimi, DNS, SSL, dosya süzgeci...
+)
 
 // RawOnly rollup tablolarıyla karşılanamayan (ham tablo gerektiren) filtre mi.
 func (f Filter) RawOnly() bool { return len(f.Fields) > 0 || f.Q != "" || f.Who != "" }
@@ -127,7 +134,11 @@ func Parse(v url.Values, now time.Time) (Filter, error) {
 	f.VDs = v["vd"]
 	f.Types = v["type"]
 	f.Actions = v["action"]
-	f.Threats = v.Get("threats") == "1"
+	switch f.Threats = v.Get("threats"); f.Threats {
+	case "", ThreatsAll, ThreatsAttack, ThreatsPolicy:
+	default:
+		return f, errf("threats must be 1, attack or policy")
+	}
 	if f.Who = strings.ToLower(strings.TrimSpace(v.Get("who"))); len(f.Who) > maxQLen {
 		return f, errf("value is too long")
 	}

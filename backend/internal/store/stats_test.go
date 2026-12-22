@@ -70,7 +70,7 @@ func seedStats(t *testing.T, conn driver.Conn) time.Time {
 	return base
 }
 
-var wantAll = Summary{Logs: 8, Sessions: 7, SentBytes: 750, RcvdBytes: 75, Blocked: 2, Threats: 3}
+var wantAll = Summary{Logs: 8, Sessions: 7, SentBytes: 750, RcvdBytes: 75, Blocked: 2, Threats: 3, Attacks: 2}
 
 func statsDB(t *testing.T) (*Reader, time.Time, context.Context) {
 	t.Helper()
@@ -104,11 +104,11 @@ func TestSummary_Filters(t *testing.T) {
 		want Summary
 	}{
 		{"devid B", func(f *query.Filter) { f.Devids = []string{"FGTB"} },
-			Summary{Logs: 5, Sessions: 4, SentBytes: 450, RcvdBytes: 45, Blocked: 1, Threats: 3}},
+			Summary{Logs: 5, Sessions: 4, SentBytes: 450, RcvdBytes: 45, Blocked: 1, Threats: 3, Attacks: 2}},
 		{"devid yok", func(f *query.Filter) { f.Devids = []string{"YOK"} }, Summary{}},
 		{"iki devid", func(f *query.Filter) { f.Devids = []string{"FGTA", "FGTB"} }, wantAll},
 		{"action deny", func(f *query.Filter) { f.Actions = []string{"deny"} }, Summary{Logs: 1, Sessions: 1, Blocked: 1}},
-		{"type utm", func(f *query.Filter) { f.Types = []string{"utm"} }, Summary{Logs: 3, Sessions: 3, Blocked: 1, Threats: 3}},
+		{"type utm", func(f *query.Filter) { f.Types = []string{"utm"} }, Summary{Logs: 3, Sessions: 3, Blocked: 1, Threats: 3, Attacks: 2}},
 	}
 	for _, c := range cases {
 		for _, src := range []query.Source{query.Raw, query.Minute, query.Hour} {

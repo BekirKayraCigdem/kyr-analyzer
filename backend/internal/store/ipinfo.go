@@ -112,7 +112,7 @@ func (r *Reader) IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (IPIn
 		return out, err
 	}
 	if err := r.conn.QueryRow(ctx,
-		"SELECT sum(cnt) FROM threats_1h WHERE srcip = toIPv6(?) OR dstip = toIPv6(?)", v6, v6).Scan(&out.Threats); err != nil {
+		"SELECT sum(cnt) FROM threats_1h WHERE (srcip = toIPv6(?) OR dstip = toIPv6(?)) AND subtype IN "+attackSubtypes, v6, v6).Scan(&out.Threats); err != nil {
 		return out, err
 	}
 	return out, nil

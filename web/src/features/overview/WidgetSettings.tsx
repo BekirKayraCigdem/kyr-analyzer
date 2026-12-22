@@ -7,7 +7,7 @@ import { NativeSelect } from "../../components/ui/native-select";
 import { useT, type TKey } from "../../i18n";
 import { CATALOG, localizeTitle, type OptValue, type Opts, type Widget } from "./layout";
 
-const OPT_LABELS: Record<string, TKey> = { dim: "ov.opt.dim", metric: "ov.opt.metric", limit: "ov.opt.limit" };
+const OPT_LABELS: Record<string, TKey> = { kind: "ov.opt.kind", dim: "ov.opt.dim", metric: "ov.opt.metric", limit: "ov.opt.limit" };
 
 const CHOICES = new Set([
   "logs",
@@ -29,6 +29,8 @@ const CHOICES = new Set([
   "site",
   "who",
   "cat",
+  "attack",
+  "policy",
 ]);
 
 const choiceLabel = (v: OptValue, t: (k: TKey) => string) => (CHOICES.has(String(v)) ? t(`ov.choice.${v}` as TKey) : String(v));

@@ -54,10 +54,16 @@ func ChooseSeries(f Filter, now time.Time) Source {
 // tablosunda type kolonu yoktur ve type filtresi ham tabloyu zorlar.
 func ChooseTop(f Filter, now time.Time, hasType bool) Source {
 	// Threats alt tür ister; ülke ve uygulama özetlerinde o kolon yoktur.
-	if f.RawOnly() || f.Threats || f.To.Sub(f.From) <= RawTopMax || (!hasType && len(f.Types) > 0) {
+	if f.RawOnly() || f.Threats != "" || f.To.Sub(f.From) <= RawTopMax || (!hasType && len(f.Types) > 0) {
 		return Raw
 	}
 	return Hour
+}
+
+// ChooseThreat tehdit özetleri (threats_1h, threat_users_1h) için kaynak seçer; alt tür orada vardır.
+func ChooseThreat(f Filter, now time.Time) Source {
+	f.Threats = ""
+	return ChooseTop(f, now, false)
 }
 
 // ChooseTopIP srcip/dstip top-N için kaynak seçer: <= RawTopMax ham, <= HourTopMax

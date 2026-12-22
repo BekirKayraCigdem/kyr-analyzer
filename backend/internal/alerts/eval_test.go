@@ -165,12 +165,12 @@ func TestEval_DiskThreatAndDisabled(t *testing.T) {
 	}
 	h.enable(RuleThreatSpike, 100)
 	h.tick()
-	if len(h.n.msgs) != 2 || !strings.HasPrefix(h.n.msgs[1], "🔴 FIRING · Threat spike: 340 in 5 min\n") {
+	if len(h.n.msgs) != 2 || !strings.HasPrefix(h.n.msgs[1], "🔴 FIRING · Attack spike: 340 in 5 min\n") {
 		t.Fatalf("threat: %q", h.n.msgs)
 	}
 	h.src.threats = 100 // eşit: ateşlenmez -> resolved
 	h.tick()
-	if len(h.n.msgs) != 3 || h.n.msgs[2] != "🟢 RESOLVED · Threat spike: 340 in 5 min" {
+	if len(h.n.msgs) != 3 || h.n.msgs[2] != "🟢 RESOLVED · Attack spike: 340 in 5 min" {
 		t.Fatalf("threat resolved: %q", h.n.msgs)
 	}
 	h.src.sys.DaysLeft = -1 // tahmin yok: resolved

@@ -406,7 +406,7 @@ func (p *pdf) summary() {
 	ks := []kpi{
 		{"logs", l.short(float64(d.Cur.Logs)), float64(d.Cur.Logs), float64(d.Prev.Logs), blue, 0},
 		{"blocked", l.short(float64(d.Cur.Blocked)), float64(d.Cur.Blocked), float64(d.Prev.Blocked), red, 1},
-		{"threats", l.short(float64(d.Cur.Threats)), float64(d.Cur.Threats), float64(d.Prev.Threats), orange, 1},
+		{"attacks", l.short(float64(d.Cur.Attacks)), float64(d.Cur.Attacks), float64(d.Prev.Attacks), orange, 1},
 		{"traffic", l.bytes(float64(d.Cur.SentBytes + d.Cur.RcvdBytes)), float64(d.Cur.SentBytes + d.Cur.RcvdBytes), float64(d.Prev.SentBytes + d.Prev.RcvdBytes), teal, 0},
 		{"eps", l.dec(d.Cur.EPS, 2), 0, 0, violet, 0},
 		{"anoms", fmt.Sprint(len(d.Anomalies)), 0, 0, amber, 0},
@@ -735,6 +735,11 @@ func (p *pdf) note(s string) {
 
 func (p *pdf) threats() {
 	d, l := p.d, p.l
+	defer func() {
+		if len(d.PolicyMods) > 0 {
+			p.pair(l.t("policy"), l.t("policy.sub"), l.t("bymod"), items(d.PolicyMods), one(slate), l.t("byname"), items(d.PolicyNames), one(slate))
+		}
+	}()
 	if len(d.ThreatSev) == 0 && len(d.ThreatNames) == 0 {
 		p.section(l.t("threat"), l.t("threat.sub"), 14)
 		p.note(l.t("threat.none"))

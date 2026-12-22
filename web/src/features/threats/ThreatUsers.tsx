@@ -9,6 +9,7 @@ import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { userLabel } from "../../lib/users";
 import { IpLink } from "../ip/IpLink";
 import { isValidIp } from "../ip/useIpCard";
+import type { ThreatKind } from "./kind";
 import { logsLink } from "./ThreatTable";
 
 export type ThreatUser = {
@@ -16,15 +17,15 @@ export type ThreatUser = {
   events: number; blocked: number; passed: number; severe: number; signature: string; signatures: number; last: number;
 };
 
-// En çok tehdit kaydı olan kullanıcılar; adı loglarda yoksa yerel cihaz adresi yazılır.
-export function ThreatUsers({ title, limit = 10, className }: { title?: string; limit?: number; className?: string }) {
+// En çok güvenlik kaydı olan kullanıcılar; adı loglarda yoksa yerel cihaz adresi yazılır.
+export function ThreatUsers({ title, limit = 10, className, kind = "policy" }: { title?: string; kind?: ThreatKind; limit?: number; className?: string }) {
   const { t } = useT();
   const { filter } = useGlobalFilter();
-  const q = useOverviewQuery<ThreatUser[]>("/api/threats/users", { limit: String(limit) });
+  const q = useOverviewQuery<ThreatUser[]>("/api/threats/users", { limit: String(limit), threats: kind });
   const rows = q.data?.data ?? [];
   const global = filterToSearch(filter);
   return (
-    <Panel title={title ?? t("threats.users")} description={t("threats.users.desc")} testId="threat-users" className={className} isLoading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty={rows.length === 0} emptyText={t("threats.empty")} bodyClassName="p-0 pt-3">
+    <Panel title={title ?? t(`threats.users.${kind}`)} description={t("threats.users.desc")} testId="threat-users" className={className} isLoading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty={rows.length === 0} emptyText={t(`threats.empty.${kind}`)} bodyClassName="p-0 pt-3">
       <Table>
         <TableHeader>
           <TableRow>
@@ -53,7 +54,7 @@ export function ThreatUsers({ title, limit = 10, className }: { title?: string; 
                 <TableCell className="num text-right">{formatCount(u.events)}</TableCell>
                 <TableCell className="num text-right">{formatCount(u.blocked)}</TableCell>
                 <TableCell className={u.passed > 0 ? "num text-right font-semibold text-danger-text" : "num text-right text-muted"}>{formatCount(u.passed)}</TableCell>
-                <TableCell>{ip ? <IpLink ip={ip} /> : "—"}</TableCell>
+                <TableCell>{ip ? <IpLink ip={ip} bare /> : "—"}</TableCell>
               </TableRow>
             );
           })}

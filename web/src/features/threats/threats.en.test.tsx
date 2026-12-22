@@ -21,7 +21,7 @@ describe("Threats (EN)", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (u: string) => {
-        if (u.startsWith("/api/stats/summary")) return env({ threats: 1500 });
+        if (u.startsWith("/api/stats/summary")) return env({ threats: 1500, attacks: 1500 });
         if (u.includes("dim=srcip")) return env([{ key: "10.0.0.9", logs: 3 }]);
         return env([]);
       }),
@@ -35,10 +35,10 @@ describe("Threats (EN)", () => {
         </I18nProvider>
       </QueryClientProvider>,
     );
-    expect(screen.getByRole("heading", { name: "Threats" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Security events" })).toBeInTheDocument();
     expect((await screen.findAllByText("1.5 K"))[0]).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Most triggered signatures" })).toBeInTheDocument();
-    expect((await screen.findAllByText("No threats in this range")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("No attack records in this range")).length).toBeGreaterThan(0);
     expect(await screen.findByRole("link", { name: "10.0.0.9 logs" })).toHaveTextContent("logs");
     expect(screen.getAllByRole("columnheader", { name: "Events" }).length).toBeGreaterThan(0);
   });

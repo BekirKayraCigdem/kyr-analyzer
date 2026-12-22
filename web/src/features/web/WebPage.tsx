@@ -294,7 +294,7 @@ export function WebPage() {
                         <Blocked n={u.blocked} />
                         <TableCell className="num text-right">{u.bytes ? formatBytes(u.bytes) : "—"}</TableCell>
                         <TableCell className="num whitespace-nowrap text-xs text-muted">{formatDateTime(u.last)}</TableCell>
-                        <TableCell className="text-right">{ip && <IpLink ip={ip} />}</TableCell>
+                        <TableCell className="text-right">{ip && <IpLink ip={ip} bare />}</TableCell>
                       </TableRow>
                     );
                   })}

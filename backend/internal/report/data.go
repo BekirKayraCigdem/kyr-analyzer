@@ -142,9 +142,10 @@ type Data struct {
 	Heat   [7][24]float64 // [pazartesi=0][saat]
 	HasMap bool
 
-	Actions, Types         []store.TopRow
-	Src, Dst, Apps, Lands  []store.TopRow
-	ThreatSev, ThreatNames []store.TopRow
+	Actions, Types          []store.TopRow
+	Src, Dst, Apps, Lands   []store.TopRow
+	ThreatSev, ThreatNames  []store.TopRow // saldırılar
+	PolicyMods, PolicyNames []store.TopRow // politika engelleri
 
 	Advice                []advice
 	DevRows               []deviceRow
@@ -258,13 +259,20 @@ func Collect(ctx context.Context, src Source, ex Extra, sp Spec, now time.Time, 
 		return nil, err
 	}
 	if sp.has(SecThreats) {
-		s := query.ChooseTop(f, now, false)
+		s := query.ChooseThreat(f, now)
 		tf := query.Snap(f, s)
-		if d.ThreatSev, err = src.ThreatTop(ctx, tf, s, "severity", 6); err != nil {
-			return nil, err
-		}
-		if d.ThreatNames, err = src.ThreatTop(ctx, tf, s, "signature", 10); err != nil {
-			return nil, err
+		for _, x := range []struct {
+			out       *[]store.TopRow
+			kind, dim string
+			limit     int
+		}{
+			{&d.ThreatSev, query.ThreatsAttack, "severity", 6}, {&d.ThreatNames, query.ThreatsAttack, "signature", 10},
+			{&d.PolicyMods, query.ThreatsPolicy, "subtype", 8}, {&d.PolicyNames, query.ThreatsPolicy, "signature", 10},
+		} {
+			tf.Threats = x.kind
+			if *x.out, err = src.ThreatTop(ctx, tf, s, x.dim, x.limit); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if d.Anomalies, err = src.Anomalies(ctx, f.From, f.To, f.Devids, 200); err != nil {

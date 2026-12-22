@@ -24,7 +24,7 @@ import { IpLink } from "../ip/IpLink";
 import { kindTitle, type Anomaly } from "./anomaly";
 import { BlockScript } from "./BlockScript";
 
-export type EntityRisk = { ip: string; internal: boolean; score: number; anomalies: Anomaly[]; threats: number; severe: number; passed: number; last: number };
+export type EntityRisk = { ip: string; host?: string; internal: boolean; score: number; anomalies: Anomaly[]; threats: number; severe: number; passed: number; last: number };
 
 const riskColor = (n: number) => (n >= 60 ? SEVERITY_VAR.critical : n >= 25 ? SEVERITY_VAR.medium : "var(--success)");
 
@@ -82,14 +82,14 @@ function EntitySheet({ item, onClose }: { item: EntityRisk; onClose: () => void 
           <Badge>{t(item.internal ? "ent.internal" : "ent.external")}</Badge>
           <Score value={item.score} />
         </div>
-        <SheetTitle className="mono">{item.ip}</SheetTitle>
+        <SheetTitle><span className="mono">{item.ip}</span>{item.host && <span className="font-normal text-muted"> {item.host}</span>}</SheetTitle>
         <SheetDescription>{t("ent.sheetDesc", { a: formatInt(item.anomalies.length), n: formatInt(item.threats), p: formatInt(item.passed) })}</SheetDescription>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <Link to={link} className={buttonVariants({ variant: "outline", size: "sm" })}>
             <ScrollText size={14} aria-hidden="true" />
             {t("anom.openLogs")}
           </Link>
-          <span>{t("ent.card")}: <IpLink ip={item.ip} /></span>
+          <span>{t("ent.card")}: <IpLink ip={item.ip} bare /></span>
         </div>
         <BlockScript ip={item.ip} />
         <h3 className="m-0 text-sm font-semibold">{t("ent.timeline")}</h3>
@@ -153,7 +153,7 @@ export function Entities() {
                       >
                         {r.ip}
                       </button>
-                      <div className="text-xs text-muted">{t(r.internal ? "ent.internal" : "ent.external")}</div>
+                      <div className="text-xs text-muted">{[r.host, t(r.internal ? "ent.internal" : "ent.external")].filter(Boolean).join(" · ")}</div>
                     </TableCell>
                     <TableCell><Score value={r.score} /></TableCell>
                     <TableCell className="min-w-52 text-sm">{kinds.length ? kinds.join(", ") : <span className="text-muted">{t("ent.onlyThreats")}</span>}</TableCell>

@@ -4,6 +4,7 @@ import { cn } from "../../../lib/cn";
 export type BarListItem = {
   id?: string; // adlar aynı olabiliyorsa ayırt edici anahtar
   name: string;
+  hint?: string; // adın yanında soluk ek bilgi (ör. cihaz adı)
   value: number;
   href?: string;
   onClick?: () => void;
@@ -36,7 +37,10 @@ export function BarList({
         const label = (
           <>
             {d.icon}
-            <span className="truncate" title={d.name}>{d.name}</span>
+            <span className="truncate" title={d.hint ? `${d.name} · ${d.hint}` : d.name}>
+              {d.name}
+              {d.hint && <span className="text-xs text-muted"> {d.hint}</span>}
+            </span>
           </>
         );
         const cls = "flex min-w-0 max-w-full items-center gap-2 text-sm text-fg";

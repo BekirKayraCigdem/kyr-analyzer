@@ -14,24 +14,25 @@ import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { IpLink } from "../ip/IpLink";
 import { LogDetail } from "../logs/LogDetail";
 import { BLOCKED_ACTIONS } from "../../lib/series";
+import type { ThreatKind } from "./kind";
 import { Panel } from "./Panel";
 
-const COLUMNS = "ts,devname,subtype,attack,virus,hostname,severity,action,srcip,dstip";
+const COLUMNS = "ts,devname,subtype,attack,virus,app,hostname,severity,action,srcip,dstip";
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-// Son tehditler (type=utm); satır tıklanınca Log akış paneli açılır, alan süzgeçleri Log Gezgini'ne gider.
-export function RecentThreats() {
+// Son güvenlik kayıtları; satır tıklanınca Log akış paneli açılır, alan süzgeçleri Log Gezgini'ne gider.
+export function RecentThreats({ kind }: { kind: ThreatKind }) {
   const { t } = useT();
   const navigate = useNavigate();
   const { filter, apiParams } = useGlobalFilter();
   const [selected, setSelected] = useState<string | null>(null);
   const params = useMemo(() => {
     const p = new URLSearchParams(apiParams);
-    p.set("threats", "1"); // izin verilen web ziyaretleri tehdit değildir
+    p.set("threats", kind);
     p.set("limit", "15");
     p.set("columns", COLUMNS);
     return p;
-  }, [apiParams]);
+  }, [apiParams, kind]);
   const q = useQuery({
     queryKey: ["threats-recent", params.toString()],
     queryFn: () => apiGet<{ data: LogPage }>("/api/logs", params),
@@ -49,7 +50,7 @@ export function RecentThreats() {
   );
   return (
     <>
-      <Panel title={t("threats.recent")} testId="threat-recent" q={q} empty={rows.length === 0}>
+      <Panel title={t(`threats.recent.${kind}`)} testId="threat-recent" q={q} empty={rows.length === 0} emptyText={t(`threats.empty.${kind}`)}>
         <Table>
           <TableHeader>
             <TableRow>
@@ -81,8 +82,8 @@ export function RecentThreats() {
                   }}
                 >
                   <TableCell className="num whitespace-nowrap text-muted">{typeof r.ts === "number" ? formatDateTime(r.ts) : "—"}</TableCell>
-                  <TableCell className="max-w-[28ch] truncate" title={str(r.attack) || str(r.virus) || str(r.hostname)}>
-                    {str(r.attack) || str(r.virus) || str(r.hostname) || str(r.subtype) || "—"}
+                  <TableCell className="max-w-[28ch] truncate" title={str(r.attack) || str(r.virus) || str(r.app) || str(r.hostname)}>
+                    {str(r.attack) || str(r.virus) || str(r.app) || str(r.hostname) || str(r.subtype) || "—"}
                   </TableCell>
                   <TableCell>{str(r.severity) ? <SeverityBadge level={str(r.severity)} /> : "—"}</TableCell>
                   <TableCell>{action ? <Badge variant={BLOCKED_ACTIONS.has(action.toLowerCase()) ? "danger" : "neutral"}>{action}</Badge> : "—"}</TableCell>

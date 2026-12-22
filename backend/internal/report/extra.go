@@ -199,7 +199,7 @@ func (d *Data) collectExtra(ctx context.Context, src Source, ex Extra) error {
 		if d.ToLands, err = src.ThreatCountries(ctx, cf, s, "dst"); err != nil {
 			return err
 		}
-		s = query.ChooseTop(f, d.Now, false)
+		s = query.ChooseThreat(f, d.Now)
 		if f.Who == "" {
 			if d.BadUsers, err = src.ThreatUsers(ctx, query.Snap(f, s), s, 15); err != nil {
 				return err
@@ -521,7 +521,7 @@ func (p *pdf) badUsers() {
 		return
 	}
 	p.section(l.t("badusers"), l.t("badusers.sub"), 28)
-	p.table([]column{{l.t("col.user"), 58}, {l.t("threats"), 20}, {l.t("blocked"), 22}, {l.t("col.passed"), 20}, {l.t("col.topthreat"), 58}}, len(d.BadUsers), 7, func(i, c int) (string, rgb, bool) {
+	p.table([]column{{l.t("col.user"), 58}, {l.t("records"), 20}, {l.t("blocked"), 22}, {l.t("col.passed"), 20}, {l.t("col.topthreat"), 58}}, len(d.BadUsers), 7, func(i, c int) (string, rgb, bool) {
 		x := d.BadUsers[i]
 		switch c {
 		case 0:
