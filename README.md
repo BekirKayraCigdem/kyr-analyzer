@@ -143,6 +143,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/threats/users` | En çok tehdit kaydı olan kullanıcılar (adı yoksa yerel adres): `events`, `blocked`, `passed`, `severe`, en sık `signature` |
 | `GET /api/web/people` | Aralıkta kaydı olan kullanıcı ve cihazlar (en çok 500); rapordaki kullanıcı seçicisi kullanır |
 | `GET /api/web/overview` | Web kullanımı: siteler, kullanıcılar, kategoriler, zaman serisi. Parametreler: `kind=web\|dns\|app` (boşsa dolu olan seçilir), `who`, `site`, `cat`, `blocked=1` |
+| `GET /api/web/bytes` | Site başına yaklaşık trafik (en çok 24 saat); ham loglardan hesaplandığı için ayrı istenir, aynı süzgeçler |
 | `GET /api/web/urls` | En çok açılan tam adresler (en çok 31 gün, `?` sonrası atılır); aynı süzgeçler |
 | `GET /api/bans` | Etkin ve biten engeller, karar bekleyen adresler, kurallar, listelerin son okunuşu |
 | `POST /api/bans` | `{"ips":[…],"hours":24,"note":"…"}` elle engeller (`0` kalıcı); korunan adreste `409`. Yalnız `yonetici` |

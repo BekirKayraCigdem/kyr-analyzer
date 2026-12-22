@@ -108,6 +108,20 @@ export function WebPage() {
   for (const k of [...FILTERS, "kind", "blocked"]) if (params.get(k)) extra[k] = params.get(k)!;
   const q = useOverviewQuery<WebOverview>("/api/web/overview", extra);
   const d = q.data?.data;
+  // Site trafiği yavaş hesaplanır: sayfa beklemez, sütun sonradan dolar. Süzgeç değişince eski değer gösterilmez.
+  const { apiParams } = useGlobalFilter();
+  const bytesParams = new URLSearchParams(apiParams);
+  for (const [k, v] of Object.entries(extra)) bytesParams.set(k, v);
+  const scope = JSON.stringify([extra, apiParams.getAll("devid")]);
+  const bytesQ = useQuery({
+    queryKey: ["web-bytes", scope, bytesParams.toString()],
+    queryFn: () => apiGet<Envelope<Record<string, number>>>("/api/web/bytes", bytesParams),
+    enabled: !!d?.sized && !q.isPlaceholderData,
+    placeholderData: (prev, prevQ) => (prevQ?.queryKey[1] === scope ? prev : undefined),
+    retry: false,
+  });
+  const siteBytes = bytesQ.data?.data;
+  const sized = !!d?.sized && !bytesQ.isError;
   const sources = (["web", "dns", "app"] as const).filter((k) => (d?.kinds[k] ?? 0) > 0);
   const traffic = (d?.kinds.traffic ?? 0) > 0;
   const filtered = FILTERS.some((k) => params.get(k)) || params.get("blocked") === "1";
@@ -131,7 +145,7 @@ export function WebPage() {
   const exportCsv = () => {
     if (!d) return;
     if (tab === "users") downloadText("web-kullanicilar.csv", toCsv(["user", "name", "department", "host", "visits", "blocked", "sites", "bytes"], d.users.map((u) => ({ ...u, user: u.key, visits: u.count }))));
-    else downloadText("web-siteler.csv", toCsv(["site", "category", "visits", "blocked", "users", ...(d.sized ? ["bytes"] : [])], d.sites.map((s) => ({ ...s, site: s.key, category: s.cat, visits: s.count }))));
+    else downloadText("web-siteler.csv", toCsv(["site", "category", "visits", "blocked", "users", ...(siteBytes ? ["bytes"] : [])], d.sites.map((s) => ({ ...s, bytes: siteBytes?.[s.key] ?? 0, site: s.key, category: s.cat, visits: s.count }))));
   };
   const panel = { isLoading: q.isLoading, error: q.error, onRetry: () => void q.refetch(), bodyClassName: "p-0 pt-3" };
   let content: ReactNode;
@@ -186,7 +200,7 @@ export function WebPage() {
               {TABS.map((x) => <TabsTrigger key={x} value={x}>{t(`web.tab.${x}`)}</TabsTrigger>)}
             </TabsList>
             {tab !== "urls" && (
-              <Button variant="outline" size="sm" disabled={!d} onClick={exportCsv}>
+              <Button variant="outline" size="sm" disabled={!d || (tab === "sites" && sized && !siteBytes)} onClick={exportCsv}>
                 <Download size={14} aria-hidden="true" />
                 {t("web.csv")}
               </Button>
@@ -201,7 +215,7 @@ export function WebPage() {
                     <TableHead className="text-right">{t("web.visits")}</TableHead>
                     <TableHead className="text-right">{t("web.blocked")}</TableHead>
                     <TableHead className="text-right">{t("web.users")}</TableHead>
-                    {d?.sized && <TableHead className="text-right" title={t("web.approx")}>{t("web.bytes")} ≈</TableHead>}
+                    {sized && <TableHead className="text-right" title={t("web.approx")}>{t("web.bytes")} ≈</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -214,7 +228,7 @@ export function WebPage() {
                       <TableCell className="num text-right">{formatCount(s.count)}</TableCell>
                       <Blocked n={s.blocked} />
                       <TableCell className="num text-right">{formatInt(s.users)}</TableCell>
-                      {d.sized && <TableCell className="num text-right">{s.bytes ? formatBytes(s.bytes) : "—"}</TableCell>}
+                      {sized && <TableCell className="num text-right">{!siteBytes ? "…" : siteBytes[s.key] ? formatBytes(siteBytes[s.key]) : "—"}</TableCell>}
                     </TableRow>
                   ))}
                 </TableBody>

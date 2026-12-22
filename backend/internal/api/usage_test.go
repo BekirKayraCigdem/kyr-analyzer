@@ -90,7 +90,7 @@ func TestWebAndCountries(t *testing.T) {
 	e := newEnv(t)
 	ck := e.login(t)
 	w := e.do("GET", "/api/web/overview?who=ayse", "", "", ck)
-	for _, want := range []string{`"kind":"web"`, `"key":"ornek.com"`, `"bytes":77`, `"key":"ayse","count":3`, `"bytes":900`, `"key":"10.0.0.7","count":0`, `"apps":[{"key":"HTTPS"`, `"identity":{`} {
+	for _, want := range []string{`"kind":"web"`, `"key":"ornek.com"`, `"sized":true`, `"key":"ayse","count":3`, `"bytes":900`, `"key":"10.0.0.7","count":0`, `"apps":[{"key":"HTTPS"`, `"identity":{`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("%s yok: %s", want, w.Body)
 		}
@@ -98,7 +98,10 @@ func TestWebAndCountries(t *testing.T) {
 	if q := e.fs.webQ[0]; q.Who != "ayse" || q.F.From.Minute() != 0 {
 		t.Errorf("sorgu %+v", q)
 	}
-	for path, code := range map[string]int{"/api/web/overview?kind=traffic": 400, "/api/web/urls": 200, "/api/web/urls?from=" + "1700000000000&to=1710000000000": 400, "/api/web/overview?site=" + strings.Repeat("a", 300): 400} {
+	if w := e.do("GET", "/api/web/bytes", "", "", ck); !strings.Contains(w.Body.String(), `"data":{"ornek.com":77}`) {
+		t.Error(w.Body)
+	}
+	for path, code := range map[string]int{"/api/web/overview?kind=traffic": 400, "/api/web/bytes?from=" + "1700000000000&to=1700200000000": 400, "/api/web/urls": 200, "/api/web/urls?from=" + "1700000000000&to=1710000000000": 400, "/api/web/overview?site=" + strings.Repeat("a", 300): 400} {
 		if w := e.do("GET", path, "", "", ck); w.Code != code {
 			t.Errorf("%s: %d %s", path[:20], w.Code, w.Body)
 		}
@@ -112,7 +115,7 @@ func TestWebAndCountries(t *testing.T) {
 	if w := e.do("GET", "/api/web/people", "", "", ck); !strings.Contains(w.Body.String(), `"ips":["10.0.0.5"]`) {
 		t.Error(w.Body)
 	}
-	for _, p := range []string{"/api/threats/users", "/api/web/people", "/api/web/overview", "/api/web/urls", "/api/threats/countries", "/api/bans", "/api/directory"} {
+	for _, p := range []string{"/api/threats/users", "/api/web/people", "/api/web/overview", "/api/web/urls", "/api/web/bytes", "/api/threats/countries", "/api/bans", "/api/directory"} {
 		if w := e.do("GET", p, "", "", nil); w.Code != 401 {
 			t.Errorf("oturumsuz %s: %d", p, w.Code)
 		}

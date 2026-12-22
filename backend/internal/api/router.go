@@ -224,6 +224,7 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/web/people", hf(s.webPeople), authed)
 	route("GET", "/api/web/overview", hf(s.webOverview), authed)
 	route("GET", "/api/web/urls", hf(s.webURLs), authed)
+	route("GET", "/api/web/bytes", hf(s.webBytes), authed)
 	route("GET", "/api/bans", hf(s.bansGet), authed)
 	route("POST", "/api/bans", hf(s.bansAdd), adminOnly)
 	route("DELETE", "/api/bans/{id}", hf(s.bansRelease), adminOnly)

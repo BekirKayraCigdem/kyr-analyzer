@@ -128,19 +128,8 @@ func (s *server) webOverview(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	sites := toWebRows(tops[0])
-	sized := false
-	if q.Kind == store.WebFilter && kinds[store.WebTraffic] > 0 && q.F.To.Sub(q.F.From) <= webBytesIn {
-		// Trafik eşleştirmesi yalnız ek bilgidir: pahalı kalırsa sayfa onsuz gösterilir.
-		if b, err := s.Store.WebBytes(ctx, q); err == nil {
-			sized = true
-			for i := range sites {
-				sites[i].Bytes = b[sites[i].Key]
-			}
-		} else {
-			s.Log.Warn("site trafiği hesaplanamadı", "err", err)
-		}
-	}
+	// Site trafiği ham log eşleştirmesi ister ve sayfayı bekletir: sized ise arayüz /api/web/bytes'tan ayrıca alır.
+	sized := q.Kind == store.WebFilter && kinds[store.WebTraffic] > 0 && q.F.To.Sub(q.F.From) <= webBytesIn
 	tq := store.WebQuery{F: q.F, Kind: store.WebTraffic, Who: q.Who}
 	users := make([]webUserJSON, 0, len(tops[1]))
 	for _, x := range tops[1] {
@@ -183,13 +172,33 @@ func (s *server) webOverview(w http.ResponseWriter, r *http.Request) {
 	for _, p := range series {
 		pts = append(pts, [3]int64{ms(p.T), int64(p.Count), int64(p.Blocked)})
 	}
-	out := map[string]any{"kind": q.Kind, "kinds": kinds, "totals": toWebRow(totals), "sites": sites, "users": users, "cats": toWebRows(tops[2]), "apps": apps, "series": pts, "sized": sized}
+	out := map[string]any{"kind": q.Kind, "kinds": kinds, "totals": toWebRow(totals), "sites": toWebRows(tops[0]), "users": users, "cats": toWebRows(tops[2]), "apps": apps, "series": pts, "sized": sized}
 	if q.Who != "" {
 		id := s.webUser(store.WebRow{Key: q.Who})
 		d, _ := s.Directory.User(q.Who)
 		out["identity"] = map[string]string{"name": id.Name, "department": id.Department, "host": id.Host, "title": d.Title, "mail": d.Mail}
 	}
 	writeJSON(w, http.StatusOK, analytic(q.F, query.Hour, step, out))
+}
+
+// webBytes site başına yaklaşık veri miktarıdır (en çok 24 saatlik aralık).
+func (s *server) webBytes(w http.ResponseWriter, r *http.Request) {
+	q, err := s.webQuery(r)
+	if err == nil && q.F.To.Sub(q.F.From) > webBytesIn {
+		err = &query.Error{Msg: "traffic per site is available for at most 24 hours"}
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	ctx, cancel := s.ctx(r)
+	defer cancel()
+	b, err := s.Store.WebBytes(ctx, q)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, analytic(q.F, query.Raw, 0, b))
 }
 
 type webURLJSON struct {
