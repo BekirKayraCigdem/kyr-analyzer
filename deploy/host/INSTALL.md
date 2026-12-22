@@ -1,12 +1,12 @@
 # Sunucu Kurulumu (Ubuntu 22.04 / 24.04, Docker'sız)
 
-Bu adımların tamamı repo kökündeki `install.sh` ile otomatik ve idempotent yapılır (bkz. README "Kurulum (tek komut)"):
+Bu adımların tamamı repo kökündeki `install.sh` ile otomatik ve idempotent yapılır (bkz. docs/teknik.md "Kurulum (tek komut)"):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh | sudo bash
 ```
 
-Depo özelse token ile kurulum için README'deki "Depo özel yapılırsa" bölümüne bakın.
+Depo özelse token ile kurulum için docs/teknik.md içindeki "Depo özel yapılırsa" bölümüne bakın.
 
 `sudo bash install.sh --dry-run` yapılacakları değiştirmeden yazdırır. Aşağıdakiler betiğin ne yaptığını ve elle kurulumu/onarımı anlatır. İşletim (güncelleme, sorun giderme) için README "İşletim" bölümüne, yedekleme için `docs/backup.md`'ye bakın.
 

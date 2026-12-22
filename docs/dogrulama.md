@@ -1,6 +1,6 @@
 # Doğrulama ve ölçüm kayıtları
 
-Geçmiş fazların doğrulama ve ölçüm kayıtlarıdır (bir kısmı Docker kurulumu döneminde alınmıştır). Kurulum ve işletim için [README](../README.md).
+Geçmiş fazların doğrulama ve ölçüm kayıtlarıdır (bir kısmı Docker kurulumu döneminde alınmıştır). Kurulum ve işletim için [teknik başvuru](teknik.md).
 
 ## Replay ile doğrulama
 
@@ -23,20 +23,6 @@ make ch Q="SELECT count() FROM logs WHERE devid='FGTREPLAY0000001'"
 | Yük UDP, 5000 EPS, 60 sn | 299.950 | 299.950 | eşit; udp_kernel_drops=0 |
 
 Bilinen sınır: planlı yeniden başlatmada en fazla 1 satır (ölçüm; kabul eşiği %0,1); collector'ın okuduğu her mesaj yazıldı, fark göndericinin bağlantı koparken yazdığı satırdır. Kapanışta dinleyiciler yeni bağlantı kabul etmez, canlı TCP bağlantılarına 1 sn okuma süresi verilir (çekirdek tamponu boşalır) ve okunmuş mesajlar pipeline'a 5 sn'ye kadar beklenerek iletilir; iletilemeyen mesaj `collector_stats.dropped`'a sayılır. Syslog TCP'de uygulama seviyesinde onay yoktur: göndericinin soket tamponunda kalıp sunucuya ulaşmayan baytlar ölçülemez. Replay yazamadığı satırı `sent`'e saymaz, 1 sn aralıkla yeniden bağlanıp sonraki satırla devam eder.
-
-## Faz 7 doğrulaması
-
-Sonuçlar canlı doğrulamadan sonra doldurulacaktır.
-
-| Test | Beklenen | Sonuç |
-|---|---|---|
-| Ajan kurulumu (`kyr-agent.path`, `kyr-agent-check.timer`, `agent/requests` sahipliği) ve `status.json` | ajan 2 dk içinde `status.json` yazar | kullanıcı onayı / canlı doğrulama bekliyor |
-| Panelden "Denetle" | kurulu/uzak sürüm ve commit listesi görünür | kullanıcı onayı / canlı doğrulama bekliyor |
-| GitHub'a küçük commit itip panelden "Güncelle", 1000 EPS TCP yükü altında | güncelleme başarılı, gönderilen = sayılan (kayıpsız) | kullanıcı onayı / canlı doğrulama bekliyor |
-| `registered` moduna geçiş | 192.168.1.254 reddedilir, Kayıtsız göndericiler'de görünür, `rejected` artar | kullanıcı onayı / canlı doğrulama bekliyor |
-| `auto` moduna dönüş | loglar yeniden saklanır | kullanıcı onayı / canlı doğrulama bekliyor |
-| Panelden yedek alma ve indirme | zip `agent/exports/` altında, indirilir | kullanıcı onayı / canlı doğrulama bekliyor |
-| `KYR_TLS_MODE=internal` ile giriş | HTTPS üzerinden giriş, `Secure` çerez | kullanıcı onayı / canlı doğrulama bekliyor |
 
 ## Faz 9 doğrulaması (2026-12-15)
 

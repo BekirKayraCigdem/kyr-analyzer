@@ -173,9 +173,9 @@ check "budama: current/prev duruyor" test -d "$T/lib/releases/$s6" -a -d "$T/lib
 
 # --- Caddyfile modlari
 set_env() { sed -i "s|^$1=.*|$1=$2|" "$T/etc/kyr.env"; }
-set_env KYR_TLS_MODE internal; set_env KYR_TLS_DOMAIN 10.1.1.181
+set_env KYR_TLS_MODE internal; set_env KYR_TLS_DOMAIN 192.0.2.10
 out=$(run_rel render-caddy 2>&1); rc=$?
-check "caddy internal: tls internal + yonlendirme" bash -c '[ "$2" -eq 0 ] && grep -q "^10.1.1.181 {" <<<"$1" && grep -q "tls internal" <<<"$1" && grep -q "redir https://10.1.1.181{uri}" <<<"$1"' _ "$out" "$rc"
+check "caddy internal: tls internal + yonlendirme" bash -c '[ "$2" -eq 0 ] && grep -q "^192.0.2.10 {" <<<"$1" && grep -q "tls internal" <<<"$1" && grep -q "redir https://192.0.2.10{uri}" <<<"$1"' _ "$out" "$rc"
 set_env KYR_TLS_MODE acme; set_env KYR_TLS_DOMAIN kyr.test
 run_rel render-caddy >/dev/null 2>&1; rc=$?
 check "caddy acme e-postasiz: hata" test "$rc" -ne 0

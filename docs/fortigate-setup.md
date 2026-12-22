@@ -8,7 +8,7 @@ Collector, FortiGate'ten syslog'u üç porttan kabul eder (sunucu tarafı, `.env
 | TCP | 514 | Düz TCP |
 | TCP reliable | 601 | **Önerilen**: bağlantı yönelimli, kayıp riski düşük |
 
-Aşağıdaki örneklerde collector'ın çalıştığı sunucunun adresi `10.1.1.181` olarak verilmiştir; kendi adresinizle değiştirin.
+Aşağıdaki örneklerde collector'ın çalıştığı sunucunun adresi `192.0.2.10` olarak verilmiştir; kendi adresinizle değiştirin.
 
 ## GUI ile
 
@@ -23,7 +23,7 @@ Aşağıdaki örneklerde collector'ın çalıştığı sunucunun adresi `10.1.1.
 ```
 config log syslogd setting
     set status enable
-    set server "10.1.1.181"
+    set server "192.0.2.10"
     set mode reliable
     set port 601
     set format default
@@ -37,7 +37,7 @@ end
 ```
 config log syslogd setting
     set status enable
-    set server "10.1.1.181"
+    set server "192.0.2.10"
     set mode udp
     set port 514
     set format default

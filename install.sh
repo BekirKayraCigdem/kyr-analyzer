@@ -143,7 +143,7 @@ sha256_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
 usage() {
   cat <<USAGE
 Kullanım: sudo bash install.sh [REPO] [seçenekler]
-          curl ... install.sh | sudo bash -s -- [seçenekler]   (README: "Kurulum (tek komut)")
+          curl ... install.sh | sudo bash -s -- [seçenekler]   (docs/teknik.md: "Kurulum (tek komut)")
 
 REPO (varsayılan: $DEFAULT_REPO):
   https://github.com/<kullanici>/<repo>.git   (özel repo: token terminalden sorulur)
@@ -290,7 +290,7 @@ check_ports() {
     case "$line" in
       *'"caddy"'*|*'"collector"'*) ;;
       *) warn "UYARI: port kullanımda: $line"
-         warn "       Eski Docker kurulumu çalışıyorsa önce durdurun (README: 'Docker kurulumundan geçiş')." ;;
+         warn "       Eski Docker kurulumu çalışıyorsa önce durdurun (docs/teknik.md: 'Docker kurulumundan geçiş')." ;;
     esac
   done < <(ss -Hlntup 2>/dev/null | awk '$5 ~ /:(80|443|514|601)$/' || true)
 }
@@ -512,7 +512,7 @@ obtain_token() {
     return 0
   fi
   if ! { : <"$KYR_TTY"; } 2>/dev/null; then
-    warn "UYARI: repo özel görünüyor ama token için terminal yok (README: 'Kurulum (tek komut)')."
+    warn "UYARI: repo özel görünüyor ama token için terminal yok (docs/teknik.md: 'Kurulum (tek komut)')."
     return 0
   fi
   printf 'GitHub token (gizli; fine-grained, Contents: Read-only): ' >&2
@@ -680,7 +680,7 @@ clone_repo() {
     else
       if ! git_https clone --branch "$BRANCH" "$url" "$KYR_DIR"; then
         if [ "$REPO_KIND" = https ] && [ ! -f "$CRED_FILE" ]; then
-          die "klonlanamadı. Repo özelse betiği terminalden çalıştırın (token sorulur) ya da README 'Kurulum (tek komut)' komutunu kullanın"
+          die "klonlanamadı. Repo özelse betiği terminalden çalıştırın (token sorulur) ya da docs/teknik.md 'Kurulum (tek komut)' komutunu kullanın"
         fi
         die "klonlanamadı ($REPO_URL, dal $BRANCH)"
       fi

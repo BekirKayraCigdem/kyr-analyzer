@@ -1,6 +1,6 @@
 [Unit]
 Description=kyr-analyzer collector (syslog -> ClickHouse)
-Documentation=file:///opt/kyr-analyzer/README.md
+Documentation=file:///opt/kyr-analyzer/docs/teknik.md
 Wants=clickhouse-server.service
 After=network-online.target clickhouse-server.service
 Wants=network-online.target

@@ -1,0 +1,132 @@
+<p align="center"><img src="docs/images/banner-tr.svg" alt="kyr-analyzer: FortiGate için kendi sunucunuzda log analizi ve tehdit tespiti" width="100%"></p>
+
+<p align="center"><a href="README.md">English</a> · <b>Türkçe</b></p>
+
+<p align="center">
+<img src="https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.27">
+<img src="https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white" alt="React 19">
+<img src="https://img.shields.io/badge/ClickHouse-26.3-FFCC01?style=flat-square&logo=clickhouse&logoColor=black" alt="ClickHouse 26.3">
+<img src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?style=flat-square&logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 ya da 24.04">
+</p>
+
+kyr-analyzer, FortiGate güvenlik duvarlarınızın syslog kayıtlarını toplar, ClickHouse'ta saklar ve hızlı bir web panelinde gösterir. Her şey sizin yönettiğiniz tek bir Ubuntu sunucuda çalışır. Panel Türkçe ve İngilizcedir; koyu ve açık teması vardır.
+
+![Genel bakış sayfası](docs/images/overview-tr.jpg)
+
+## Hızlı başlangıç
+
+Temiz bir Ubuntu 22.04 ya da 24.04 sunucuda, sudo yetkili bir kullanıcıyla çalıştırın:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh | sudo bash
+```
+
+1. Kurulum 5-15 dakika sürer. Bitince panel adresi, kullanıcı adı ve yönetici parolası ekrana yazılır. **Parola yalnızca bir kez gösterilir.**
+2. FortiGate'i sunucuya yönlendirin:
+
+   ```
+   config log syslogd setting
+       set status enable
+       set server "192.0.2.10"
+       set mode reliable
+       set port 601
+       set format default
+   end
+   ```
+
+3. Paneli açın. İlk log geldiğinde cihaz kendiliğinden listeye eklenir.
+
+Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzgün açılmazsa sunucu önceki sürüme döner.
+
+## Neler yapar?
+
+| | |
+|---|---|
+| **Log Gezgini** | Her alana göre süzme, metin arama, zaman çizelgesinde yakınlaşma, kayıtlı aramalar, dışa aktarma |
+| **Güvenlik olayları** | Saldırılar (IPS, antivirüs, anomali, WAF) politika engellerinden ayrı durur; engellenen uygulamalar gerçek saldırıları gizlemez |
+| **Anomali tespiti** | 5 dakikada bir tarama: port taraması, parola denemesi, ağ içinde yayılma, olağan dışı veri gönderimi, düzenli dış bağlantı ve daha fazlası; MITRE ATT&CK ile eşlenir |
+| **Web kullanımı** | Kim hangi siteye, kaç kez girmiş ve ne kadar trafik harcamış |
+| **PDF raporlar** | Yönetici, güvenlik, web, kullanıcı ve tam rapor; istendiğinde ya da zamanlanmış e-postayla |
+| **Engelleme** | FortiGate'in External Connector olarak okuduğu engel listelerini yayımlar. Güvenlik duvarında yönetici yetkisi istemez |
+| **IP sorgulama** | Adresin ülkesi, ağ sahibi, ilk ve son görülmesi, portları ve konuştuğu adresler |
+| **Adres yerine ad** | Cihaz adları loglardan, DNS'ten ya da Active Directory'den gelir |
+| **Uyarılar** | E-posta ya da Telegram ile bildirim |
+| **Erişim** | Roller, iki adımlı giriş ve oturum yönetimi |
+
+## Ekran görüntüleri
+
+Bütün görüntülerde uydurma örnek veri kullanılmıştır.
+
+### Güvenlik olayları
+![Güvenlik olayları: saldırı haritası ve zaman çizelgesi](docs/images/security-tr.jpg)
+
+### Anomaliler
+![Anomaliler: risk puanı ve bulgular](docs/images/anomalies-tr.jpg)
+
+<table>
+<tr>
+<td width="50%"><b>Log Gezgini</b><br><img src="docs/images/logs-tr.jpg" alt="Log Gezgini"></td>
+<td width="50%"><b>Web kullanımı</b><br><img src="docs/images/web-tr.jpg" alt="Web kullanımı"></td>
+</tr>
+<tr>
+<td colspan="2"><b>Raporlar</b><br><img src="docs/images/reports-tr.jpg" alt="Raporlar"></td>
+</tr>
+</table>
+
+## Nasıl çalışır?
+
+```mermaid
+flowchart LR
+    F[FortiGate cihazları] -->|syslog 514 / 601| C[Collector<br>Go]
+    C --> D[(ClickHouse)]
+    C -.->|veritabanı kapalıysa| S[Disk kuyruğu]
+    S -.-> D
+    D --> A[API<br>Go]
+    A --> W[Caddy + React panel]
+    A --> N[Uyarılar ve PDF raporlar]
+    W -->|engel listeleri| F
+```
+
+- Veritabanı durursa collector logları diske yazar, veritabanı dönünce yükler.
+- Özet tablolar uzun zaman aralıklarında da paneli hızlı tutar.
+- Veritabanı ve API yalnızca `127.0.0.1` adresini dinler.
+
+## Gereksinimler
+
+| | |
+|---|---|
+| Sistem | Ubuntu Server 22.04 ya da 24.04, amd64 ya da arm64 |
+| Donanım | En az 2 CPU ve 4 GB RAM (8 GB önerilir) |
+| Disk | Yaklaşık 5 GB ve loglar. Ölçümümüzde log başına yaklaşık 35 bayt: günde 1 milyon log yılda yaklaşık 13 GB |
+| Portlar | Panel için `80/tcp`, TLS ile `443/tcp`; syslog için `514/udp`, `514/tcp` ve `601/tcp` |
+
+Panel varsayılan olarak HTTP kullanır. TLS için `--tls internal` ya da `--tls acme` ekleyin:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh | sudo bash -s -- --tls acme --domain log.example.com --email siz@example.com
+```
+
+## Belgeler
+
+| Belge | İçerik |
+|---|---|
+| [Teknik başvuru](docs/teknik.md) | Kurulum seçenekleri, API, ayarlar, roller, işletim, sorun giderme |
+| [FortiGate ayarları](docs/fortigate-setup.md) | Syslog, web kullanımı logları ve engel listeleri |
+| [Yedekleme](docs/backup.md) | Yedek alma, geri yükleme ve yeni sunucuya taşıma |
+| [Elle kurulum](deploy/host/INSTALL.md) | Kurulum betiğinin yaptıkları, adım adım |
+| [Ölçümler](docs/dogrulama.md) | Yük testleri ve sonuçları |
+
+## Geliştirme
+
+```bash
+make test       # Go testleri
+make web-test   # web testleri ve tür denetimi
+```
+
+Sunucu kodu `backend/`, panel `web/`, sunucu dosyaları `deploy/` altındadır.
+
+## Kaynaklar
+
+IP konum verisi: [IP Geolocation by DB-IP](https://db-ip.com) (CC BY 4.0). Rapor yazı tipi: [Inter](https://rsms.me/inter/) (SIL Open Font License).
+
+FortiGate, Fortinet, Inc. şirketinin markasıdır. Bu proje bağımsızdır ve Fortinet ile bağlantısı yoktur.

@@ -56,13 +56,13 @@ gönderen cihazda birikir (TCP reliable).
 
 ### Yeni sunucuya taşıma
 
-1. Yeni sunucuya tek komutla kurun (README "Kurulum (tek komut)"). Yedek ClickHouse parolasını içermez; yeni
+1. Yeni sunucuya tek komutla kurun (docs/teknik.md "Kurulum (tek komut)"). Yedek ClickHouse parolasını içermez; yeni
    sunucunun kendi parolası kalabilir.
 2. Yedek zip dosyasını kopyalayın ve sahipliğini ayarlayın:
    `sudo install -o clickhouse -g clickhouse -m 0640 kyr-....zip /var/lib/clickhouse/backups/`
 3. `sudo make -C /opt/kyr-analyzer restore NAME=kyr-....zip CONFIRM=yes`
 
-Docker kurulumundan aynı sunucuda geçiş için README "Docker kurulumundan geçiş" bölümüne bakın.
+Docker kurulumundan aynı sunucuda geçiş için docs/teknik.md "Docker kurulumundan geçiş" bölümüne bakın.
 
 ### Geri yükleme başarısız olursa
 

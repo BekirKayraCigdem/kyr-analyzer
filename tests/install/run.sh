@@ -260,7 +260,7 @@ PY
   # stdin oneki (README tek komutu): { printf "KYR_GITHUB_TOKEN=..."; cat install.sh; } | bash
   out=$({ printf 'KYR_GITHUB_TOKEN=%s\n' github_pat_STDIN555; cat /repo/install.sh; } | bash -s -- --dry-run 2>&1); rc=$?
   check "stdin oneki: token alinir, yazdirilmaz" bash -c '[ "$2" -eq 0 ] && grep -q "git-credentials yazılır" <<<"$1" && ! grep -q STDIN555 <<<"$1"' _ "$out" "$rc"
-  check "README tek komutu sudo'ya token vermez" bash -c '! grep -qE "\| *sudo KYR_GITHUB_TOKEN" "$1" "$2" "$3" && grep -q "^read -rsp \"GitHub token: \" T .*| sudo bash; unset T$" "$1"' _ /repo/README.md /repo/deploy/host/INSTALL.md /repo/install.sh
+  check "README tek komutu sudo'ya token vermez" bash -c '! grep -qE "\| *sudo KYR_GITHUB_TOKEN" "$1" "$2" "$3" && grep -q "^read -rsp \"GitHub token: \" T .*| sudo bash; unset T$" "$1"' _ /repo/docs/teknik.md /repo/deploy/host/INSTALL.md /repo/install.sh
 
   # Dry-run kurulu sistemde: mevcut dosyalara dokunmaz
   before=$(find "$E" -type f -exec md5sum {} + | sort)

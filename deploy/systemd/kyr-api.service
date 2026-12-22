@@ -1,6 +1,6 @@
 [Unit]
 Description=kyr-analyzer REST API (127.0.0.1:8080, Caddy arkasında)
-Documentation=file:///opt/kyr-analyzer/README.md
+Documentation=file:///opt/kyr-analyzer/docs/teknik.md
 Wants=clickhouse-server.service
 After=network-online.target clickhouse-server.service kyr-collector.service
 Wants=network-online.target
