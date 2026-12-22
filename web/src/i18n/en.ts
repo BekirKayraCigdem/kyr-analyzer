@@ -4,6 +4,9 @@ export const en: Record<TKey, string> = {
   "ui.notifications": "Notifications",
   "lang.label": "Language",
 
+  "app.notFound": "Page not found",
+  "app.notFound.body": "The address may be wrong or the page has moved. You can continue from the menu.",
+  "app.notFound.home": "Back to overview",
   "nav.main": "Main menu",
   "nav.openMenu": "Open menu",
   "nav.collapse": "Collapse menu",

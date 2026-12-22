@@ -2,6 +2,9 @@ export const tr = {
   "ui.notifications": "Bildirimler",
   "lang.label": "Dil",
 
+  "app.notFound": "Sayfa bulunamadı",
+  "app.notFound.body": "Adres yanlış ya da sayfa taşınmış olabilir. Soldaki menüden devam edebilirsiniz.",
+  "app.notFound.home": "Genel bakışa dön",
   "nav.main": "Ana menü",
   "nav.openMenu": "Menüyü aç",
   "nav.collapse": "Menüyü daralt",

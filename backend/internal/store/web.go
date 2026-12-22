@@ -149,7 +149,7 @@ func (r *Reader) WebTop(ctx context.Context, q WebQuery, dim string, byBytes boo
 // WebPeople aralıkta kaydı olan kullanıcı ve adreslerdir (bütün kaynaklar), en etkin önce.
 func (r *Reader) WebPeople(ctx context.Context, f query.Filter, limit int) ([]WebRow, error) {
 	w, args := WebQuery{F: f}.where()
-	rows, err := r.conn.Query(ctx, "SELECT "+webWho+" AS k, sumIf(cnt, kind != 'traffic'), sumIf(cnt, kind != 'traffic' AND action IN "+blockedActions+"), sum(sent_bytes), sum(rcvd_bytes), max(hour), groupUniqArray(3)("+ipText("srcip")+
+	rows, err := r.conn.Query(ctx, "SELECT "+webWho+" AS k, sumIf(cnt, kind != 'traffic'), sumIf(cnt, kind != 'traffic' AND action IN "+blockedActions+"), sumIf(sent_bytes, kind = 'traffic'), sumIf(rcvd_bytes, kind = 'traffic'), max(hour), groupUniqArray(3)("+ipText("srcip")+
 		") FROM web_1h WHERE kind != ? AND "+w[len("kind = ? AND "):]+" AND (user != '' OR "+privateIP("srcip")+") GROUP BY k ORDER BY any(user) = '', sum(cnt) DESC, k LIMIT ?", append(args, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("kullanıcı listesi: %w", err)

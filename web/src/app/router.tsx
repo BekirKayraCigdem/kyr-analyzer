@@ -1,9 +1,12 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Route, Routes, useLocation, useNavigate } from "react-router";
+import { SearchX } from "lucide-react";
+import { Link, Route, Routes, useLocation, useNavigate } from "react-router";
 import { onUnauthorized } from "../api/client";
 import { Layout } from "../components/Layout";
+import { EmptyState } from "../components/ui/states";
 import { LoginPage } from "../features/login/LoginPage";
+import { useT } from "../i18n";
 import { AuthGate } from "./AuthGate";
 import { PageSkeleton } from "./PageSkeleton";
 
@@ -44,6 +47,15 @@ export function SessionGuard() {
   return null;
 }
 
+function NotFound() {
+  const { t } = useT();
+  return (
+    <section className="page grid content-start gap-4">
+      <EmptyState icon={<SearchX size={24} />} title={t("app.notFound")} body={t("app.notFound.body")} action={<Link to="/">{t("app.notFound.home")}</Link>} />
+    </section>
+  );
+}
+
 export function AppRoutes() {
   return (
     <>
@@ -65,6 +77,7 @@ export function AppRoutes() {
             <Route path="account/security" element={page(<SecurityPage />)} />
             <Route path="update" element={page(<UpdatePage />)} />
             <Route path="settings/users" element={page(<SettingsPage initialTab="users" />)} />
+            <Route path="*" element={<NotFound />} />
           </Route>
         </Route>
       </Routes>

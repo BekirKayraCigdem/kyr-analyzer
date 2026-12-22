@@ -227,6 +227,52 @@ func TestTrafficBytesOnlyFromTraffic(t *testing.T) {
 	}
 }
 
+// Web süzgeci oturum baytını her adreste yineler: 0027-0030 geçmiş özetleri onarır.
+func TestTrafficRollupRepair(t *testing.T) {
+	conn, ctx := migrated(t)
+	at := time.Now().UTC().Truncate(time.Hour).Add(-30 * time.Minute)
+	src, dst := netip.MustParseAddr("10.0.0.5"), netip.MustParseAddr("8.8.8.8")
+	l := func(typ, sub, act string, sent uint64) model.Log {
+		return model.Log{Ts: at, ReceivedAt: at, DevID: "FG1", Type: typ, Subtype: sub, Action: act, SrcIP: src, DstIP: dst,
+			User: "ayse", App: "HTTPS", AppCat: "Web", Hostname: "a.com", SrcCountry: "Reserved", DstCountry: "Germany", SentDelta: sent, RcvdDelta: 2 * sent}
+	}
+	w := NewWriter(conn)
+	if err := w.InsertLogs(ctx, []model.Log{l("traffic", "forward", "accept", 100), l("utm", "webfilter", "accept", 9000), l("utm", "webfilter", "passthrough", 9000)}); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(conn)
+	f := query.Snap(query.Filter{From: at, To: at.Add(time.Minute)}, query.Hour)
+	sums := func(want, logs uint64) {
+		t.Helper()
+		for _, dim := range []string{"srcip", "dstip", "app", "appcat", "srccountry", "dstcountry"} {
+			x, err := r.Top(ctx, f, query.Hour, dim, "bytes", 5)
+			if err != nil || len(x) != 1 || x[0].SentBytes != want || x[0].RcvdBytes != 2*want || x[0].Logs != logs {
+				t.Errorf("%s: %+v %v", dim, x, err)
+			}
+		}
+		x, err := r.Top(ctx, query.Snap(f, query.Day), query.Day, "srcip", "bytes", 5)
+		if err != nil || len(x) != 1 || x[0].SentBytes != want || x[0].Logs != logs {
+			t.Errorf("gün: %+v %v", x, err)
+		}
+	}
+	sums(18100, 3)
+	if err := conn.Exec(ctx, "ALTER TABLE schema_migrations DELETE WHERE version LIKE '%_traffic_%' SETTINGS mutations_sync = 2"); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := Migrate(ctx, conn, migrations.FS); err != nil || len(done) != 4 {
+		t.Fatalf("%v %v", done, err)
+	}
+	sums(100, 3)
+	// Takastan sonra görünümler yeni tabloyu beslemeli.
+	if err := w.InsertLogs(ctx, []model.Log{l("traffic", "forward", "accept", 50)}); err != nil {
+		t.Fatal(err)
+	}
+	sums(150, 4)
+	if p, err := r.WebPeople(ctx, f, 5); err != nil || len(p) != 1 || p[0].Sent != 150 {
+		t.Errorf("kişi baytı: %+v %v", p, err)
+	}
+}
+
 func TestBrowsingIsNotThreat(t *testing.T) {
 	conn, ctx := migrated(t)
 	at := time.Now().UTC().Truncate(time.Hour).Add(-30 * time.Minute)
