@@ -26,9 +26,9 @@ func istanbul(t *testing.T) *time.Location {
 }
 
 func TestParse_RealTrafficForward(t *testing.T) {
-	line := `<189>date=2026-12-08 time=15:45:43 devname="FortiGate-60F" devid="FGT60FTK2109B4C6" eventtime=1796733943546445920 tz="+0300" logid="0000000013" type="traffic" subtype="forward" level="notice" vd="root" srcip=10.110.120.20 srcport=56058 srcintf="internal1" dstip=10.1.1.1 dstport=8443 dstintf="wan1" sessionid=1 proto=6 action="close" policyid=2 service="tcp/8443" sentbyte=10 rcvdbyte=20` + "\r\n"
+	line := `<189>date=2026-12-08 time=15:45:43 devname="FortiGate-60F" devid="FGT60FTK00000001" eventtime=1796733943546445920 tz="+0300" logid="0000000013" type="traffic" subtype="forward" level="notice" vd="root" srcip=10.110.120.20 srcport=56058 srcintf="internal1" dstip=10.1.1.1 dstport=8443 dstintf="wan1" sessionid=1 proto=6 action="close" policyid=2 service="tcp/8443" sentbyte=10 rcvdbyte=20` + "\r\n"
 	l := Parse(msgOf(line), time.UTC)
-	if l.DevID != "FGT60FTK2109B4C6" || l.DevName != "FortiGate-60F" || l.Type != "traffic" || l.Subtype != "forward" {
+	if l.DevID != "FGT60FTK00000001" || l.DevName != "FortiGate-60F" || l.Type != "traffic" || l.Subtype != "forward" {
 		t.Errorf("strings: %+v", l)
 	}
 	if l.SrcIP != netip.MustParseAddr("10.110.120.20") || l.DstPort != 8443 || l.Proto != 6 || l.PolicyID != 2 {

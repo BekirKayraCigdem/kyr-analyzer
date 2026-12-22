@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # kyr-analyzer tek komutla kurulum betiği (Ubuntu 22.04 / 24.04, amd64/arm64) — Docker kullanmaz.
 #
-# Tek komut (özel repo, salt okunur fine-grained GitHub token ile; token gizli okunur, komut satırına,
+# Tek komut (herkese açık repo, token gerekmez):
+#   curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh | sudo bash
+#
+# Özel repo (salt okunur fine-grained GitHub token ile; token gizli okunur, komut satırına,
 # kabuk geçmişine ve sudo günlüğüne girmez; betiğe stdin üzerinden aktarılır):
 #   read -rsp "GitHub token: " T && echo && { printf 'KYR_GITHUB_TOKEN=%s\n' "$T"; curl -fsSL \
 #     -H @<(printf 'Authorization: Bearer %s\n' "$T") \

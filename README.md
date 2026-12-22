@@ -7,20 +7,10 @@ FortiGate syslog analizörü: Go collector syslog'u alır, ClickHouse'a yazar; R
 Temiz bir Ubuntu 22.04 veya 24.04 sunucuda, sudo yetkili bir kullanıcıyla (bash kabuğunda) tek komut:
 
 ```bash
-read -rsp "GitHub token: " T && echo && { printf 'KYR_GITHUB_TOKEN=%s\n' "$T"; curl -fsSL -H @<(printf 'Authorization: Bearer %s\n' "$T") https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh; } | sudo bash; unset T
+curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh | sudo bash
 ```
 
-Komut önce GitHub tokenını gizli olarak sorar (yazarken görünmez; repo özel olduğu için gerekir), sonra `sudo` parolanızı ister. Token komut satırına, kabuk geçmişine, `ps` çıktısına ve sudo günlüğüne girmez: curl'e başlık dosyası (`-H @<(...)`) olarak, kurulum betiğine de standart giriş üzerinden verilir. Kurulum 5-15 dakika sürer (ClickHouse, Caddy, Go ve Node.js indirilir, uygulama sunucuda derlenir). Bitince ekranda panel adresi, kullanıcı adı ve **yalnızca bir kez gösterilen yönetici parolası** yazar; parolayı hemen kaydedin. (Betik `sudo bash install.sh` ile terminalden çalıştırılırsa yönetici parolası sorulur.)
-
-**Token oluşturma (bir kez):** GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token:
-
-- Repository access: **Only select repositories** → `BekirKayraCigdem/kyr-analyzer`
-- Permissions → Repository permissions → **Contents: Read-only** (başka izin gerekmez)
-- Süre (expiration) dolunca panelden güncelleme "git fetch başarısız" der; yeni token için `sudo bash /opt/kyr-analyzer/install.sh --new-token` çalıştırın (token sorulur; veriye dokunmaz).
-
-Token yalnız root'un okuyabildiği `/etc/kyr-analyzer/git-credentials` (0600) dosyasına yazılır ve güncellemelerde `git` kimlik yardımcısıyla kullanılır; kurulum çıktısına yazılmaz. `sudo KYR_GITHUB_TOKEN=<token> bash` biçimini **kullanmayın**: sudo komut satırındaki ortam değişkenlerini `/var/log/auth.log` ve journal'a yazar. Otomasyonda token betiğe yukarıdaki gibi standart girişten verilebilir; hiç verilmezse ve repo özelse betik tokenı terminalden (`/dev/tty`) sorar.
-
-`raw.githubusercontent.com` özel repoda token kabul etmezse aynı dosya GitHub API'sinden alınabilir: komuttaki adresi `https://api.github.com/repos/BekirKayraCigdem/kyr-analyzer/contents/install.sh` yapıp curl'e `-H "Accept: application/vnd.github.raw"` ekleyin.
+Token gerekmez; depo herkese açıktır. Komut `sudo` parolanızı ister. Kurulum 5-15 dakika sürer (ClickHouse, Caddy, Go ve Node.js indirilir, uygulama sunucuda derlenir). Bitince ekranda panel adresi, kullanıcı adı ve **yalnızca bir kez gösterilen yönetici parolası** yazar; parolayı hemen kaydedin. (Betik `sudo bash install.sh` ile terminalden çalıştırılırsa yönetici parolası sorulur.) Sonraki güncellemeler panelden (Güncelleme sayfası) yine tokensız yapılır.
 
 **Seçenekler** `bash -s --` ile verilir (komutun sonundaki `sudo bash` yerine):
 
@@ -40,17 +30,34 @@ Betik ve dal: komut betiği her zaman `main` dalından indirir; `--branch` yaln�
 | `--new-token` | Kayıtlı GitHub tokenını yenisiyle değiştirir (terminalden sorulur). Mevcut SSH klonunu https + token erişimine çevirir |
 | `--dry-run` | Yapılacakları yazdırır, hiçbir şeyi değiştirmez |
 
-**Repo herkese açıksa** token gerekmez:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh | sudo bash
-```
-
 **Deploy key ile (token yerine SSH anahtarı):** betiği sunucuya kopyalayıp SSH adresiyle çalıştırın; betik bir anahtar üretir, GitHub'a (repo → Settings → Deploy keys, yazma izni gerekmez) eklemenizi ister ve Enter'a basınca devam eder:
 
 ```bash
 sudo bash install.sh git@github.com:BekirKayraCigdem/kyr-analyzer.git
 ```
+
+<details>
+<summary>Depo özel yapılırsa (token ile kurulum)</summary>
+
+Her cihaz için ayrı token gerekmez: aynı salt okunur token bütün cihazlarda kullanılabilir ve her cihaza bir kez girilir.
+
+```bash
+read -rsp "GitHub token: " T && echo && { printf 'KYR_GITHUB_TOKEN=%s\n' "$T"; curl -fsSL -H @<(printf 'Authorization: Bearer %s\n' "$T") https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh; } | sudo bash; unset T
+```
+
+Komut önce GitHub tokenını gizli olarak sorar (yazarken görünmez), sonra `sudo` parolanızı ister. Token komut satırına, kabuk geçmişine, `ps` çıktısına ve sudo günlüğüne girmez: curl'e başlık dosyası (`-H @<(...)`) olarak, kurulum betiğine de standart giriş üzerinden verilir.
+
+**Token oluşturma (bir kez):** GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token:
+
+- Repository access: **Only select repositories** → `BekirKayraCigdem/kyr-analyzer`
+- Permissions → Repository permissions → **Contents: Read-only** (başka izin gerekmez)
+- Süre (expiration) dolunca panelden güncelleme "git fetch başarısız" der; yeni token için `sudo bash /opt/kyr-analyzer/install.sh --new-token` çalıştırın (token sorulur; veriye dokunmaz).
+
+Token yalnız root'un okuyabildiği `/etc/kyr-analyzer/git-credentials` (0600) dosyasına yazılır ve güncellemelerde `git` kimlik yardımcısıyla kullanılır; kurulum çıktısına yazılmaz. `sudo KYR_GITHUB_TOKEN=<token> bash` biçimini **kullanmayın**: sudo komut satırındaki ortam değişkenlerini `/var/log/auth.log` ve journal'a yazar. Otomasyonda token betiğe yukarıdaki gibi standart girişten verilebilir; hiç verilmezse ve repo özelse betik tokenı terminalden (`/dev/tty`) sorar.
+
+`raw.githubusercontent.com` özel repoda token kabul etmezse aynı dosya GitHub API'sinden alınabilir: komuttaki adresi `https://api.github.com/repos/BekirKayraCigdem/kyr-analyzer/contents/install.sh` yapıp curl'e `-H "Accept: application/vnd.github.raw"` ekleyin.
+
+</details>
 
 Betik idempotenttir: kurulu sunucuda yeniden çalıştırmak günceller/onarır; veriyi silmez, `/etc/kyr-analyzer/kyr.env`, `agent.env` ve ClickHouse kullanıcı parolalarını yeniden üretmez (yalnız eksik ayar anahtarlarını ekler). Mevcut kurulumda repo adresi verilmezse klonun kendi adresi kullanılır. Test: `bash tests/install/run.sh` (dry-run ve idempotentlik), `bash tests/release/run.sh` (derleme/dağıtım/geri dönüş), `bash tests/agent/run.sh`.
 
@@ -424,7 +431,7 @@ sudo make release-status    # etkin (current) ve önceki (prev) sürüm
 sudo make rollback          # önceki sürüme dön
 ```
 
-Token süresi dolduysa ya da repo erişimi değiştiyse kurulum komutunu yeni token ile yeniden çalıştırın (idempotent). Sıra önemlidir ve betik bunu uygular: migration'lar collector açılırken çalışır, `api` bunlar bitene dek `503` döner; ilerlemeyi `journalctl -u kyr-collector -f` ile izleyebilirsiniz. `kyr.env` değiştikten sonra `sudo make restart`, TLS/port ayarı değiştikten sonra `sudo make install-release` çalıştırın.
+Depo özelse ve token süresi dolduysa ya da repo erişimi değiştiyse kurulum komutunu yeni token ile yeniden çalıştırın (idempotent). Sıra önemlidir ve betik bunu uygular: migration'lar collector açılırken çalışır, `api` bunlar bitene dek `503` döner; ilerlemeyi `journalctl -u kyr-collector -f` ile izleyebilirsiniz. `kyr.env` değiştikten sonra `sudo make restart`, TLS/port ayarı değiştikten sonra `sudo make install-release` çalıştırın.
 
 ### Collector sağlığı
 

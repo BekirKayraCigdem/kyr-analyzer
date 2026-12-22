@@ -3,10 +3,10 @@
 Bu adımların tamamı repo kökündeki `install.sh` ile otomatik ve idempotent yapılır (bkz. README "Kurulum (tek komut)"):
 
 ```bash
-read -rsp "GitHub token: " T && echo && { printf 'KYR_GITHUB_TOKEN=%s\n' "$T"; curl -fsSL -H @<(printf 'Authorization: Bearer %s\n' "$T") https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh; } | sudo bash; unset T
+curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/install.sh | sudo bash
 ```
 
-(Token komut satırına ve sudo günlüğüne girmez; `sudo KYR_GITHUB_TOKEN=... bash` biçimini kullanmayın, sudo onu `auth.log`'a yazar.)
+Depo özelse token ile kurulum için README'deki "Depo özel yapılırsa" bölümüne bakın.
 
 `sudo bash install.sh --dry-run` yapılacakları değiştirmeden yazdırır. Aşağıdakiler betiğin ne yaptığını ve elle kurulumu/onarımı anlatır. İşletim (güncelleme, sorun giderme) için README "İşletim" bölümüne, yedekleme için `docs/backup.md`'ye bakın.
 

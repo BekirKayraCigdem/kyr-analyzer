@@ -46,7 +46,7 @@ Kullanıcı tek kişi (sahibi). Amaç: kendi ağındaki trafiği, tehditleri ve 
 
 ### 5.1 Gerçek ortam gözlemi (2026-12-08)
 
-`192.168.1.147` adresindeki **FortiGate-60F** (`devid=FGT60FTK2109B4C6`) şu an bu sunucuya **UDP 514** üzerinden log gönderiyor (henüz dinleyen yok). 40 sn'lik yakalamada ~100 mesaj (~2,5 EPS, boşta). Gözlemler:
+`192.168.1.147` adresindeki **FortiGate-60F** (`devid=FGT60FTK00000001`) şu an bu sunucuya **UDP 514** üzerinden log gönderiyor (henüz dinleyen yok). 40 sn'lik yakalamada ~100 mesaj (~2,5 EPS, boşta). Gözlemler:
 
 - Format: `<PRI>` + FortiGate `key=value`, RFC başlığı yok.
 - `eventtime` **nanosaniye** cinsinden (`1796733943546445920`), `tz="+0300"` mevcut.
