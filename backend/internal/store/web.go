@@ -48,9 +48,8 @@ type WebPoint struct {
 }
 
 const (
-	webBlocked = "('blocked','block','deny','dropped','reset','reject')"
-	siteOf     = "if(cutToFirstSignificantSubdomain(%[1]s) = '', %[1]s, cutToFirstSignificantSubdomain(%[1]s))"
-	rawUser    = "lowerUTF8(if(user != '', user, extra['unauthuser']))"
+	siteOf  = "if(cutToFirstSignificantSubdomain(%[1]s) = '', %[1]s, cutToFirstSignificantSubdomain(%[1]s))"
+	rawUser = "lowerUTF8(if(user != '', user, extra['unauthuser']))"
 )
 
 var (
@@ -78,7 +77,7 @@ func (q WebQuery) where() (string, []any) {
 		w, args = w+" AND cat = ?", append(args, q.Cat)
 	}
 	if q.Blocked {
-		w += " AND action IN " + webBlocked
+		w += " AND action IN " + blockedActions
 	}
 	return w, args
 }
@@ -107,7 +106,7 @@ func (r *Reader) WebKinds(ctx context.Context, f query.Filter) (map[string]uint6
 func (r *Reader) WebTotals(ctx context.Context, q WebQuery) (WebRow, error) {
 	w, args := q.where()
 	var t WebRow
-	err := r.conn.QueryRow(ctx, "SELECT sum(cnt), sumIf(cnt, action IN "+webBlocked+"), uniq("+webWho+"), uniq("+webSite+"), sum(sent_bytes), sum(rcvd_bytes) FROM web_1h WHERE "+w, args...).
+	err := r.conn.QueryRow(ctx, "SELECT sum(cnt), sumIf(cnt, action IN "+blockedActions+"), uniq("+webWho+"), uniq("+webSite+"), sum(sent_bytes), sum(rcvd_bytes) FROM web_1h WHERE "+w, args...).
 		Scan(&t.Count, &t.Blocked, &t.Users, &t.Sites, &t.Sent, &t.Rcvd)
 	if err != nil {
 		return t, fmt.Errorf("web toplamları: %w", err)
@@ -126,7 +125,7 @@ func (r *Reader) WebTop(ctx context.Context, q WebQuery, dim string, byBytes boo
 		order = "s + v"
 	}
 	w, args := q.where()
-	rows, err := r.conn.Query(ctx, "SELECT "+d+" AS k, sum(cnt) AS n, sumIf(cnt, action IN "+webBlocked+"), uniq("+webWho+"), uniq("+webSite+"), sum(sent_bytes) AS s, sum(rcvd_bytes) AS v, max(hour), "+
+	rows, err := r.conn.Query(ctx, "SELECT "+d+" AS k, sum(cnt) AS n, sumIf(cnt, action IN "+blockedActions+"), uniq("+webWho+"), uniq("+webSite+"), sum(sent_bytes) AS s, sum(rcvd_bytes) AS v, max(hour), "+
 		"arrayElement(topKWeightedIf(1)(toString(cat), cnt, cat != ''), 1), groupUniqArray(3)("+ipText("srcip")+") FROM web_1h WHERE "+w+
 		" GROUP BY k HAVING k != '' ORDER BY "+order+" DESC, k LIMIT ?", append(args, limit)...)
 	if err != nil {
@@ -149,7 +148,7 @@ func (r *Reader) WebTop(ctx context.Context, q WebQuery, dim string, byBytes boo
 func (r *Reader) WebSeries(ctx context.Context, q WebQuery, step time.Duration) ([]WebPoint, error) {
 	w, args := q.where()
 	rows, err := r.conn.Query(ctx, "SELECT toStartOfInterval(hour, INTERVAL "+strconv.FormatInt(int64(max(step, time.Hour)/time.Second), 10)+
-		" SECOND) AS t, sum(cnt), sumIf(cnt, action IN "+webBlocked+") FROM web_1h WHERE "+w+" GROUP BY t ORDER BY t", args...)
+		" SECOND) AS t, sum(cnt), sumIf(cnt, action IN "+blockedActions+") FROM web_1h WHERE "+w+" GROUP BY t ORDER BY t", args...)
 	if err != nil {
 		return nil, fmt.Errorf("web serisi: %w", err)
 	}
@@ -184,7 +183,7 @@ func (q WebQuery) rawWhere() (string, []any) {
 		w, args = w+" AND extra['catdesc'] = ?", append(args, q.Cat)
 	}
 	if q.Blocked {
-		w += " AND action IN " + webBlocked
+		w += " AND action IN " + blockedActions
 	}
 	return w, args
 }
@@ -194,7 +193,7 @@ func (q WebQuery) rawWhere() (string, []any) {
 func (r *Reader) WebURLs(ctx context.Context, q WebQuery, limit int) ([]WebURL, error) {
 	w, args := q.rawWhere()
 	rows, err := r.conn.Query(ctx, "SELECT cutQueryStringAndFragment(multiIf(position(url, '://') > 0, url, startsWith(url, hostname), url, concat(hostname, url))) AS u, count() AS n, "+
-		"countIf(action IN "+webBlocked+"), uniq(if("+rawUser+" != '', "+rawUser+", "+ipText("srcip")+")) FROM logs WHERE "+w+" GROUP BY u ORDER BY n DESC, u LIMIT ?", append(args, limit)...)
+		"countIf(action IN "+blockedActions+"), uniq(if("+rawUser+" != '', "+rawUser+", "+ipText("srcip")+")) FROM logs WHERE "+w+" GROUP BY u ORDER BY n DESC, u LIMIT ?", append(args, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("adres sorgusu: %w", err)
 	}

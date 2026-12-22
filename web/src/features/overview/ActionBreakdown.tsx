@@ -1,3 +1,4 @@
+import { BLOCKED_ACTIONS } from "../../lib/series";
 import type { TopRow } from "../../api/types";
 import { useT } from "../../i18n";
 import { formatCount, formatMax1 } from "../../lib/format";
@@ -5,13 +6,12 @@ import { Panel } from "../../components/Panel";
 import { Donut, type DonutSlice } from "../../components/ui/viz/Donut";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
 
-const BLOCK = new Set(["deny", "block", "blocked", "drop", "dropped", "reset", "reject"]);
 const PALETTE = ["var(--sev-info)", "var(--warning)", "var(--sev-medium)", "var(--text-muted)"];
 
 // Aksiyon renkleri: kabul = vurgu, engel = tehlike, diğerleri paletten (sıraya göre).
 export function actionColor(action: string, i: number): string {
   if (action === "accept") return "var(--accent)";
-  if (BLOCK.has(action)) return "var(--danger)";
+  if (BLOCKED_ACTIONS.has(action)) return "var(--danger)";
   return PALETTE[i % PALETTE.length];
 }
 

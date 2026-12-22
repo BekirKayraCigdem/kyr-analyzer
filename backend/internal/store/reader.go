@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -24,7 +25,14 @@ func NewReader(conn driver.Conn) *Reader { return &Reader{conn: conn} }
 func (r *Reader) Ping(ctx context.Context) error { return r.conn.Ping(ctx) }
 
 // blockedActions "engellenen" aksiyon kümesidir (sabit; SQL'e doğrudan gömülür).
-const blockedActions = `('deny','blocked','dropped','reset','reject')`
+// Uygulama denetimi ve DNS süzgeci "blocked" yerine "block" yazar.
+const blockedActions = `('deny','block','blocked','drop','dropped','reset','reject')`
+
+// BlockedActions blockedActions kümesinin Go karşılığıdır (ikisi birlikte değişir).
+var BlockedActions = []string{"deny", "block", "blocked", "drop", "dropped", "reset", "reject"}
+
+// IsBlocked eylemin engellenen sayılıp sayılmadığını söyler.
+func IsBlocked(action string) bool { return slices.Contains(BlockedActions, action) }
 
 // ipString IP'yi API biçimine çevirir: IPv4-mapped → düz IPv4, "::" → "".
 func ipString(a netip.Addr) string {

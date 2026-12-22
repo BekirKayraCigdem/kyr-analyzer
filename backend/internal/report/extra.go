@@ -62,7 +62,7 @@ func (d *Data) collectExtra(ctx context.Context, src Source, ex Extra) error {
 		}
 		bf := sf
 		bf.Actions = nil
-		for a := range blocked {
+		for _, a := range store.BlockedActions {
 			if len(f.Actions) == 0 || slices.Contains(f.Actions, a) {
 				bf.Actions = append(bf.Actions, a)
 			}

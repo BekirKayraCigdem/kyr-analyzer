@@ -4,7 +4,7 @@ import type { SeriesPoint } from "../api/types";
 
 // Engellenen eylemler: backend KPI'si ile BİREBİR aynı olmalı
 // (backend/internal/store/reader.go: blockedActions). Birini değiştirirseniz ötekini de değiştirin.
-export const BLOCKED_ACTIONS: ReadonlySet<string> = new Set(["deny", "blocked", "dropped", "reset", "reject"]);
+export const BLOCKED_ACTIONS: ReadonlySet<string> = new Set(["deny", "block", "blocked", "drop", "dropped", "reset", "reject"]);
 
 const MAX_BUCKETS = 2000;
 

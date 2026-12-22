@@ -165,8 +165,6 @@ type Data struct {
 	names     map[string]string // devid -> görünen ad
 }
 
-var blocked = map[string]bool{"deny": true, "blocked": true, "dropped": true, "reset": true, "reject": true}
-
 var logColumns = strings.Fields("ts devname type subtype level action srcip srcport dstip dstport service app attack user msg")
 
 // Collect isteğin gerektirdiği sorguları sırayla çalıştırır; herhangi birinin hatası raporu durdurur
@@ -298,7 +296,7 @@ func buckets(pts []store.SeriesPoint, from, to time.Time, step time.Duration) []
 		if !ok {
 			continue
 		}
-		if blocked[p.Key] {
+		if store.IsBlocked(p.Key) {
 			out[i].Denied += float64(p.Logs)
 		} else {
 			out[i].Passed += float64(p.Logs)

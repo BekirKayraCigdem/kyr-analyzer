@@ -39,7 +39,7 @@ func TestIPInfo_PublicWithActivity(t *testing.T) {
 	if got.Scope != "public" || got.IP != "8.8.8.8" {
 		t.Errorf("kimlik = %+v", got)
 	}
-	if s.Count != 5 || s.AsDst != 3 || s.AsSrc != 2 || s.Allowed != 3 || s.Blocked != 1 {
+	if s.Count != 5 || s.AsDst != 3 || s.AsSrc != 2 || s.Allowed != 3 || s.Blocked != 2 { // deny + IPS dropped
 		t.Errorf("seen = %+v", s)
 	}
 	if s.First == nil || !s.First.Equal(t1.Truncate(24*time.Hour)) {

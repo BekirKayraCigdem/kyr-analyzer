@@ -13,10 +13,10 @@ import { logQueryToSearch, type FieldFilter } from "../../lib/logQuery";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { IpLink } from "../ip/IpLink";
 import { LogDetail } from "../logs/LogDetail";
+import { BLOCKED_ACTIONS } from "../../lib/series";
 import { Panel } from "./Panel";
 
 const COLUMNS = "ts,devname,subtype,attack,virus,hostname,severity,action,srcip,dstip";
-const BAD = new Set(["blocked", "deny", "dropped", "reset", "reject"]);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 // Son tehditler (type=utm); satır tıklanınca Log akış paneli açılır, alan süzgeçleri Log Gezgini'ne gider.
@@ -85,7 +85,7 @@ export function RecentThreats() {
                     {str(r.attack) || str(r.virus) || str(r.hostname) || str(r.subtype) || "—"}
                   </TableCell>
                   <TableCell>{str(r.severity) ? <SeverityBadge level={str(r.severity)} /> : "—"}</TableCell>
-                  <TableCell>{action ? <Badge variant={BAD.has(action.toLowerCase()) ? "danger" : "neutral"}>{action}</Badge> : "—"}</TableCell>
+                  <TableCell>{action ? <Badge variant={BLOCKED_ACTIONS.has(action.toLowerCase()) ? "danger" : "neutral"}>{action}</Badge> : "—"}</TableCell>
                   <TableCell className="mono text-xs">{str(r.srcip) ? <IpLink ip={str(r.srcip)} /> : "—"}</TableCell>
                   <TableCell className="mono text-xs">{str(r.dstip) ? <IpLink ip={str(r.dstip)} /> : "—"}</TableCell>
                   <TableCell className="text-muted">{str(r.devname) || "—"}</TableCell>

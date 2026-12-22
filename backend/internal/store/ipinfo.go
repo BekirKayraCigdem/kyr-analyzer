@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -152,11 +153,11 @@ FROM ips_1d WHERE ip = toIPv6(?) GROUP BY side, action`, v6)
 			s.SentBytes += rcvd
 			s.RcvdBytes += sent
 		}
-		switch action {
-		case "accept", "close", "timeout", "server-rst", "client-rst":
-			s.Allowed += cnt
-		case "deny", "blocked":
+		switch {
+		case IsBlocked(action):
 			s.Blocked += cnt
+		case slices.Contains([]string{"accept", "close", "timeout", "server-rst", "client-rst"}, action):
+			s.Allowed += cnt
 		}
 	}
 	if err := rows.Err(); err != nil {

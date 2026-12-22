@@ -379,7 +379,7 @@ describe("Sayfa", () => {
 describe("Son inceleme düzeltmeleri", () => {
   const seriesPt = (key: string, logs: number) => ({ t: Date.now() - 3600000, key, logs, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 });
 
-  it("engellenen eylem kümesi KPI ile aynı: reset ve reject engellenmiş sayılır", async () => {
+  it("engellenen eylem kümesi KPI ile aynı: block, reset ve reject engellenmiş sayılır", async () => {
     const { toRows } = await import("./MainChart");
     const t0 = 3600000;
     const rows = toRows([
@@ -388,7 +388,7 @@ describe("Son inceleme düzeltmeleri", () => {
       { t: t0, key: "reject", logs: 2, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
       { t: t0, key: "block", logs: 7, sessions: 0, sent_bytes: 0, rcvd_bytes: 0 },
     ]);
-    expect(rows).toEqual([{ t: t0, allowed: 17, blocked: 5, threat: 0 }]);
+    expect(rows).toEqual([{ t: t0, allowed: 10, blocked: 12, threat: 0 }]);
   });
 
   it("tehdit serisi group=type ile istenir, göstergede ve satırlarda yer alır", async () => {

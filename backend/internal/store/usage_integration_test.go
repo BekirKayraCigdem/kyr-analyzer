@@ -137,7 +137,7 @@ func TestBrowsingIsNotThreat(t *testing.T) {
 	conn, ctx := migrated(t)
 	at := time.Now().UTC().Truncate(time.Hour).Add(-30 * time.Minute)
 	var logs []model.Log
-	for _, x := range [][2]string{{"webfilter", "passthrough"}, {"webfilter", "blocked"}, {"app-ctrl", "pass"}, {"dns", "pass"}, {"ips", "detected"}} {
+	for _, x := range [][2]string{{"webfilter", "passthrough"}, {"webfilter", "blocked"}, {"app-ctrl", "pass"}, {"dns", "pass"}, {"ips", "detected"}, {"app-ctrl", "block"}} {
 		logs = append(logs, model.Log{Ts: at, ReceivedAt: at, DevID: "FG1", Type: "utm", Subtype: x[0], Action: x[1], Hostname: "ornek.com", SrcIP: netip.MustParseAddr("10.0.0.5")})
 	}
 	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
@@ -151,11 +151,11 @@ func TestBrowsingIsNotThreat(t *testing.T) {
 		tf := f
 		tf.Threats = true
 		ser, err3 := r.Timeseries(ctx, tf, src, time.Hour, "type")
-		if err != nil || err2 != nil || err3 != nil || s.Threats != 2 || len(top) != 2 || len(ser) != 1 || ser[0].Logs != 2 {
+		if err != nil || err2 != nil || err3 != nil || s.Threats != 3 || s.Blocked != 2 || len(top) != 3 || len(ser) != 1 || ser[0].Logs != 3 {
 			t.Errorf("%v: %+v %+v %+v %v %v %v", src, s, top, ser, err, err2, err3)
 		}
 	}
-	if n, err := r.ThreatCount(ctx, at.Add(-time.Hour)); err != nil || n != 2 {
+	if n, err := r.ThreatCount(ctx, at.Add(-time.Hour)); err != nil || n != 3 {
 		t.Errorf("uyarı sayısı %d %v", n, err)
 	}
 }

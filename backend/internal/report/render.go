@@ -650,7 +650,7 @@ func one(c rgb) func(int, item) rgb { return func(int, item) rgb { return c } }
 
 func actionColor(i int, it item) rgb {
 	switch {
-	case blocked[it.name]:
+	case store.IsBlocked(it.name):
 		return red
 	case it.name == "accept":
 		return green
@@ -886,7 +886,7 @@ func (p *pdf) logs() {
 			if a == "" {
 				return "—", muted, false
 			}
-			if blocked[a] {
+			if store.IsBlocked(a) {
 				return a, red, true
 			}
 			if a == "accept" {

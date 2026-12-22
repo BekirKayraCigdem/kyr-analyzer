@@ -284,7 +284,7 @@ API notu: `GET /api/stats/timeseries?group=severity`, `type` parametresi ister, 
 Ana sayfa (`/`) koyu tema ağırlıklı bir izleme panosudur:
 
 - **Özet kartlar:** toplam log (önceki eşit döneme göre değişimle), engellenen, tehdit ve aktif cihaz. Hepsi üst çubuktaki zaman aralığını izler.
-- **Trafik grafiği:** izin verilen, engellenen (`deny`, `blocked`, `dropped`, `reset`, `reject`) ve tehdit (`threats=1`) serileri. Grafiğin kendi `24s / 7g / 30g` seçimi vardır ve adreste `?chart=` olarak saklanır.
+- **Trafik grafiği:** izin verilen, engellenen (`deny`, `block`, `blocked`, `drop`, `dropped`, `reset`, `reject`) ve tehdit (`threats=1`) serileri. Grafiğin kendi `24s / 7g / 30g` seçimi vardır ve adreste `?chart=` olarak saklanır.
 - **Canlı uyarı akışı:** önce etkin uyarılar, sonra son 50 olay (`GET /api/alerts/feed`). Akış 30 saniyede bir yenilenir. Kanal ayarlı olmasa da uyarılar akışta görünür. Olaylar bellekte tutulur, API yeniden başlarsa akış boşalır.
 - **Cihaz tablosu:** arama, durum filtresi, sıralama, sayfalama ve satır seçimi vardır. Satır menüsünde detay, loglar ve engelle/engeli kaldır bulunur; engelleme yalnız yöneticiye açıktır. Engelleme onay ister, satır hemen güncellenir, hata olursa geri alınır ve bildirimde 5 saniye "Geri al" çıkar. Tabloda ↑/↓ ile gezinilir, Enter detay çekmecesini açar, Esc kapatır.
 
