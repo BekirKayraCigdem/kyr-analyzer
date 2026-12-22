@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatCount, formatDateTime, formatGB, formatRate, formatTime } from "./format";
+import { formatBytes, formatCount, formatDateTime, formatTick, formatGB, formatRate, formatTime } from "./format";
 
 describe("formatBytes", () => {
   it("biçimlendirir", () => {
@@ -20,6 +20,14 @@ describe("formatGB", () => {
     expect(formatGB(1_550_000_000)).toBe("1,6 GB");
     expect(formatGB(0)).toBe("0,0 GB");
     expect(formatGB(100e9)).not.toMatch(/[\u00a0\u202f]/);
+  });
+});
+
+describe("formatTick", () => {
+  it("gereksiz ondalığı atar ve bölünmez", () => {
+    expect(formatTick(160_000)).toBe("160\u00a0bin");
+    expect(formatTick(1500)).toBe("1,5\u00a0bin");
+    expect(formatTick(0)).toBe("0");
   });
 });
 

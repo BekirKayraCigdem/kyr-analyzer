@@ -61,6 +61,11 @@ export function formatCount(n: number): string {
   return sp(`${nf1.format(n / steps[i][0])} ${steps[i][1]}`);
 }
 
+// Grafik ekseni: "160,0 bin" yerine "160 bin"; bölünmez boşluk etiketi tek satırda tutar.
+export function formatTick(n: number): string {
+  return formatCount(n).replace(/[.,]0(?= )/, "").replace(" ", "\u00a0");
+}
+
 // Tam sayı, binlik ayraçlı: tr 1.234.567, en 1,234,567.
 export function formatInt(n: number): string {
   return sp(nf0.format(n));

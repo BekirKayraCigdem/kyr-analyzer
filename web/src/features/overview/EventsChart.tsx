@@ -9,7 +9,7 @@ import { Segmented } from "../../components/ui/segmented";
 import { useOverviewQuery } from "../../components/useOverviewQuery";
 import { useT, type TKey } from "../../i18n";
 import { cn } from "../../lib/cn";
-import { formatCount, formatDateTime, formatInt, formatTime } from "../../lib/format";
+import { formatCount, formatTick, formatDateTime, formatInt, formatTime } from "../../lib/format";
 import { buildSeries } from "../../lib/series";
 import { byOutcome, loadPrefs, OTHER, savePrefs, TOP, VIEWS, type Prefs, type View } from "./events";
 
@@ -152,7 +152,7 @@ export function EventsChart({ title }: { title?: string }) {
                 axisLine={{ stroke: "var(--border)" }}
                 minTickGap={32}
               />
-              <YAxis stroke="var(--text-muted)" tickLine={false} axisLine={false} width={56} tickFormatter={(v: number) => formatCount(v)} />
+              <YAxis stroke="var(--text-muted)" tickLine={false} axisLine={false} width={56} tickFormatter={(v: number) => formatTick(v)} />
               <RTooltip content={<ChartTooltip />} cursor={{ stroke: "var(--border)" }} isAnimationActive={false} />
               {shown.map((o, j) => (
                 <Area key={o.name} type="monotone" dataKey={`s${j}`} name={label(o.name)} stroke={o.color} fill={o.color} fillOpacity={0.1} strokeWidth={1.5} dot={false} isAnimationActive={false} />

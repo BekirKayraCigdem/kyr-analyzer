@@ -12,7 +12,7 @@ import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { filterToSearch } from "../../lib/filter";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
-import { formatAgo, formatBytes, formatCount, formatDateTime, formatInt, formatRate, formatTime } from "../../lib/format";
+import { formatAgo, formatBytes, formatCount, formatTick, formatDateTime, formatInt, formatRate, formatTime } from "../../lib/format";
 import { buildSeries } from "../../lib/series";
 import { deviceName, statusOf, type DevStatus } from "./deviceStatus";
 
@@ -54,7 +54,7 @@ function Traffic({ devid }: { devid: string }) {
       <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 400, height: 128 }}>
         <AreaChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
           <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={(v: number) => formatTime(v, meta?.step)} stroke="var(--text-muted)" tickLine={false} axisLine={false} minTickGap={32} />
-          <YAxis stroke="var(--text-muted)" tickLine={false} axisLine={false} width={36} tickFormatter={(v: number) => formatCount(v)} />
+          <YAxis stroke="var(--text-muted)" tickLine={false} axisLine={false} width={56} tickFormatter={(v: number) => formatTick(v)} />
           <RTooltip
             isAnimationActive={false}
             cursor={{ stroke: "var(--border)" }}

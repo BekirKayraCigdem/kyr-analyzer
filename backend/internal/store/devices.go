@@ -43,7 +43,7 @@ FROM (
   FULL OUTER JOIN (SELECT devid, source_ip, devname, note, status, origin, deleted, updated_at FROM device_meta FINAL) AS mt ON d.devid = mt.devid
   WHERE mt.deleted = 0 OR (d.devid != '' AND d.first_seen > mt.updated_at)
 ) AS b
-LEFT JOIN (SELECT devid, sum(cnt) AS logs, sum(sent_bytes + rcvd_bytes) AS bytes
+LEFT JOIN (SELECT devid, sum(cnt) AS logs, sumIf(sent_bytes + rcvd_bytes, type = 'traffic') AS bytes
            FROM events_1h WHERE hour >= toDateTime(?, 'UTC') GROUP BY devid) AS h ON b.devid = h.devid
 LEFT JOIN (SELECT devid, sum(cnt) AS cnt
            FROM events_1m WHERE minute >= toDateTime(?, 'UTC') GROUP BY devid) AS m ON b.devid = m.devid

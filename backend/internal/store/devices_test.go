@@ -35,6 +35,10 @@ func TestDevices(t *testing.T) {
 		mk("A", -30*time.Hour, 999, 99), // 24 sa dışında
 		mk("B", -20*time.Minute, 5, 5),
 	}
+	// VPN birikimli sayacı log sayılır, baytı trafiğe girmez.
+	vpn := mk("B", -20*time.Minute, 5_000_000, 5_000_000)
+	vpn.Type, vpn.Subtype, vpn.Action = "event", "vpn", "tunnel-stats"
+	logs = append(logs, vpn)
 	if err := w.InsertLogs(ctx, logs); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +63,7 @@ func TestDevices(t *testing.T) {
 	if want := 2.0 / 3600; a.EPS1h != want {
 		t.Errorf("A EPS1h = %v, want %v", a.EPS1h, want)
 	}
-	if got[1].Logs24h != 1 || got[1].Bytes24h != 10 {
+	if got[1].Logs24h != 2 || got[1].Bytes24h != 10 {
 		t.Errorf("B = %+v", got[1])
 	}
 	c := got[2]
