@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Search, UserRound } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -11,14 +11,18 @@ import type { WebUser } from "../web/web";
 const SHOWN = 30;
 
 // Seçilen dönemde kaydı olan kullanıcı ve cihazlardan birini seçtirir; listede olmayan hesap da yazılabilir.
-export function UserPicker({ value, onChange }: { value: string; onChange: (key: string, name: string) => void }) {
+export function UserPicker({ value, onChange, onName }: { value: string; onChange: (key: string, name: string) => void; onName: (name: string) => void }) {
   const { t, lang } = useT();
   const [text, setText] = useState("");
   const q = useOverviewQuery<WebUser[]>("/api/web/people");
   const people = q.data?.data ?? [];
+  const u = value ? people.find((x) => x.key === value) : undefined;
+  const l = u ? userLabel(u) : { title: value, sub: "" };
+  // Bağlantıyla gelen kişinin adı da kapakta görünsün.
+  useEffect(() => {
+    if (u) onName(l.title);
+  }, [u, l.title, onName]);
   if (value) {
-    const u = people.find((x) => x.key === value);
-    const l = u ? userLabel(u) : { title: value, sub: "" };
     return (
       <div data-testid="report-user" className="flex items-center gap-3 rounded-control border border-accent bg-accent-soft p-3">
         <UserRound size={18} aria-hidden="true" className="shrink-0" />

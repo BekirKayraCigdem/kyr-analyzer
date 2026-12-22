@@ -57,7 +57,7 @@ func TestHooks_RawDaysTTL(t *testing.T) {
 		t.Fatalf("ikinci 0: %v", err)
 	}
 	var muts uint64
-	if err := conn.QueryRow(ctx, "SELECT count() FROM system.mutations WHERE database = currentDatabase() AND table = 'logs'").Scan(&muts); err != nil {
+	if err := conn.QueryRow(ctx, "SELECT count() FROM system.mutations WHERE database = currentDatabase() AND table = 'logs' AND command NOT LIKE '%MATERIALIZE COLUMN who%'").Scan(&muts); err != nil {
 		t.Fatal(err)
 	}
 	if muts != 0 {

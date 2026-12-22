@@ -239,13 +239,17 @@ func TestWriter_InsertLogs_AllColumnsDistinct(t *testing.T) {
 	if err := conn.QueryRow(ctx, "SELECT "+strings.Join(names, ", ")+" FROM logs").Scan(dsts...); err != nil {
 		t.Fatal(err)
 	}
-	// logs tablosundaki tüm kolonlar listede olmalı
+	// logs tablosundaki yazılan tüm kolonlar listede olmalı (who hesaplanır)
 	var ncol uint64
-	if err := conn.QueryRow(ctx, "SELECT count() FROM system.columns WHERE database = currentDatabase() AND table = 'logs'").Scan(&ncol); err != nil {
+	if err := conn.QueryRow(ctx, "SELECT count() FROM system.columns WHERE database = currentDatabase() AND table = 'logs' AND default_kind != 'MATERIALIZED'").Scan(&ncol); err != nil {
 		t.Fatal(err)
 	}
 	if int(ncol) != len(cols) {
 		t.Errorf("logs %d kolon, test %d kolon okuyor", ncol, len(cols))
+	}
+	var who string
+	if err := conn.QueryRow(ctx, "SELECT toString(who) FROM logs").Scan(&who); err != nil || who != "s_user" {
+		t.Errorf("who: %q %v", who, err)
 	}
 	g.SrcIP, g.DstIP, g.TransIP, g.SourceIP = g.SrcIP.Unmap(), g.DstIP.Unmap(), g.TransIP.Unmap(), g.SourceIP.Unmap()
 	g.Ts, g.ReceivedAt = g.Ts.UTC(), g.ReceivedAt.UTC()

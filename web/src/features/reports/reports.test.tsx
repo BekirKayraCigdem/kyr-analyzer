@@ -97,6 +97,7 @@ describe("Raporlar", () => {
   it("listede olmayan hesap yazılarak seçilebilir; bağlantıdaki kişi hazır gelir", async () => {
     setup({ url: "/reports?range=7d&tpl=user&who=ayse" });
     await waitFor(() => expect(screen.getByTestId("report-user")).toHaveTextContent("BT"));
+    expect(screen.getByText("Kullanıcı Raporu: Ayşe Yılmaz")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Değiştir" }));
     fireEvent.change(await screen.findByLabelText("Kullanıcı ara"), { target: { value: "Mehmet.K" } });
     fireEvent.click(screen.getByRole("button", { name: "“Mehmet.K” için hazırla" }));

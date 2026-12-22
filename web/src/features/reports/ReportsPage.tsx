@@ -135,6 +135,7 @@ export function ReportsPage() {
             <Panel title={t("rep.user")} description={t("rep.user.desc")}>
               <UserPicker
                 value={who}
+                onName={setPerson}
                 onChange={(k, name) => {
                   setPerson(name);
                   setParam("who", k);

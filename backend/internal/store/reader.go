@@ -104,8 +104,8 @@ func buildWhere(f query.Filter, src query.Source, stats bool) (string, []any, er
 		}
 	}
 	if f.Who != "" {
-		conds = append(conds, "if("+rawUser+" != '', "+rawUser+", "+ipText("srcip")+") = ?")
-		args = append(args, f.Who)
+		c, a := whoCond(f.Who)
+		conds, args = append(conds, c), append(args, a...)
 	}
 	if f.Threats {
 		conds = append(conds, threatCond)

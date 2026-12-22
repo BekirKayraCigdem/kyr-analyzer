@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -50,7 +51,7 @@ type WebPoint struct {
 const (
 	// IP adresleri alan adı gibi kısaltılmaz ("1.1.1.187" → "1.187" olmasın).
 	siteOf  = "if(isIPv4String(%[1]s) OR isIPv6String(%[1]s) OR cutToFirstSignificantSubdomain(%[1]s) = '', %[1]s, cutToFirstSignificantSubdomain(%[1]s))"
-	rawUser = "lowerUTF8(if(user != '', user, extra['unauthuser']))"
+	rawUser = "toString(who)" // migration 0026
 )
 
 var (
@@ -187,6 +188,14 @@ func (r *Reader) WebSeries(ctx context.Context, q WebQuery, step time.Duration) 
 	return out, rows.Err()
 }
 
+// whoCond ham loglarda kişiyi, adı yoksa adresi süzer.
+func whoCond(who string) (string, []any) {
+	if ip, err := netip.ParseAddr(who); err == nil {
+		return "(srcip = toIPv6(?) AND who = '')", []any{ip.String()}
+	}
+	return "who = ?", []any{who}
+}
+
 func (q WebQuery) rawWhere() (string, []any) {
 	w, args := "type = 'utm' AND subtype = 'webfilter' AND hostname != '' AND "+tsRange, []any{q.F.From.UnixMilli(), q.F.To.UnixMilli()}
 	if len(q.F.Devids) > 0 {
@@ -196,7 +205,8 @@ func (q WebQuery) rawWhere() (string, []any) {
 		w, args = w+" AND vd IN (?)", append(args, q.F.VDs)
 	}
 	if q.Who != "" {
-		w, args = w+" AND if("+rawUser+" != '', "+rawUser+", "+ipText("srcip")+") = ?", append(args, q.Who)
+		c, a := whoCond(q.Who)
+		w, args = w+" AND "+c, append(args, a...)
 	}
 	if q.Site != "" {
 		w, args = w+" AND "+fmt.Sprintf(siteOf, "lower(hostname)")+" = ?", append(args, q.Site)

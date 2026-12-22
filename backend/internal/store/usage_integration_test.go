@@ -179,6 +179,18 @@ func TestPeople(t *testing.T) {
 	if s, err := r.Summary(ctx, wf, query.Raw); err != nil || s.Logs != 3 {
 		t.Errorf("kullanıcı süzgeci: %+v %v", s, err)
 	}
+	wf.Who = "10.0.0.7"
+	if s, err := r.Summary(ctx, wf, query.Raw); err != nil || s.Logs != 2 {
+		t.Errorf("adres süzgeci: %+v %v", s, err)
+	}
+	// Oturum açma olayı başka adresten gelse de kişinin kaydıdır.
+	if err := NewWriter(conn).InsertLogs(ctx, []model.Log{{Ts: at, ReceivedAt: at, DevID: "FG1", Type: "event", Subtype: "vpn", Action: "tunnel-up", User: "Ayse", SrcIP: netip.MustParseAddr("85.1.1.1")}}); err != nil {
+		t.Fatal(err)
+	}
+	wf.Who = "ayse"
+	if s, err := r.Summary(ctx, wf, query.Raw); err != nil || s.Logs != 4 {
+		t.Errorf("olay kaydı: %+v %v", s, err)
+	}
 	if err := conn.Exec(ctx, "ALTER TABLE schema_migrations DELETE WHERE version LIKE '0025%' SETTINGS mutations_sync = 2"); err != nil {
 		t.Fatal(err)
 	}
