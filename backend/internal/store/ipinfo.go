@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -50,8 +51,9 @@ type TypeCount struct {
 	Count         uint64
 }
 
-// ipCardWindow top port/eş ve FGT ülkesi için bakılan süredir.
-const ipCardWindow = 7 * 24 * time.Hour
+// ipCardWindow top port/eş ve FGT ülkesi için adresin son görüldüğü andan geriye bakılan süredir.
+// Loglar IP'ye göre sıralı değildir: aralığın tamamı taranır, bu yüzden kısa tutulur.
+const ipCardWindow = 24 * time.Hour
 
 // isGeoMissing hata eksik GeoIP sözlüğünden mi kaynaklanıyor (ClickHouse kod 36).
 func isGeoMissing(err error) bool {
@@ -74,7 +76,7 @@ func scopeOf(a netip.Addr) string {
 	return "public"
 }
 
-// IPInfo ip için sözlük, özet tablolar ve son 7 günün loglarından kartı kurar.
+// IPInfo ip için sözlük, özet tablolar ve görüldüğü son 24 saatin loglarından kartı kurar.
 // Sözlükler yoksa yalnızca coğrafi alanlar boş kalır; diğer veriler döner.
 func (r *Reader) IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (IPInfo, error) {
 	ip = ip.Unmap()
@@ -107,9 +109,10 @@ func (r *Reader) IPInfo(ctx context.Context, ip netip.Addr, now time.Time) (IPIn
 		return out, err
 	}
 
-	since := now.Add(-ipCardWindow)
-	if err := r.ipLogs(lctx, v6, since, &out); err != nil {
-		return out, err
+	if last := out.Seen.Last; last != nil {
+		if err := r.ipLogs(lctx, v6, *last, &out); err != nil {
+			return out, err
+		}
 	}
 	if err := r.conn.QueryRow(ctx,
 		"SELECT sum(cnt) FROM threats_1h WHERE (srcip = toIPv6(?) OR dstip = toIPv6(?)) AND subtype IN "+attackSubtypes, v6, v6).Scan(&out.Threats); err != nil {
@@ -193,50 +196,68 @@ AND (srcip = toIPv6(?) OR dstip = toIPv6(?))`, hour, hour, v6, v6).Scan(&ts); er
 	return nil
 }
 
-func (r *Reader) ipLogs(ctx context.Context, v6 string, since time.Time, out *IPInfo) error {
+// ipLogs üç ayrıntıyı aynı anda okur; her biri out'un ayrı alanına yazar.
+func (r *Reader) ipLogs(ctx context.Context, v6 string, last time.Time, out *IPInfo) error {
+	from, to := last.Add(-ipCardWindow).UnixMilli(), last.Add(time.Hour).UnixMilli()
+	parts := []func(context.Context, string, int64, int64, *IPInfo) error{r.ipPorts, r.ipPeers}
+	if out.Scope == "public" { // yerel adresin ülkesi yoktur
+		parts = append(parts, r.ipCountry)
+	}
+	errs := make([]error, len(parts))
+	var wg sync.WaitGroup
+	for i, f := range parts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = f(ctx, v6, from, to, out)
+		}()
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+func (r *Reader) ipPorts(ctx context.Context, v6 string, from, to int64, out *IPInfo) error {
 	rows, err := r.conn.Query(ctx, `SELECT dstport, count() AS c FROM logs
-WHERE ts >= ? AND srcip = toIPv6(?) AND dstport > 0 GROUP BY dstport ORDER BY c DESC, dstport LIMIT 5`, since, v6)
+WHERE `+tsRange+` AND srcip = toIPv6(?) AND dstport > 0 GROUP BY dstport ORDER BY c DESC, dstport LIMIT 5`, from, to, v6)
 	if err != nil {
 		return err
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var p PortCount
 		if err := rows.Scan(&p.Port, &p.Count); err != nil {
-			rows.Close()
 			return err
 		}
 		out.TopPorts = append(out.TopPorts, p)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
+	return rows.Err()
+}
 
-	rows, err = r.conn.Query(ctx, `SELECT if(srcip = toIPv6(?), dstip, srcip) AS peer, count() AS c FROM logs
-WHERE ts >= ? AND type != 'unparsed' AND (srcip = toIPv6(?) OR dstip = toIPv6(?)) AND peer != toIPv6('::') AND peer != toIPv6(?)
-GROUP BY peer ORDER BY c DESC, peer LIMIT 5`, v6, since, v6, v6, v6)
+func (r *Reader) ipPeers(ctx context.Context, v6 string, from, to int64, out *IPInfo) error {
+	rows, err := r.conn.Query(ctx, `SELECT if(srcip = toIPv6(?), dstip, srcip) AS peer, count() AS c FROM logs
+WHERE `+tsRange+` AND type != 'unparsed' AND (srcip = toIPv6(?) OR dstip = toIPv6(?)) AND peer != toIPv6('::') AND peer != toIPv6(?)
+GROUP BY peer ORDER BY c DESC, peer LIMIT 5`, v6, from, to, v6, v6, v6)
 	if err != nil {
 		return err
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var a netip.Addr
 		var c uint64
 		if err := rows.Scan(&a, &c); err != nil {
-			rows.Close()
 			return err
 		}
 		out.TopPeers = append(out.TopPeers, PeerCount{IP: ipString(a), Count: c})
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
+	return rows.Err()
+}
 
+func (r *Reader) ipCountry(ctx context.Context, v6 string, from, to int64, out *IPInfo) error {
 	var dstC, srcC string
 	if err := r.conn.QueryRow(ctx, `SELECT
 argMaxIf(dstcountry, ts, dstip = toIPv6(?) AND dstcountry NOT IN ('', 'Reserved')),
 argMaxIf(srccountry, ts, srcip = toIPv6(?) AND srccountry NOT IN ('', 'Reserved'))
-FROM logs WHERE ts >= ? AND (srcip = toIPv6(?) OR dstip = toIPv6(?))`, v6, v6, since, v6, v6).Scan(&dstC, &srcC); err != nil {
+FROM logs WHERE `+tsRange+` AND (srcip = toIPv6(?) OR dstip = toIPv6(?))`, v6, v6, from, to, v6, v6).Scan(&dstC, &srcC); err != nil {
 		return err
 	}
 	out.FGTCountry = dstC

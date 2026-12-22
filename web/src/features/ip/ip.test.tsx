@@ -258,7 +258,7 @@ describe("IP kartı akış paneli", () => {
     fireEvent.click(opener);
     const dlg = await screen.findByRole("dialog", { name: "185.1.2.3" });
     expect(dlg).toBeInTheDocument();
-    expect(await screen.findByRole("list", { name: "En çok karşı IP'ler" })).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "En çok karşı IP'ler (son görüldüğü gün)" })).toBeInTheDocument();
     expect(screen.getByTestId("ip-map")).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "185.1.2.3" })).toBeNull());

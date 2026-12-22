@@ -168,4 +168,8 @@ func TestIPInfo_LastOld(t *testing.T) {
 	if got.Seen.Last == nil || !got.Seen.Last.Equal(want) || got.Seen.Count != 2 {
 		t.Errorf("last = %v, want %v, seen = %+v", got.Seen.Last, want, got.Seen)
 	}
+	// Ayrıntılar son görüldüğü günden gelir; adres uzun süredir görülmese de kart boş kalmaz.
+	if len(got.TopPeers) != 1 || got.TopPeers[0] != (PeerCount{"10.0.0.1", 2}) || got.FGTCountry != "Germany" {
+		t.Errorf("ayrıntı = %+v %q", got.TopPeers, got.FGTCountry)
+	}
 }

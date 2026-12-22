@@ -50,6 +50,6 @@ describe("IP (EN)", () => {
     expect(screen.getByText("Public IP")).toBeInTheDocument();
     expect(screen.getByText(/1,240 records/)).toBeInTheDocument();
     expect(screen.getByText("Logs as source")).toBeInTheDocument();
-    expect(screen.getByText("Top ports")).toBeInTheDocument();
+    expect(screen.getByText(/^Top ports/)).toBeInTheDocument();
   });
 });

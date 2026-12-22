@@ -39,7 +39,7 @@ function trend(spark: number[], tab: LogTab): StatDelta | undefined {
   if (Math.abs(pct) < 0.5) return { text: "0%", tone: "flat" };
   const up = pct > 0;
   const bad = tab.id === "security" ? up : false;
-  return { text: `${up ? "+" : "−"}${formatMax1(Math.abs(pct))}%`, tone: bad ? "down" : up ? "up" : "flat" };
+  return { text: pct > 999 ? ">999%" : `${up ? "+" : "−"}${formatMax1(Math.abs(pct))}%`, tone: bad ? "down" : up ? "up" : "flat" };
 }
 
 // Log kategorileri: eşit genişlikli StatCard sekmeleri (sayı: son 24 sa türü sayımı; çizgi/eğilim: seçili aralık, type bazlı).

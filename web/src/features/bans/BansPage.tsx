@@ -218,7 +218,15 @@ export function BansPage() {
       </div>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList aria-label={t("bans.title")} className="flex-wrap">
-          {tabs.map((x) => <TabsTrigger key={x} value={x}>{t(`bans.tab.${x}`)}</TabsTrigger>)}
+          {tabs.map((x) => {
+            const n = x === "public" || x === "local" ? wait(x).length : 0;
+            return (
+              <TabsTrigger key={x} value={x}>
+                {t(`bans.tab.${x}`)}
+                {n > 0 && <span className="num ml-1.5 rounded-full bg-surface-2 px-1.5 text-xs text-muted" title={t("bans.tab.waiting", { n })}>{n}</span>}
+              </TabsTrigger>
+            );
+          })}
         </TabsList>
         {(["public", "local"] as const).map((s) => (
           <TabsContent key={s} value={s} className="grid gap-4">

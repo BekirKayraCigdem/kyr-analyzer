@@ -26,7 +26,7 @@ function Row({ item, now, active }: { item: FeedItem; now: number; active?: bool
       </Badge>
       <div className="min-w-0 flex-1">
         <div className="truncate">{feedTitle(item, t)}</div>
-        <div className="mono truncate text-xs text-muted">{item.rule}</div>
+        <div className="mono truncate text-xs text-muted">{item.rule === "anomaly" ? t("nav.anomalies") : item.rule}</div>
       </div>
       <time dateTime={item.at} title={item.at} className="num shrink-0 text-xs text-muted">
         {Number.isNaN(ms) ? "" : formatAgo(ms, now)}

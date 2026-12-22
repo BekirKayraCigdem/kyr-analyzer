@@ -134,7 +134,8 @@ export function MainChart() {
       />;
   else
     body = (
-      <div role="img" aria-label={t("dash.chart.title")} data-testid="main-chart" className="h-[280px] w-full min-w-0 text-xs">
+      <div role="img" aria-label={t("dash.chart.title")} data-testid="main-chart" className="relative min-h-[280px] w-full min-w-0 flex-1 text-xs">
+        <div className="absolute inset-0">
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 280 }}>
           <AreaChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid stroke="var(--border)" vertical={false} />
@@ -156,11 +157,12 @@ export function MainChart() {
             <Area type="monotone" dataKey="threat" name={t("dash.chart.threats")} stroke="var(--warning)" fill="var(--warning)" fillOpacity={0.12} strokeWidth={1.5} dot={false} isAnimationActive={false} />
           </AreaChart>
         </ResponsiveContainer>
+        </div>
       </div>
     );
 
   return (
-    <Card data-testid="events-chart" className="min-w-0">
+    <Card data-testid="events-chart" className="flex min-w-0 flex-col">
       <CardHeader>
         <CardTitle>{t("dash.chart.title")}</CardTitle>
         <div className="flex items-center gap-3">
@@ -181,7 +183,7 @@ export function MainChart() {
           />
         </div>
       </CardHeader>
-      <div className="p-4 pt-2">{body}</div>
+      <div className="flex flex-1 flex-col p-4 pt-2">{body}</div>
     </Card>
   );
 }

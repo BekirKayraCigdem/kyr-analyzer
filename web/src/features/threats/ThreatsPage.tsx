@@ -64,7 +64,7 @@ function Attacks({ total, blocked }: { total: number | undefined; blocked: numbe
         <Card data-testid="no-attacks">
           <EmptyState icon={<ShieldCheck size={24} />} title={t("threats.empty.attack")} body={t("threats.none.body", { n: formatCount(blocked) })} action={<Link to="/devices">{t("threats.none.devices")}</Link>} />
         </Card>
-        <ThreatMap />
+        <ThreatMap title={t("threats.map.blocked")} className="" />
       </>
     );
   }

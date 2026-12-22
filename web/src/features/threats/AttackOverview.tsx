@@ -1,4 +1,5 @@
 import { Crosshair, ShieldOff, Swords, Users } from "lucide-react";
+import { Fragment } from "react";
 import { useNavigate } from "react-router";
 import { SeverityBadge } from "../../components/SeverityBadge";
 import { StatCard, type StatDelta } from "../../components/ui/stat-card";
@@ -46,10 +47,10 @@ function Flows({ rows, onOpen }: { rows: Flow[]; onOpen: (f: Flow) => void }) {
               <button
                 type="button"
                 title={formatDateTime(f.last)}
-                className="border-0 bg-transparent p-0 text-left text-sm text-fg shadow-none hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                className="whitespace-normal border-0 bg-transparent p-0 text-left text-sm text-fg shadow-none [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-accent"
                 onClick={() => onOpen(f)}
               >
-                {f.signature || "—"}
+                {f.signature ? f.signature.split(".").map((p, i) => <Fragment key={i}>{i > 0 && <>.<wbr /></>}{p}</Fragment>) : "—"}
               </button>
               {f.signatures > 1 && <div className="text-xs text-muted">{t("atk.more", { n: formatInt(f.signatures - 1) })}</div>}
             </TableCell>

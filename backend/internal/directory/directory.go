@@ -476,14 +476,21 @@ func (s *Service) collect(ctx context.Context) error {
 	return nil
 }
 
-// clean adın görünmeyen karakterlerini atar.
+// randomID bazı telefonların gizlilik için cihaz adı yerine bildirdiği rastgele kimliktir.
+var randomID = regexp.MustCompile(`(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+// clean adın görünmeyen karakterlerini atar; rastgele kimlik ad sayılmaz.
 func clean(name string) string {
-	return strings.TrimSpace(strings.Map(func(r rune) rune {
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
 			return -1
 		}
 		return r
 	}, name))
+	if randomID.MatchString(name) {
+		return ""
+	}
+	return name
 }
 
 // Servers ayardaki AD ve DNS sunucularının adresleridir (engellenmemeleri için).
@@ -531,7 +538,9 @@ func (s *Service) load(ctx context.Context) error {
 		u[x.Account] = x
 	}
 	for _, x := range hosts {
-		h[x.IP] = x
+		if x.Source != "log" || clean(x.Name) != "" {
+			h[x.IP] = x
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

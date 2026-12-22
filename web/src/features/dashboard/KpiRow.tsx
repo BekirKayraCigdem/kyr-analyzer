@@ -37,7 +37,8 @@ function Delta({ cur, prev }: { cur: number; prev: number }) {
   const { t } = useT();
   if (!(prev > 0)) return null;
   const pct = ((cur - prev) / prev) * 100;
-  const text = `${pct > 0 ? "+" : pct < 0 ? "−" : ""}${formatMax1(Math.abs(pct))}%`;
+  // Önceki dönem neredeyse boşsa (yeni kurulum) oran anlamsız büyür.
+  const text = pct > 999 ? ">999%" : `${pct > 0 ? "+" : pct < 0 ? "−" : ""}${formatMax1(Math.abs(pct))}%`;
   return (
     <span
       data-testid="kpi-delta"

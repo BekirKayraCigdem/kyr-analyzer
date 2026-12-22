@@ -162,8 +162,10 @@ func TestSync(t *testing.T) {
 
 func TestLogNames(t *testing.T) {
 	now := time.Now()
-	m := &mem{hosts: []store.DirHost{{IP: "10.0.0.2", Name: "dc1", OS: "Windows Server 2022", Source: "ad"}}}
-	seen := []store.DirHost{{IP: "10.0.0.2", Name: "sahte", Source: "log"}, {IP: "10.0.0.9", Name: "iMac\x00", OS: "Windows Server", Source: "log"}}
+	m := &mem{hosts: []store.DirHost{{IP: "10.0.0.2", Name: "dc1", OS: "Windows Server 2022", Source: "ad"},
+		{IP: "10.0.0.7", Name: "59d6ae9e-e761-41f1-a680-a7937c51627a", Source: "log"}}}
+	seen := []store.DirHost{{IP: "10.0.0.2", Name: "sahte", Source: "log"}, {IP: "10.0.0.9", Name: "iMac\x00", OS: "Windows Server", Source: "log"},
+		{IP: "10.0.0.8", Name: "678FAB2A-9686-4407-8153-1369b3a2da2c", Source: "log"}} // rastgele kimlik ad değildir
 	var from []time.Time
 	s := &Service{Cfg: &conffile.File[Config]{Path: filepath.Join(t.TempDir(), "d.json"), Default: Defaults}, Store: m, Now: func() time.Time { return now },
 		Names: func(_ context.Context, f, _ time.Time) ([]store.DirHost, error) {

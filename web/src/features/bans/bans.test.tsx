@@ -49,6 +49,7 @@ describe("Engelleme", () => {
     expect(await within(pub).findByText("5.5.5.5")).toBeInTheDocument();
     expect(within(pub).queryByText("10.0.0.9")).toBeNull();
     expect(pub).toHaveTextContent("2. ihlal");
+    expect(screen.getByTitle("2 karar bekliyor")).toHaveTextContent("2"); // öteki sekmede bekleyen de görünür
     const cand = screen.getByTestId("cand-public");
     expect(within(cand).queryByRole("button", { name: "10.0.0.2 adresini engelle" })).toBeNull(); // korunan
     fireEvent.click(await within(cand).findByRole("button", { name: "8.8.8.8 adresini engelle" }));
