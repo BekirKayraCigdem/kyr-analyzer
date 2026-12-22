@@ -36,7 +36,7 @@ describe("Threats (EN)", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByRole("heading", { name: "Threats" })).toBeInTheDocument();
-    expect(await screen.findByText("1.5 K")).toBeInTheDocument();
+    expect((await screen.findAllByText("1.5 K"))[0]).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Most triggered signatures" })).toBeInTheDocument();
     expect((await screen.findAllByText("No threats in this range")).length).toBeGreaterThan(0);
     expect(await screen.findByRole("link", { name: "10.0.0.9 logs" })).toHaveTextContent("logs");

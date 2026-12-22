@@ -42,6 +42,17 @@ describe("Tehditler", () => {
     expect(severityColor("")).toBe("var(--text-muted)");
   });
 
+  it("önemi yazılmamış tehditler Bilgi kartında sayılır", async () => {
+    setup((u) => {
+      if (u.startsWith("/api/stats/summary")) return env({ threats: 1000 });
+      if (u.includes("dim=severity")) return env([{ key: "critical", logs: 10 }]);
+      return env([]);
+    });
+    const box = await screen.findByTestId("threat-severity");
+    await waitFor(() => expect(box.querySelector('[data-sev="info"]')).toHaveTextContent("990"));
+    expect(box.querySelector('[data-sev="critical"]')).toHaveTextContent("10");
+  });
+
   it("imza satırı Log Gezgini'ne q ile gider, global filtre korunur", async () => {
     setup((u) => {
       if (u.startsWith("/api/stats/summary")) return env({ threats: 7 });

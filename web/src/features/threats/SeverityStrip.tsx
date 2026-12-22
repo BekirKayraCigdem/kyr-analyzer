@@ -19,14 +19,16 @@ export function SeverityStrip() {
   const { t, lang } = useT();
   const sum = useOverviewQuery<Summary>("/api/stats/summary");
   const sev = useOverviewQuery<ThreatRow[]>("/api/threats/top", { dim: "severity", limit: "20" });
+  const total = sum.data?.data.threats;
   const counts = useMemo(() => {
     const c: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
     for (const r of sev.data?.data ?? []) c[normalizeSeverity(r.key)] += r.logs;
+    // Uygulama ve web süzgeci kayıtlarında önem yazmaz, sunucu da onları listelemez; zaman çizelgesi gibi "Bilgi" sayılır.
+    if (sev.data && total !== undefined) c.info += Math.max(0, total - SEVERITIES.reduce((n, s) => n + c[s], 0));
     return c;
-  }, [sev.data]);
+  }, [sev.data, total]);
   const { perSeverity, buckets } = useSeverityTimeline();
   const totalSpark = useMemo(() => buckets.map((b) => b.total), [buckets]);
-  const total = sum.data?.data.threats;
   return (
     <section aria-label={t("threats.sevStrip")} className="grid gap-3">
       {(sum.error || sev.error) && (

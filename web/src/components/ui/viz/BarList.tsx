@@ -36,10 +36,10 @@ export function BarList({
         const label = (
           <>
             {d.icon}
-            <span className="truncate">{d.name}</span>
+            <span className="truncate" title={d.name}>{d.name}</span>
           </>
         );
-        const cls = "flex min-w-0 items-center gap-2 text-sm text-fg";
+        const cls = "flex min-w-0 max-w-full items-center gap-2 text-sm text-fg";
         return (
           <li key={d.id ?? d.name} className="flex items-center justify-between gap-3">
             <div className="relative flex h-7 min-w-0 flex-1 items-center">
