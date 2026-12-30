@@ -122,6 +122,20 @@ export function formatAgo(ms: number, now: number): string {
   return fmt(d["ago.day"], Math.floor(h / 24));
 }
 
+// Yüzde: Türkçede işaret önde (%79,5), İngilizcede sonda (79.5%).
+export function formatPercent(n: number): string {
+  return lang === "en" ? `${formatMax1(n)}%` : `%${formatMax1(n)}`;
+}
+
+// Süre, en büyük iki birimle: "3 gün 4 sa", "2 sa 5 dk", "12 dk"; bir dakikadan kısa süre "1 dk" görünür.
+export function formatDuration(ms: number): string {
+  const d = lang === "en" ? en : tr;
+  const m = Math.max(1, Math.round(ms / 60_000));
+  const units: [number, string][] = [[Math.floor(m / 1440), d["dur.day"]], [Math.floor(m / 60) % 24, d["dur.hour"]], [m % 60, d["dur.min"]]];
+  const i = units.findIndex(([n]) => n > 0);
+  return units.slice(i, i + 2).filter(([n]) => n > 0).map(([n, tpl]) => tpl.replace("{n}", String(n))).join(" ");
+}
+
 // Nesne/dizi değerleri "[object Object]" yerine JSON olarak gösterilir.
 export function formatValue(v: unknown): string {
   if (v === null || v === undefined) return "";

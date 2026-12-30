@@ -1,4 +1,5 @@
 import {
+  Activity,
   FileText,
   Ban,
   Globe,
@@ -50,6 +51,7 @@ export const GROUPS: Group[] = [
     label: "nav.group.network",
     items: [
       { key: "devices", to: "/devices", label: "nav.devices", icon: Router },
+      { key: "health", to: "/health", label: "nav.health", icon: Activity },
       { key: "ip", label: "nav.ip", icon: Globe, action: "ip" },
     ],
   },
