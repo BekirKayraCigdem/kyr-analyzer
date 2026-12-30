@@ -2,6 +2,8 @@
 
 Panelde marka seçilmez: collector her satırın biçimine bakar, Palo Alto cihazını seri numarasıyla kendiliğinden kaydeder. FortiGate ve Palo Alto aynı sunucuya, aynı portlara log gönderebilir.
 
+Kabul modu "Yalnız kayıtlı cihazlar" ise cihazı önce **Cihazlar > Cihaz ekle** ile IP adresi ya da seri numarasıyla ekleyin. IP ile eklenen cihaz, ilk log gelince listede seri numarası ve markasıyla görünür.
+
 Aşağıda collector sunucusunun adresi `192.0.2.10` olarak verilmiştir; kendi adresinizle değiştirin.
 
 ## 1. Syslog sunucusu

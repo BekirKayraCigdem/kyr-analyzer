@@ -28,6 +28,12 @@ describe("güvenlik duvarı markası", () => {
     expect(screen.getByText("Palo Alto")).toBeInTheDocument();
   });
 
+  it("hiç log göndermemiş cihazda 1970'ten beri geçen süre yazmaz", () => {
+    show(<DeviceTable rows={[{ ...dev("ip:1.1.1.1", ""), first_seen: 0, last_seen: 0 }]} now={Date.now()} onSelect={() => {}} />, []);
+    expect(screen.getAllByText("henüz yok")).toHaveLength(2);
+    expect(screen.queryByText(/gün önce/)).toBeNull();
+  });
+
   it("UDP uyarısı yalnız ilgili markanın çözümünü gösterir", () => {
     show(<UdpWarning devices={[dev("B", "paloalto"), dev("A", "fortinet", "tcp")]} />, []);
     const w = screen.getByTestId("udp-warning");

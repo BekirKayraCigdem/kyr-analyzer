@@ -115,8 +115,8 @@ export function DeviceTable({ rows, now, onSelect, actions, tracker }: { rows: D
                 {d.transport}
                 {d.transport === "udp" && <Badge variant="warning" className="ml-2">UDP</Badge>}
               </td>
-              <td className={cn(TD, "whitespace-nowrap text-muted", LOW)} title={formatDateTime(d.first_seen)}>{formatAgo(d.first_seen, now)}</td>
-              <td className={cn(TD, "whitespace-nowrap")} title={formatDateTime(d.last_seen)}>
+              <td className={cn(TD, "whitespace-nowrap text-muted", LOW)} title={d.first_seen > 0 ? formatDateTime(d.first_seen) : undefined}>{formatAgo(d.first_seen, now)}</td>
+              <td className={cn(TD, "whitespace-nowrap")} title={d.last_seen > 0 ? formatDateTime(d.last_seen) : undefined}>
                 {formatAgo(d.last_seen, now)}
                 {now - d.last_seen > SILENT_MS && <Badge variant="warning" className="ml-2">{t("devices.silent")}</Badge>}
               </td>

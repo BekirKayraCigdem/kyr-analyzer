@@ -322,7 +322,7 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 		}
 		limit := time.Duration(rule.Threshold) * time.Minute
 		for _, d := range devs {
-			if d.Status == "blocked" || d.LastSeen.IsZero() {
+			if d.Status == "blocked" || d.LastSeen.Unix() <= 0 {
 				continue
 			}
 			if age := now.Sub(d.LastSeen); age > limit {

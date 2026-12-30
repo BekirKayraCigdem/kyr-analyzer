@@ -191,6 +191,9 @@ func resolvedSender(reg *model.DeviceRegistry, u model.UnknownSender) bool {
 		if _, ok := reg.Active[id]; ok {
 			return true
 		}
+		if _, blocked := reg.Blocked[id]; !blocked && reg.ActiveByIP(u.SourceIP) {
+			return true
+		}
 	} else {
 		id = "ip:" + u.SourceIP.String()
 		if _, blocked := reg.BlockedIPs[u.SourceIP]; blocked {

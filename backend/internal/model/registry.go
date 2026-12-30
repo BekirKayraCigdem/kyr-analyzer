@@ -16,6 +16,13 @@ type DeviceRegistry struct {
 	Deleted map[string]time.Time
 }
 
+// ActiveByIP adresin kendisi ("ip:" kaydıyla) eklenmişse true döner. ActiveIPs'ten farkı:
+// yalnız o adresten log gönderen başka bir kayıtlı cihazın bulunması yetmez.
+func (r *DeviceRegistry) ActiveByIP(ip netip.Addr) bool {
+	_, ok := r.Active["ip:"+ip.String()]
+	return ok
+}
+
 // Tombstoned devid, firstSeen'i silmeden önceye ait bir kayıtsa true döner.
 func (r *DeviceRegistry) Tombstoned(devid string, firstSeen time.Time) bool {
 	if r == nil {

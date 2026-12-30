@@ -402,7 +402,7 @@ export function DevicesTable() {
                         <td className={cn("mono border-b border-border px-3 py-2 text-xs", LOW)}>{l.devid}</td>
                         <td className={cn("mono border-b border-border px-3 py-2 text-xs", LOW)}>{l.ip}</td>
                         <td className={cn("mono border-b border-border px-3 py-2 text-xs uppercase", LOW)}>{l.transport}</td>
-                        <td className="num whitespace-nowrap border-b border-border px-3 py-2 text-muted" title={formatDateTime(l.last)}>
+                        <td className="num whitespace-nowrap border-b border-border px-3 py-2 text-muted" title={l.last > 0 ? formatDateTime(l.last) : undefined}>
                           {formatAgo(l.last, now)}
                         </td>
                         <td className={cn("num border-b border-border px-3 py-2 text-right", LOW)}>{l.logs < 0 ? "–" : formatCount(l.logs)}</td>

@@ -438,6 +438,7 @@ export const en: Record<TKey, string> = {
   "common.reconnecting": "Reconnecting…",
   "common.retryShort": "Try again",
   "auth.unreachable": "Could not reach the server.",
+  "ago.never": "never",
   "ago.now": "just now",
   "ago.min": "{n} min ago",
   "ago.hour": "{n} h ago",

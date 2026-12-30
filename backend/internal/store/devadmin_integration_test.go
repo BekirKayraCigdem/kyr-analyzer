@@ -314,6 +314,7 @@ func TestUnknownSenders_HidesRegistered(t *testing.T) {
 	if err := w.InsertUnknownSenders(ctx, []model.UnknownSender{
 		us("10.0.0.1", "MANUAL", old), us("10.0.0.2", "AUTO", old), us("10.0.0.3", "BLOCKED", old),
 		us("10.0.0.4", "", old), us("10.0.0.5", "NEW", old), us("10.0.0.6", "", old), us("10.0.0.7", "DELETED", old),
+		us("10.0.0.4", "SERIAL", old), // IP ile kayıtlı adresten seri numaralı satır
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -357,4 +358,30 @@ func TestUnknownSenders_HidesRegistered(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("10.0.0.3|BLOCKED", "10.0.0.5|NEW", "10.0.0.6|", "10.0.0.7|DELETED")
+}
+
+// IP ile eklenen cihaz log gönderince seri numarasıyla tek satır görünür; ad ve not korunur.
+func TestDevices_IPRowMergesIntoSerial(t *testing.T) {
+	conn, ctx := migrated(t)
+	w, da, r := NewWriter(conn), NewDeviceAdmin(conn), NewReader(conn)
+	ip := netip.MustParseAddr
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	for _, a := range []string{"10.0.0.4", "10.0.0.5"} {
+		if err := da.Put(ctx, DeviceMeta{DevID: "ip:" + a, SourceIP: ip(a), Note: "not " + a, Status: "active", Origin: "manual"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.UpsertDevices(ctx, []model.Device{{DevID: "SERIAL", DevName: "PA", Vendor: model.VendorPaloAlto, SourceIP: ip("10.0.0.4"), Transport: "udp", FirstSeen: now.Add(-time.Hour), LastSeen: now}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.Devices(ctx, now)
+	if err != nil || len(got) != 2 || got[0].Devid != "SERIAL" || got[0].Note != "not 10.0.0.4" || got[1].Devid != "ip:10.0.0.5" || got[1].LastSeen.Unix() > 0 {
+		t.Fatalf("Devices: %+v %v", got, err)
+	}
+	if err := da.Delete(ctx, "SERIAL"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = r.Devices(ctx, now); err != nil || len(got) != 2 || got[0].KeyType != "ip" || got[1].KeyType != "ip" {
+		t.Fatalf("silince IP kaydı dönmeli: %+v %v", got, err)
+	}
 }

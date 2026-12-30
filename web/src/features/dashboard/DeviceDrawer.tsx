@@ -113,8 +113,8 @@ export function DeviceDrawer({
               <Field label={t("devices.colSourceIp")} mono>{d.source_ip}</Field>
               <Field label={t("devices.colTransport")}>{d.transport.toUpperCase()}</Field>
               <Field label={t("devices.colOrigin")}>{d.origin === "manual" ? t("devices.origin.manual") : t("devices.origin.auto")}</Field>
-              <Field label={t("devices.colFirstSeen")}>{formatDateTime(d.first_seen)}</Field>
-              <Field label={t("dash.dev.colLast")}>{`${formatDateTime(d.last_seen)} · ${formatAgo(d.last_seen, now)}`}</Field>
+              <Field label={t("devices.colFirstSeen")}>{d.first_seen > 0 ? formatDateTime(d.first_seen) : t("ago.never")}</Field>
+              <Field label={t("dash.dev.colLast")}>{d.last_seen > 0 ? `${formatDateTime(d.last_seen)} · ${formatAgo(d.last_seen, now)}` : t("ago.never")}</Field>
               <Field label={t("dash.drawer.logs24")}>{formatCount(d.logs_24h)}</Field>
               <Field label={t("dash.drawer.bytes24")}>{formatBytes(d.bytes_24h)}</Field>
               <Field label={t("devices.colEps")}>{formatRate(d.eps_1h)}</Field>

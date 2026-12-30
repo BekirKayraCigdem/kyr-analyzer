@@ -112,6 +112,7 @@ export function formatDateTime(ms: number): string {
 export function formatAgo(ms: number, now: number): string {
   const d = lang === "en" ? en : tr;
   const fmt = (tpl: string, n: number) => tpl.replace("{n}", String(n));
+  if (ms <= 0) return d["ago.never"];
   const s = Math.max(0, Math.floor((now - ms) / 1000));
   if (s < 60) return d["ago.now"];
   const m = Math.floor(s / 60);

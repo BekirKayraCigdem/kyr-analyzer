@@ -129,7 +129,8 @@ func TestEval_DeviceSilentPerDevice(t *testing.T) {
 		{Devid: "A", Devname: "FG100", LastSeen: h.now.Add(-12 * time.Minute), Status: "active"},
 		{Devid: "B", Devname: "FG200", LastSeen: h.now.Add(-9 * time.Minute), Status: "active"},
 		{Devid: "C", Devname: "FG300", LastSeen: h.now.Add(-5 * time.Hour), Status: "blocked"},
-		{Devid: "D", Devname: "FG400"}, // hiç görülmemiş
+		{Devid: "D", Devname: "FG400"},                            // hiç görülmemiş
+		{Devid: "E", Devname: "FG500", LastSeen: time.Unix(0, 0)}, // hiç görülmemiş (ClickHouse boş zamanı)
 	}
 	h.tick()
 	if len(h.n.msgs) != 1 || !strings.HasPrefix(h.n.msgs[0], "🔴 FIRING · Device FG100 silent for 12 min\n") {

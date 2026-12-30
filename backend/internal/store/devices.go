@@ -71,5 +71,36 @@ ORDER BY b.last_seen DESC, b.devid`
 		d.EPS1h = float64(cnt1m) / 3600
 		out = append(out, d)
 	}
-	return out, rows.Err()
+	return mergeIPRows(out), rows.Err()
+}
+
+// mergeIPRows IP ile eklenmiş etkin kaydı, aynı adresten log gönderen cihaz varken listeden
+// düşürür: ikisi aynı cihazdır, IP satırı hep "sessiz" görünürdü. Verilen ad ve not cihaza geçer.
+// Cihaz silinirse IP kaydı yeniden listelenir.
+func mergeIPRows(rows []DeviceRow) []DeviceRow {
+	seen := map[string]int{}
+	for i, d := range rows {
+		if _, ok := seen[d.SourceIP]; !ok && d.KeyType == "devid" && d.LastSeen.Unix() > 0 && d.SourceIP != "" {
+			seen[d.SourceIP] = i // satırlar son görülmeye göre sıralı: en yenisi
+		}
+	}
+	out := make([]DeviceRow, 0, len(rows))
+	drop := map[int]bool{}
+	for i, d := range rows {
+		if j, ok := seen[d.SourceIP]; ok && d.KeyType == "ip" && d.Status == "active" {
+			drop[i] = true
+			if rows[j].Devname == "" {
+				rows[j].Devname = d.Devname
+			}
+			if rows[j].Note == "" {
+				rows[j].Note = d.Note
+			}
+		}
+	}
+	for i, d := range rows {
+		if !drop[i] {
+			out = append(out, d)
+		}
+	}
+	return out
 }

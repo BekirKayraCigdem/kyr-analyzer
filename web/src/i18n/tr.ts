@@ -436,6 +436,7 @@ export const tr = {
   "common.reconnecting": "Yeniden bağlanıyor…",
   "common.retryShort": "Yeniden dene",
   "auth.unreachable": "Sunucuya ulaşılamadı.",
+  "ago.never": "henüz yok",
   "ago.now": "az önce",
   "ago.min": "{n} dk önce",
   "ago.hour": "{n} sa önce",

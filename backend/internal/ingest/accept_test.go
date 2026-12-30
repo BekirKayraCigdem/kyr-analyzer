@@ -13,7 +13,7 @@ import (
 func testReg() *model.DeviceRegistry {
 	ip := netip.MustParseAddr
 	return &model.DeviceRegistry{
-		Active:     map[string]struct{}{"A": {}},
+		Active:     map[string]struct{}{"A": {}, "ip:10.0.0.5": {}},
 		Blocked:    map[string]struct{}{"B": {}},
 		ActiveIPs:  map[netip.Addr]struct{}{ip("10.0.0.1"): {}},
 		BlockedIPs: map[netip.Addr]struct{}{ip("10.0.0.9"): {}},
@@ -40,6 +40,11 @@ func TestAccept_Table(t *testing.T) {
 		{"devid yok, kayıtsız IP, auto", "auto", model.Log{SourceIP: ip("10.0.0.2")}, true},
 		{"devid yok, engelli IP, auto", "auto", model.Log{SourceIP: ip("10.0.0.9")}, false},
 		{"devid yok, engelli IP, registered", "registered", model.Log{SourceIP: ip("10.0.0.9")}, false},
+		{"IP ile kayıtlı, satırda seri no var", "registered", model.Log{DevID: "Z", SourceIP: ip("::ffff:10.0.0.5")}, true},
+		{"IP ile kayıtlı ama seri no engelli", "registered", model.Log{DevID: "B", SourceIP: ip("10.0.0.5")}, false},
+		{"başka cihazın IP'si seri no'yu kayıtlı yapmaz", "registered", model.Log{DevID: "Z", SourceIP: ip("10.0.0.1")}, false},
+		{"engelli IP, seri no kayıtsız, auto", "auto", model.Log{DevID: "Z", SourceIP: ip("10.0.0.9")}, false},
+		{"engelli IP, seri no kayıtlı", "registered", model.Log{DevID: "A", SourceIP: ip("10.0.0.9")}, true},
 		{"kayıtlı devid, başka IP", "registered", model.Log{DevID: "A", SourceIP: ip("192.0.2.7")}, true},
 	}
 	reg := testReg()
