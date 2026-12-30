@@ -107,6 +107,53 @@ func TestSecuritySignals(t *testing.T) {
 	g, err = r.WatchHits(ctx, from, to, []netip.Prefix{netip.MustParsePrefix("7.7.7.0/24"), netip.MustParsePrefix("5.5.5.6/32")}, []string{"kotu.com"})
 	check("WatchHits", g, err, "7.7.7.7>in 1/0/1", "5.5.5.6>out 30/30/1", "kotu.com>out 1/1/1")
 
+	// Tehdit listeleri: adres özetlerden bulunur, ayrıntı ham loglardan gelir; engellenen gelen bağlantı alınmaz.
+	inSet := func(l ...string) (out []netip.Prefix) {
+		for _, x := range l {
+			out = append(out, netip.MustParsePrefix(x))
+		}
+		return out
+	}
+	kotu := func(h string) bool { return h == "cdn.kotu.com" }
+	seen, err := r.IntelSeen(ctx, query.Snap(query.Filter{From: from, To: to}, query.Hour), query.Hour, inSet("5.5.5.6/32", "7.7.7.0/24", "10.0.0.5/32", "2001:db8::/32"), kotu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := map[string]IntelSeen{}
+	for _, x := range seen {
+		sum[x.Value] = x
+	}
+	if a := sum["5.5.5.6"]; a.Out != 30 || a.OutPassed != 30 || a.In != 0 || a.Last.IsZero() {
+		t.Errorf("giden: %+v", a)
+	}
+	if a := sum["7.7.7.7"]; a.In != 1 || a.InPassed != 0 {
+		t.Errorf("gelen: %+v", a)
+	}
+	if _, ok := sum["10.0.0.5"]; ok || len(seen) != 3 {
+		t.Errorf("yerel adres alınmamalı, alan adı bulunmalı: %+v", seen)
+	}
+	day, err := r.IntelSeen(ctx, query.Snap(query.Filter{From: from, To: to, Devids: []string{"FG1"}}, query.Day), query.Day, inSet("5.5.5.0/29"), nil)
+	if err != nil || len(day) != 3 || day[1].Value != "5.5.5.6" || day[1].Out != 30 {
+		t.Errorf("gün özeti: %+v %v", day, err)
+	}
+	if day, err = r.IntelSeen(ctx, query.Snap(query.Filter{From: from, To: to, Devids: []string{"YOK"}}, query.Day), query.Day, inSet("5.5.5.0/29"), nil); err != nil || len(day) != 0 {
+		t.Errorf("cihaz süzgeci: %+v %v", day, err)
+	}
+	g, err = r.IntelHits(ctx, from, to, inSet("5.5.5.6/32", "7.7.7.7/32"), kotu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := map[string]Signal{}
+	for _, x := range g {
+		dir[x.Target] = x
+	}
+	if x := dir["5.5.5.6"]; x.Extra != "out" || x.Count != 30 || !strings.HasPrefix(x.Entity, "10.") {
+		t.Errorf("%+v", x)
+	}
+	if _, ok := dir["7.7.7.7"]; ok || len(g) != 2 {
+		t.Errorf("engellenen gelen bağlantı bulgu olmamalı: %+v", g)
+	}
+
 	// Saldırı özetleri ham ve saatlik kaynakta aynı sonucu verir.
 	f := query.Filter{From: from, To: to}
 	for _, src := range []query.Source{query.Raw, query.Hour} {

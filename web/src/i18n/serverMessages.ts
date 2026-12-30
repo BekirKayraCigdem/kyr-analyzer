@@ -132,6 +132,17 @@ const TR_FROM_EN: Record<string, string> = {
   "at most 10 schedules are allowed": "En çok 10 zamanlanmış rapor olabilir",
   "at most 20 recipients are allowed": "En çok 20 alıcı girilebilir",
   "name must be 1-80 characters": "Ad 1-80 karakter olmalı",
+  "Threat lists unavailable": "Tehdit listeleri kullanılamıyor",
+  "threat list not found": "Liste bulunamadı",
+  "at most 20 custom lists can be added": "En çok 20 özel liste eklenebilir",
+  "threat lists are already being updated": "Listeler zaten güncelleniyor",
+  "list name must be 1-60 characters": "Liste adı 1-60 karakter olmalı",
+  "list address must be a valid https:// URL": "Adres geçerli bir https:// bağlantısı olmalı",
+  "this list is already added": "Bu liste zaten ekli",
+  "list has no valid entries": "Dosyada geçerli adres bulunamadı",
+  "list is too large": "Liste çok büyük",
+  "list has a line that is too long": "Listede çok uzun bir satır var",
+  "list could not be saved": "Liste diske yazılamadı",
   "Security list unavailable": "İzleme listesi kullanılamıyor",
   "list entry not found": "Kayıt bulunamadı",
   "value must be an IP address, network (CIDR) or domain name": "Değer bir IP adresi, ağ (CIDR) ya da alan adı olmalı",
@@ -166,6 +177,8 @@ export function translateServerMessage(msg: string, lang: Lang): string {
     if (mail) return `Geçersiz e-posta adresi: ${mail[1]}`;
     const failed = "report could not be sent: ";
     if (msg.startsWith(failed)) return `Rapor gönderilemedi: ${msg.slice(failed.length)}`;
+    const down = "download failed: ";
+    if (msg.startsWith(down)) return `İndirilemedi: ${msg.slice(down.length)}`;
     const guarded = "address is on the never-ban list: ";
     if (msg.startsWith(guarded)) return `Bu adres korunuyor, engellenemez: ${msg.slice(guarded.length)}`;
     return TR_FROM_EN[msg] ?? msg;

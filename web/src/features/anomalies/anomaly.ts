@@ -13,7 +13,7 @@ export type Anomaly = {
   score: number;
   observed: number;
   expected: number;
-  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; direction?: string };
+  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; peers?: string; lists?: string; direction?: string };
   note: string;
   updated_by: string;
   first_seen: number;
@@ -40,12 +40,12 @@ export function subject(kind: string, entity: string): string {
 
 // Tüm bulgu türleri (istisna formu ve süzgeçler için).
 export const KINDS = [
-  "compromised_host", "threat_passed", "watchlist_hit", "beacon", "lateral_movement", "dns_tunnel", "config_change", "brute_force", "port_scan", "host_sweep",
+  "compromised_host", "threat_passed", "intel_contact", "intel_inbound", "watchlist_hit", "beacon", "lateral_movement", "dns_tunnel", "config_change", "brute_force", "port_scan", "host_sweep",
   "upload_spike", "new_admin_source", "new_threat", "new_country", "deny_spike", "threat_spike", "log_spike", "log_drop", "resource_high",
 ] as const;
 
 // Karşılaştırma değeri olmayan (tek başına anlamlı) türler.
-const NO_BASE = new Set(["new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit"]);
+const NO_BASE = new Set(["new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound"]);
 const THRESHOLD = new Set(["port_scan", "host_sweep", "brute_force", "lateral_movement", "dns_tunnel"]);
 
 // Gözlenen değerin yanındaki karşılaştırmanın anlamı türe göre değişir.
@@ -100,6 +100,17 @@ export function logsUrl(a: Anomaly, now: number): string {
       eq("srcip", a.entity);
       eq("dstip", a.details.target ?? "");
       break;
+    case "intel_contact":
+    case "intel_inbound": {
+      const out = a.kind === "intel_contact";
+      eq(out ? "srcip" : "dstip", a.entity);
+      // Tek karşı adres varsa ona inilir; alan adı ise serbest arama yapılır.
+      if (a.details.targets === 1 && a.details.peer) {
+        if (/^[\d.]+$|:/.test(a.details.peer)) eq(out ? "dstip" : "srcip", a.details.peer);
+        else p.set("q", a.details.peer);
+      }
+      break;
+    }
     case "new_country":
       eq(a.entity.startsWith("src:") ? "srccountry" : "dstcountry", subject(a.kind, a.entity));
       break;

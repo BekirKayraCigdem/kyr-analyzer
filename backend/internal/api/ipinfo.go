@@ -74,7 +74,7 @@ func (s *server) ipInfo(w http.ResponseWriter, r *http.Request) {
 			"first": msPtr(sn.First), "last": msPtr(sn.Last), "count": sn.Count, "as_src": sn.AsSrc, "as_dst": sn.AsDst,
 			"sent_bytes": sn.SentBytes, "rcvd_bytes": sn.RcvdBytes, "allowed": sn.Allowed, "blocked": sn.Blocked,
 		},
-		"top_ports": ports, "top_peers": peers, "threats": info.Threats, "geo": geo,
+		"top_ports": ports, "top_peers": peers, "threats": info.Threats, "geo": geo, "intel": s.intelLists(ip),
 	}})
 }
 

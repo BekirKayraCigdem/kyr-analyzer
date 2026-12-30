@@ -201,6 +201,7 @@ export type IpInfo = {
   top_peers: { ip: string; count: number }[];
   threats: number;
   geo: { loaded: boolean; version: string };
+  intel?: string[]; // adresin bulunduğu tehdit listeleri
 };
 
 export type GeoSet = { version: string; loaded_at: string | null; rows: number; size: number };

@@ -200,6 +200,11 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/threats/overview` | Seçili aralığın ve önceki eşit dönemin saldırı toplamları (`current`, `previous`), kaynak → hedef eşleşmeleri (`flows`) ve engellenmeyenler (`passed`). Yalnız IPS, virüs, anomali ve WAF kayıtları. Herkes |
 | `GET /api/risk/entities` | Risk puanına göre en çok 50 adres, anomalileri ve saldırı sayılarıyla. Herkes |
 | `GET`, `POST /api/security/list`; `DELETE /api/security/list/{id}` | İzleme listesi (`type=watch`) ve istisnalar (`type=exception`): `{"type","kind","devid","values":[...],"note"}`. Okuma herkes, yazma yalnız `yonetici` |
+| `GET /api/intel` | Tehdit listeleri: açık mı, kayıt sayısı, son güncelleme, hata. Özel listelerin adresi verilmez. Herkes |
+| `PUT /api/intel` | `{"enabled":true,"lists":{"tor":true}}`; verilmeyen listeler değişmez. Yalnız `yonetici` |
+| `GET /api/intel/matches` | Seçili aralık ve cihazlarda görülen listeli adresler (en çok 200) ve toplamlar; diğer süzgeçler uygulanmaz. Herkes |
+| `POST /api/intel/update` | Listeleri şimdi yeniler, son bir saatte denenenleri atlar; `202`, sürüyorsa `409`. Yalnız `yonetici` |
+| `POST /api/intel/lists`; `DELETE /api/intel/lists/{id}` | Özel liste ekler (`{"name","url"}`) ya da kaldırır; `204`. Yalnız `yonetici` |
 | `GET /api/reports/pdf` | Süzgece uyan loglardan PDF raporu. Log süzgeçlerine ek olarak `sections` (`summary,trend,heatmap,breakdown,talkers,apps,threats,anomalies,logs`), `rows` (1-1000), `lang` (`tr`/`en`), `title` (en çok 80 karakter), `download=1`. Aynı anda en çok 2 rapor, fazlasına `429`. Herkes |
 | `GET`, `POST /api/reports/schedules`; `PUT`, `DELETE /api/reports/schedules/{id}` | Zamanlanmış raporlar (en çok 10): `{"name","every":"daily"\|"weekly"\|"monthly","hour","weekday","day","query","to","enabled"}`. Yalnız `yonetici` |
 | `POST /api/reports/schedules/{id}/send` | Raporu şimdi e-postayla gönderir; `204`, e-posta ayarsızsa `400`, posta sunucusu reddederse `502`. Yalnız `yonetici` |
@@ -358,12 +363,30 @@ Güvenlik denetimleri:
 | `dns_tunnel` | Tek alan adının altında çok sayıda uzun ve farklı sorgu (FortiGate DNS süzgeci logları gerekir) |
 | `config_change` | Yönetici, kural, VPN, arayüz ya da log ayarı değişikliği |
 | `watchlist_hit` | İzleme listesindeki IP, ağ ya da alan adıyla trafik |
+| `intel_contact` | Yerel cihazın tehdit listesindeki bir adrese ya da alan adına bağlantısı (engellense de) |
+| `intel_inbound` | Tehdit listesindeki bir adresten gelip engellenmeyen bağlantı; hedef sunucu başına tek kayıt |
 
 Bu denetimler FortiGate'in gönderdiği loglara dayanır: ilgili güvenlik profili ya da log türü kapalıysa bulgu çıkmaz. Bulgular MITRE ATT&CK tekniklerine eşlenir (`web/src/features/anomalies/mitre.ts`).
 
 **Riskli adresler** sekmesi, bir adresin etkin anomalilerini ve saldırı kayıtlarını 0-100 puanda toplar. **İzleme ve istisnalar** sekmesindeki kayıtlar `security_list` tablosunda durur (en çok 1000 kayıt, 100 ağ, 200 alan adı). İstisnaya giren açık kayıt sonraki taramada kapanır. Ayrıntıdaki FortiGate engelleme komutu yalnız metindir; uygulama güvenlik duvarına bağlanmaz.
 
 Adresi FortiGate'te engellemek için [Engelleme](#engelleme) sayfası kullanılır.
+
+### Tehdit listeleri
+
+API, bilinen zararlı adreslerin açık listelerini günde bir indirir (`backend/internal/intel`) ve loglarla bellekte karşılaştırır. Kurumun adresleri dışarı gönderilmez; sunucunun yalnız aşağıdaki adreslere HTTPS erişimi olmalıdır. Sonuçlar **Güvenlik olayları > Tehdit listeleri** sekmesinde, uyarılar Anomaliler'de görünür; IP kartı da adresin listede olduğunu söyler.
+
+| Liste | Tür | Varsayılan | Sunucu |
+|---|---|---|---|
+| [Feodo Tracker](https://feodotracker.abuse.ch/) | Zararlı yazılım komuta sunucuları (CC0) | Açık | `feodotracker.abuse.ch` |
+| [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | Suç amaçlı ağlar (© The Spamhaus Project) | Açık | `www.spamhaus.org` |
+| [IPsum](https://github.com/stamparm/ipsum) | En az 3 kara listede bulunan saldırgan ve tarayıcılar (Unlicense) | Açık | `raw.githubusercontent.com` |
+| [Tor](https://check.torproject.org/) | Tor çıkış noktaları | Kapalı | `check.torproject.org` |
+
+- **Önem:** komuta sunucusuna ya da suç ağına engellenmeyen bağlantı kritik; komuta sunucusuna engellenen bağlantı ve özel listeye engellenmeyen bağlantı yüksektir. Saldırgan ve Tor listeleri en çok orta önem üretir.
+- **Özel liste:** yönetici en çok 20 `https://` adresi ekleyebilir. Dosya satır başına bir IP, ağ, `IP:port` ya da alan adı içeren düz metin veya hosts biçiminde olmalıdır. Adres erişim anahtarı içerebileceğinden panelde bir daha gösterilmez. abuse.ch'nin ThreatFox ve URLhaus listeleri ücretsiz anahtar ister ve ticari kullanımda ücretli olabilir; koşullarını okuyup özel liste olarak ekleyin.
+- **Yanlış eşleşme:** adresi Anomaliler > İzleme ve istisnalar'a istisna olarak ekleyin; o adres artık bulgu üretmez.
+- **Dosyalar:** ayar `alerts/intel.json` (0600), listelerin son kopyası `geoip/intel/`. İndirme başarısız olursa son kopya kullanılır ve bir saat sonra yeniden denenir.
 
 Ayarlar: `anomaly.enabled`, `anomaly.sensitivity`. Yüksek ve kritik bulgular `anomaly` uyarı kuralıyla bildirim kanallarına gider.
 

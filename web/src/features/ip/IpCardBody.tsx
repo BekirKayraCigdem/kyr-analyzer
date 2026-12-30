@@ -60,6 +60,9 @@ export function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void })
         )}
         {d && s && (
           <div className="ip-card grid gap-4">
+            {!!d.intel?.length && (
+              <p className="m-0 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger-text">{t("intel.ipListed", { v: d.intel.join(", ") })}</p>
+            )}
             {loaded ? (
               <div className="grid gap-1">
                 <p className="m-0 flex items-center gap-2 text-base">

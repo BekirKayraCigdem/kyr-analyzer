@@ -20,6 +20,7 @@ import (
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/ban"
 	"kyr-analyzer/backend/internal/directory"
+	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/report"
@@ -55,6 +56,7 @@ type Store interface {
 	ThreatFlows(ctx context.Context, f query.Filter, src query.Source, passedOnly bool, limit int) ([]store.ThreatFlow, error)
 	ThreatUsers(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatUser, error)
 	WebPeople(ctx context.Context, f query.Filter, limit int) ([]store.WebRow, error)
+	IntelSeen(ctx context.Context, f query.Filter, src query.Source, nets []netip.Prefix, host func(string) bool) ([]store.IntelSeen, error)
 	ThreatIPs(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatIP, error)
 	TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error)
 }
@@ -89,6 +91,7 @@ type Options struct {
 	Alerts       *alerts.FileStore  // nil ise /api/alerts 503 verir
 	AlertSender  AlertSenderFunc    // test mesajı bildiricisi
 	AlertFeed    func() alerts.Feed // nil ise akış boş döner
+	Intel        *intel.Service     // nil ise tehdit listesi uçları 503 verir
 	Reports      *report.Service    // nil ise rapor uçları 503 verir
 	Now          func() time.Time
 	Log          *slog.Logger
@@ -240,6 +243,12 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/security/list", hf(s.securityList), authed)
 	route("POST", "/api/security/list", hf(s.securityAdd), adminOnly)
 	route("DELETE", "/api/security/list/{id}", hf(s.securityDelete), adminOnly)
+	route("GET", "/api/intel", hf(s.intelGet), authed)
+	route("PUT", "/api/intel", hf(s.intelPut), adminOnly)
+	route("GET", "/api/intel/matches", hf(s.intelMatches), authed)
+	route("POST", "/api/intel/update", hf(s.intelUpdate), adminOnly)
+	route("POST", "/api/intel/lists", hf(s.intelAdd), adminOnly)
+	route("DELETE", "/api/intel/lists/{id}", hf(s.intelRemove), adminOnly)
 	route("GET", "/api/reports/pdf", hf(s.reportPDF), authed)
 	route("GET", "/api/reports/schedules", hf(s.schedulesList), adminOnly)
 	route("POST", "/api/reports/schedules", hf(s.scheduleCreate), adminOnly)

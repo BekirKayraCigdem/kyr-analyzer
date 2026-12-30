@@ -15,6 +15,8 @@ const MAP: Record<string, Technique> = {
   host_sweep: { id: "T1018", name: "Remote System Discovery", tactic: "discovery" },
   lateral_movement: { id: "T1021", name: "Remote Services", tactic: "lateral" },
   compromised_host: { id: "T1071", name: "Application Layer Protocol", tactic: "c2" },
+  intel_contact: { id: "T1071", name: "Application Layer Protocol", tactic: "c2" },
+  intel_inbound: { id: "T1190", name: "Exploit Public-Facing Application", tactic: "initial" },
   beacon: { id: "T1071", name: "Application Layer Protocol", tactic: "c2" },
   dns_tunnel: { id: "T1071.004", name: "Application Layer Protocol: DNS", tactic: "c2" },
   upload_spike: { id: "T1048", name: "Exfiltration Over Alternative Protocol", tactic: "exfil" },

@@ -12,6 +12,7 @@ import { formatCount } from "../../lib/format";
 import { filterToSearch } from "../../lib/filter";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { AttackOverview } from "./AttackOverview";
+import { IntelTab } from "./IntelTab";
 import type { ThreatKind } from "./kind";
 import { Panel } from "./Panel";
 import { RecentThreats } from "./RecentThreats";
@@ -105,16 +106,18 @@ function Policy() {
   );
 }
 
+const TABS = ["attack", "policy", "intel"] as const;
+
 export function ThreatsPage() {
   const { t } = useT();
   const [params, setParams] = useSearchParams();
   const sum = useOverviewQuery<Summary>("/api/stats/summary").data?.data;
   const n = { attack: sum?.attacks, policy: sum ? Math.max(0, sum.threats - sum.attacks) : undefined };
-  const kind: ThreatKind = params.get("kind") === "policy" ? "policy" : "attack";
+  const kind = TABS.find((k) => k === params.get("kind")) ?? "attack";
   const setKind = (k: string) => {
     const p = new URLSearchParams(params);
-    if (k === "policy") p.set("kind", k);
-    else p.delete("kind");
+    if (k === "attack") p.delete("kind");
+    else p.set("kind", k);
     setParams(p, { replace: true });
   };
   return (
@@ -122,15 +125,16 @@ export function ThreatsPage() {
       <PageHeader icon={ShieldAlert} title={t("threats.title")} summary={t("threats.lead")} />
       <Tabs value={kind} onValueChange={setKind}>
         <TabsList aria-label={t("threats.title")}>
-          {(["attack", "policy"] as const).map((k) => (
+          {TABS.map((k) => (
             <TabsTrigger key={k} value={k}>
               {t(`threats.tab.${k}`)}
-              {n[k] !== undefined && <span className="num ml-1.5 text-xs text-muted">{formatCount(n[k])}</span>}
+              {k !== "intel" && n[k] !== undefined && <span className="num ml-1.5 text-xs text-muted">{formatCount(n[k])}</span>}
             </TabsTrigger>
           ))}
         </TabsList>
         <TabsContent value="attack" className="grid gap-4"><Attacks total={n.attack} blocked={n.policy ?? 0} /></TabsContent>
         <TabsContent value="policy" className="grid gap-4"><Policy /></TabsContent>
+        <TabsContent value="intel" className="grid gap-4"><IntelTab /></TabsContent>
       </Tabs>
     </section>
   );

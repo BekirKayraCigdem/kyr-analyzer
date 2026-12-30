@@ -131,6 +131,8 @@ func detail(a store.Anomaly, key string) string {
 func suspects(a store.Anomaly) []netip.Addr {
 	in := []string{a.Entity}
 	switch a.Kind {
+	case anomaly.IntelInbound:
+		return nil // konu, hedef alınan yerel sunucudur; suçlu değildir
 	case anomaly.ThreatPassed:
 		in = []string{detail(a, "source")}
 	case anomaly.Beacon:

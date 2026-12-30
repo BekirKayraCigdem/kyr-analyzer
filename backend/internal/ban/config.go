@@ -39,7 +39,7 @@ type Config struct {
 // Kinds kapsama göre bir adrese bağlanabilen bulgu türleridir.
 var Kinds = map[string][]string{
 	Public: {anomaly.BruteForce, anomaly.PortScan, anomaly.HostSweep, anomaly.ThreatPassed, anomaly.WatchlistHit, anomaly.Beacon},
-	Local:  {anomaly.Compromised, anomaly.Lateral, anomaly.DNSTunnel, anomaly.Beacon, anomaly.BruteForce, anomaly.PortScan, anomaly.HostSweep, anomaly.UploadSpike, anomaly.WatchlistHit},
+	Local:  {anomaly.Compromised, anomaly.Lateral, anomaly.DNSTunnel, anomaly.Beacon, anomaly.BruteForce, anomaly.PortScan, anomaly.HostSweep, anomaly.UploadSpike, anomaly.WatchlistHit, anomaly.IntelContact},
 }
 
 const (

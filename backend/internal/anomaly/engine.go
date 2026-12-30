@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/store"
 )
 
@@ -70,6 +71,9 @@ type Engine struct {
 
 	// Rules izleme listesi ve istisnaları okur (nil: yok). Run'dan önce atanır.
 	Rules func(context.Context) ([]store.SecurityItem, error)
+
+	// Intel güncel tehdit listesi kümesini verir (nil: yok). Run'dan önce atanır.
+	Intel func() *intel.Set
 
 	scanMu sync.Mutex // aynı anda tek tarama
 	mu     sync.Mutex // depo oku-değiştir-yaz (tarama ve kullanıcı işlemleri)
@@ -171,6 +175,10 @@ func (e *Engine) scanAt(ctx context.Context, at time.Time) error {
 		}
 	}
 	l.watch = watchOf(rules)
+	if e.Intel != nil {
+		l.intel = e.Intel()
+		l.skip = func(kind, devid, value string) bool { return exceptedValue(rules, kind, devid, value) }
+	}
 	var found []Finding
 	failed := map[string]bool{}
 	var errs []error

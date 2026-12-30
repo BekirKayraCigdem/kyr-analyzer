@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/store"
 )
 
@@ -69,6 +70,7 @@ type Source interface {
 	ConfigChanges(ctx context.Context, from, to time.Time) ([]store.Signal, error)
 	Beacons(ctx context.Context, from, to, knownBefore time.Time) ([]store.Signal, error)
 	WatchHits(ctx context.Context, from, to time.Time, nets []netip.Prefix, domains []string) ([]store.Signal, error)
+	IntelHits(ctx context.Context, from, to time.Time, nets []netip.Prefix, host func(string) bool) ([]store.Signal, error)
 }
 
 var _ Source = (*store.Reader)(nil)
@@ -93,9 +95,11 @@ func (f Finding) detailsJSON() string {
 	return string(b)
 }
 
-// Limits duyarlılığa göre eşikler ve taramada kullanılan izleme listesidir.
+// Limits duyarlılığa göre eşikler ve taramada kullanılan listelerdir.
 type Limits struct {
 	watch            watchlist
+	intel            *intel.Set
+	skip             func(kind, devid, value string) bool // listedeki değer için istisna var mı
 	Z, Ratio, DropTo float64
 	UploadMin        uint64
 	Scan, Logins     int
@@ -376,6 +380,7 @@ var detectors = []detector{
 	{[]string{Compromised}, compromised},
 	{[]string{ThreatPassed}, passedThreats},
 	{[]string{WatchlistHit}, watchHits},
+	{[]string{IntelContact, IntelInbound}, intelHits},
 	{[]string{Beacon}, beacons},
 	{[]string{Lateral}, lateral},
 	{[]string{DNSTunnel}, dnsTunnels},

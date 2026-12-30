@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 
 	"kyr-analyzer/backend/internal/store"
@@ -120,4 +121,10 @@ func excepted(items []store.SecurityItem, kind, devid, entity string) bool {
 		}
 	}
 	return false
+}
+
+// exceptedValue adı ya da adresi açıkça yazılmış istisnaları arar; değersiz (türün tamamı) istisnalar
+// bulgu düzeyinde uygulanır.
+func exceptedValue(items []store.SecurityItem, kind, devid, value string) bool {
+	return excepted(slices.DeleteFunc(slices.Clone(items), func(i store.SecurityItem) bool { return i.Value == "" }), kind, devid, value)
 }

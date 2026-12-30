@@ -174,6 +174,8 @@ var texts = map[string][2]string{
 	"k.dns_tunnel":       {"DNS tüneli şüphesi", "Suspected DNS tunnel"},
 	"k.config_change":    {"Hassas ayar değişikliği", "Sensitive configuration change"},
 	"k.watchlist_hit":    {"İzleme listesi eşleşmesi", "Watchlist match"},
+	"k.intel_contact":    {"Tehdit listesindeki adrese bağlantı", "Connection to a listed threat address"},
+	"k.intel_inbound":    {"Tehdit listesinden gelen bağlantı", "Connection from a listed threat address"},
 	"k.resource_high":    {"Yüksek kaynak kullanımı", "High resource usage"},
 
 	"i.empty":  {"Bu dönemde süzgece uyan log yok.", "No logs match the filter in this period."},
@@ -289,7 +291,7 @@ func (l lang) observed(kind string, obs, exp float64) string {
 		return l.bytes(obs) + " / " + l.bytes(exp)
 	case "resource_high":
 		return l.pct(obs/100) + " / " + l.pct(exp/100)
-	case "new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit":
+	case "new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound":
 		return l.num(obs) + " / 0"
 	}
 	return l.num(obs) + " / " + l.num(exp)

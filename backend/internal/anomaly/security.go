@@ -4,10 +4,12 @@ import (
 	"context"
 	"math"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/store"
 )
 
@@ -20,6 +22,8 @@ const (
 	DNSTunnel     = "dns_tunnel"
 	ConfigChange  = "config_change"
 	WatchlistHit  = "watchlist_hit"
+	IntelContact  = "intel_contact" // yerel cihaz tehdit listesindeki bir adrese bağlandı
+	IntelInbound  = "intel_inbound" // tehdit listesindeki bir adres içeri ulaştı
 	beaconWindow  = 3 * time.Hour
 	beaconHistory = 72 * time.Hour
 )
@@ -137,6 +141,105 @@ func watchHits(ctx context.Context, src Source, now time.Time, l Limits) ([]Find
 		out = append(out, signal(WatchlistHit, sev, s, float64(s.Count), 0, map[string]any{"peer": s.Target, "direction": s.Extra, "passed": s.Passed}))
 	}
 	return out, err
+}
+
+// intelSeverity listenin türüne ve bağlantının yönüne göre önem verir.
+func intelSeverity(kind, list string, passed uint64) string {
+	loose := list == intel.Attacker || list == intel.Tor
+	switch {
+	case kind == IntelInbound && loose:
+		return Low
+	case kind == IntelInbound:
+		return Medium
+	case loose && passed == 0:
+		return Low
+	case loose:
+		return Medium
+	case list == intel.Botnet && passed > 0, list == intel.Criminal && passed > 0:
+		return Critical
+	case list == intel.Botnet, passed > 0:
+		return High
+	}
+	return Medium
+}
+
+const intelPeers = 5 // ayrıntıda gösterilen en çok karşı adres
+
+// intelHits tehdit listesi eşleşmelerini yerel adres başına tek bulguda toplar: yayındaki bir sunucuya
+// ulaşan yüzlerce listeli adres yüzlerce anomali üretmez.
+func intelHits(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
+	set := l.intel
+	if set.Empty() {
+		return nil, nil
+	}
+	var host func(string) bool
+	if set.HasDomains() {
+		host = func(h string) bool { _, ok := set.Host(h); return ok }
+	}
+	list, err := src.IntelHits(ctx, now.Add(-window), now, set.Nets(), host)
+	if err != nil {
+		return nil, err
+	}
+	type group struct {
+		f      Finding
+		peers  []string
+		names  []string
+		passed uint64
+	}
+	by := map[string]*group{}
+	var order []string
+	for _, s := range list {
+		kind := IntelContact
+		if s.Extra == "in" {
+			kind = IntelInbound
+		}
+		var m intel.Match
+		var ok bool
+		if a, err := netip.ParseAddr(s.Target); err == nil {
+			m, ok = set.IP(a)
+		} else {
+			m, ok = set.Host(s.Target)
+		}
+		if !ok || l.skip != nil && l.skip(kind, s.Devid, s.Target) {
+			continue
+		}
+		sev := intelSeverity(kind, m.Kind, s.Passed)
+		k := kind + "|" + s.Devid + "|" + s.Entity
+		g := by[k]
+		if g == nil {
+			g = &group{f: Finding{Kind: kind, Devid: s.Devid, Entity: s.Entity, Severity: sev, Details: map[string]any{"direction": s.Extra}}}
+			by[k] = g
+			order = append(order, k)
+		}
+		if !slices.Contains(g.peers, s.Target) {
+			if sevRank[sev] > sevRank[g.f.Severity] { // en önemli eşleşme başa geçer
+				g.f.Severity = sev
+				g.peers = slices.Insert(g.peers, 0, s.Target)
+			} else {
+				g.peers = append(g.peers, s.Target)
+			}
+		}
+		for _, n := range m.Lists {
+			if !slices.Contains(g.names, n) {
+				g.names = append(g.names, n)
+			}
+		}
+		g.f.Observed += float64(s.Count)
+		g.passed += s.Passed
+	}
+	out := make([]Finding, 0, len(order))
+	for _, k := range order {
+		g := by[k]
+		slices.Sort(g.names)
+		d := g.f.Details
+		d["peer"], d["targets"], d["passed"], d["lists"] = g.peers[0], len(g.peers), g.passed, strings.Join(g.names, ", ")
+		if len(g.peers) > 1 {
+			d["peers"] = strings.Join(g.peers[1:min(len(g.peers), intelPeers+1)], ", ")
+		}
+		g.f.Score = g.f.Observed
+		out = append(out, g.f)
+	}
+	return out, nil
 }
 
 // collapse aynı olayı iki kez anlatan bulgulardan daha açıklayıcı olanı bırakır.

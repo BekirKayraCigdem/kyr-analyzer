@@ -24,6 +24,7 @@ import (
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/ban"
 	"kyr-analyzer/backend/internal/directory"
+	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/report"
@@ -132,6 +133,7 @@ type env struct {
 	anom    AnomalyEngine
 	sec     SecurityList
 	reports *report.Service
+	intel   *intel.Service
 	h       http.Handler
 	fs      *fakeStore
 	set     *fakeSettings
@@ -211,6 +213,7 @@ func (e *env) rebuild() {
 		Anomalies:    e.anom,
 		Reports:      e.reports,
 		SecurityList: e.sec,
+		Intel:        e.intel,
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },

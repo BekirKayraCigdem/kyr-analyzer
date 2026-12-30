@@ -85,6 +85,8 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           {d.target && <Row label={t(item.kind === "host_sweep" ? "anom.targetPort" : "anom.targetIp")}>{item.kind === "host_sweep" ? d.target : <IpLink ip={d.target} />}</Row>}
           {d.source && <Row label={t("anom.source")}><IpLink ip={d.source} /></Row>}
           {d.peer && <Row label={t("ent.peer")}><IpLink ip={d.peer} /></Row>}
+          {d.peers && <Row label={t("anom.otherPeers")}><span className="mono break-words text-xs">{d.peers}</span></Row>}
+          {d.lists && <Row label={t("intel.list")}>{d.lists}</Row>}
           {d.direction && <Row label={t("anom.direction")}>{t(d.direction === "out" ? "anom.dirOut" : "anom.dirIn")}</Row>}
           {d.domain && <Row label={t("anom.domain")}><span className="mono text-xs">{d.domain}</span></Row>}
           {(item.kind === "compromised_host" || item.kind === "dns_tunnel") && d.value && <Row label={t(item.kind === "dns_tunnel" ? "anom.sampleQuery" : "threats.signature")}><span className="mono break-all text-xs">{d.value}</span></Row>}
@@ -114,7 +116,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           <ScrollText size={14} aria-hidden="true" />
           {t("anom.openLogs")}
         </Link>
-        {active && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.entity} />}
+        {active && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.kind.startsWith("intel_") ? (d.peer ?? "") : item.entity} />}
         {isAdmin && (
           <div className="grid gap-3 border-t border-border pt-3">
             <Field label={t("anom.note")} htmlFor="anom-note" help={t("anom.dismissHint")}>
