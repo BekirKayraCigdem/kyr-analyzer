@@ -174,5 +174,8 @@ func (s *server) anomalyPatch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	n := note(r)
+	n.target = a.Entity
+	n.diff(nil, map[string]string{"kind": a.Kind, "devid": a.Devid, "status": body.Status, "note": body.Note})
 	writeJSON(w, http.StatusOK, envelope{Data: toAnomaly(a)})
 }

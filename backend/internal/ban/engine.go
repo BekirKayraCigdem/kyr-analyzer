@@ -421,21 +421,21 @@ func (e *Engine) Add(ctx context.Context, ips []string, hours int, note, by stri
 }
 
 // Release banı kaldırır; adres restAfter boyunca otomatik engellenmez.
-func (e *Engine) Release(ctx context.Context, id, by string) error {
+func (e *Engine) Release(ctx context.Context, id, by string) (store.Ban, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
 	bans, err := e.Store.List(ctx, now.Add(-memory))
 	if err != nil {
-		return err
+		return store.Ban{}, err
 	}
 	for _, b := range bans {
 		if b.ID == id && b.Active(now) {
 			b.ReleasedAt, b.ReleasedBy = now, by
-			return e.Store.Put(ctx, b)
+			return b, e.Store.Put(ctx, b)
 		}
 	}
-	return ErrNotFound
+	return store.Ban{}, ErrNotFound
 }
 
 // Feeds sunulan liste adlarıdır.

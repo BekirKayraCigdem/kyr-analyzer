@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"kyr-analyzer/backend/internal/intel"
@@ -62,6 +63,19 @@ func (s *server) intelGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, envelope{Data: st})
 }
 
+// intelFields işlem kaydında karşılaştırılan ayardır: genel anahtar ve adıyla her liste.
+func (s *server) intelFields() map[string]any {
+	st, err := s.Intel.Status()
+	if err != nil {
+		return nil
+	}
+	lists := map[string]bool{}
+	for _, l := range st.Lists {
+		lists[l.Name] = l.Enabled
+	}
+	return map[string]any{"enabled": st.Enabled, "lists": lists}
+}
+
 func (s *server) intelPut(w http.ResponseWriter, r *http.Request) {
 	if !s.intelReady(w) {
 		return
@@ -77,10 +91,12 @@ func (s *server) intelPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "geçersiz istek gövdesi")
 		return
 	}
+	was := s.intelFields()
 	if err := s.Intel.Configure(*body.Enabled, body.Lists); err != nil {
 		s.intelFail(w, r, err)
 		return
 	}
+	note(r).diff(was, s.intelFields())
 	s.intelGet(w, r)
 }
 
@@ -92,6 +108,7 @@ func (s *server) intelAdd(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+	note(r).target = strings.TrimSpace(body.Name)
 	if err := s.Intel.Add(body.Name, body.URL); err != nil {
 		s.intelFail(w, r, err)
 		return
@@ -102,6 +119,13 @@ func (s *server) intelAdd(w http.ResponseWriter, r *http.Request) {
 func (s *server) intelRemove(w http.ResponseWriter, r *http.Request) {
 	if !s.intelReady(w) {
 		return
+	}
+	if st, err := s.Intel.Status(); err == nil {
+		for _, l := range st.Lists {
+			if l.ID == r.PathValue("id") {
+				note(r).target = l.Name
+			}
+		}
 	}
 	if err := s.Intel.Remove(r.PathValue("id")); err != nil {
 		s.intelFail(w, r, err)

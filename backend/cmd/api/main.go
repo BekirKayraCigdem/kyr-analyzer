@@ -21,6 +21,7 @@ import (
 	"kyr-analyzer/backend/internal/alerts"
 	"kyr-analyzer/backend/internal/anomaly"
 	"kyr-analyzer/backend/internal/api"
+	"kyr-analyzer/backend/internal/audit"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/ban"
 	"kyr-analyzer/backend/internal/conffile"
@@ -227,7 +228,10 @@ func run(log *slog.Logger) error {
 		}}
 	go reports.Run(sigCtx, ready.Load)
 
+	auditLog := &audit.Log{Store: store.NewAuditStore(wconn, conn), Log: log}
+	go auditLog.Run(sigCtx)
 	handler := api.NewRouter(api.Options{
+		Audit: auditLog,
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
 		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, Incidents: incidents, SecurityList: secList, Bans: bans, Directory: dir, Reports: reports, Intel: feeds,
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,
@@ -255,6 +259,9 @@ func run(log *slog.Logger) error {
 	defer cancel()
 	if err := srv.Shutdown(shCtx); err != nil {
 		log.Error("kapanış tamamlanamadı", "err", err)
+	}
+	if err := auditLog.Flush(context.Background()); err != nil {
+		log.Error("son işlem kayıtları yazılamadı", "err", err)
 	}
 	log.Info("api durdu")
 	return nil
@@ -395,7 +402,10 @@ func resetPasswordCLI(username string, out io.Writer) error {
 		return err
 	}
 	defer conn.Close()
-	return resetPassword(ctx, store.NewUserStore(conn), username, time.Now, out)
+	if err := resetPassword(ctx, store.NewUserStore(conn), username, time.Now, out); err != nil {
+		return err
+	}
+	return auditCLI(ctx, conn, "user.reset_password", username)
 }
 
 // resetTOTPCLI kullanıcının 2FA'sını temizler (sırrı, etkinliği ve kurtarma kodlarını).
@@ -414,7 +424,19 @@ func resetTOTPCLI(username string, out io.Writer) error {
 		return err
 	}
 	defer conn.Close()
-	return resetTOTP(ctx, store.NewUserStore(conn), username, time.Now, out)
+	if err := resetTOTP(ctx, store.NewUserStore(conn), username, time.Now, out); err != nil {
+		return err
+	}
+	return auditCLI(ctx, conn, "user.reset_totp", username)
+}
+
+// auditCLI sunucu konsolundan yapılan işlemi kaydeder (kişi ve adres boş). İşlem bitmiştir; kayıt hatası yalnız bildirilir.
+func auditCLI(ctx context.Context, conn driver.Conn, action, username string) error {
+	err := store.NewAuditStore(conn, conn).Put(ctx, store.AuditEntry{At: time.Now().UTC(), ID: audit.NewID(), Action: action, Target: auth.NormalizeName(username), Result: audit.OK})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "uyarı: işlem kaydı yazılamadı:", err)
+	}
+	return nil
 }
 
 // resetTOTP 2FA alanlarını temizler ve password_changed_at'i şimdiye alır (açık oturumlar düşer).

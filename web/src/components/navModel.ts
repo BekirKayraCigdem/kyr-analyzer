@@ -31,6 +31,7 @@ export const SETTINGS_SUBS: Sub[] = [
   { id: "directory", label: "nav.sub.directory", adminOnly: true },
   { id: "alerts", label: "nav.sub.alerts", adminOnly: true },
   { id: "sessions", label: "nav.sub.sessions", adminOnly: true },
+  { id: "audit", label: "nav.sub.audit", adminOnly: true },
 ];
 
 export const GROUPS: Group[] = [

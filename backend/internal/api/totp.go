@@ -35,9 +35,13 @@ func (s *server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 	// Global kullanıcı kilidi tutulurken ClickHouse'u beklememek için kısa zaman aşımı.
 	ctx, cancel := context.WithTimeout(r.Context(), loginTOTPTimeout)
 	defer cancel()
+	n := note(r)
+	n.user = s.Auth.ChallengeUser(body.Challenge)
+	n.set("method", "2fa")
 	token, err := s.Auth.CompleteLogin(ctx, body.Challenge, body.Code, auth.ClientIP(r), r.UserAgent())
 	switch {
 	case errors.Is(err, auth.ErrChallengeExpired):
+		n.skip = true // süresi dolan adım bir deneme değildir
 		writeError(w, http.StatusUnauthorized, auth.ErrChallengeExpired.Error())
 	case errors.Is(err, auth.ErrBadCode):
 		writeError(w, http.StatusUnauthorized, auth.ErrBadCode.Error())
@@ -288,6 +292,14 @@ func (s *server) sessionsAll(w http.ResponseWriter, r *http.Request) {
 func (s *server) revoke(w http.ResponseWriter, r *http.Request, owner string) {
 	id := r.PathValue("id")
 	tok := cookieToken(r)
+	n := note(r)
+	n.target = ""
+	for _, x := range s.Auth.ListSessions(owner, owner == "", tok) {
+		if x.ID == id {
+			n.target = x.Username
+			n.set("ip", x.IP)
+		}
+	}
 	if !s.Auth.RevokeSession(id, owner) {
 		writeError(w, http.StatusNotFound, "session not found")
 		return

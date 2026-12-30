@@ -116,6 +116,8 @@ func (s *server) usersCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	note(r).target = name
+	note(r).set("role", string(role))
 	now := s.Now()
 	if err := s.Users.PutUser(ctx, auth.User{Username: name, PasswordHash: hash, Role: role, CreatedAt: now, PasswordChangedAt: now}); err != nil {
 		s.fail(w, r, err)
@@ -196,12 +198,14 @@ func (s *server) usersPatch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, lastAdminMsg)
 		return
 	}
+	was := map[string]any{"role": u.Role, "disabled": u.Disabled}
 	if newRole != "" {
 		u.Role = newRole
 	}
 	if body.Disabled != nil {
 		u.Disabled = *body.Disabled
 	}
+	note(r).diff(was, map[string]any{"role": u.Role, "disabled": u.Disabled})
 	ctx, cancel := s.ctx(r)
 	defer cancel()
 	if err := s.Users.PutUser(ctx, u); err != nil {

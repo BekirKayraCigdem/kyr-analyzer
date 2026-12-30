@@ -460,6 +460,18 @@ Kurallar uyarı dizinindeki `bans.json`, engeller `bans` tablosunda durur. Liste
 
 Adlar web kullanımı, riskli adresler, engelleme, IP kartı ve raporlarda görünür. AD, hangi IP'yi kimin kullandığını vermez; bu bilgi FortiGate loglarından (FSSO) gelir. Panele AD hesabıyla giriş yoktur. Ayar uyarı dizinindeki `directory.json` dosyasında (0600) durur; parola yanıtlarda dönmez, sunucu ya da TLS ayarı değişirse yeniden istenir.
 
+## İşlem kaydı
+
+**Ayarlar → İşlem kaydı** (yalnız `yonetici`) panelde kimin, ne zaman, hangi adresten, ne yaptığını gösterir (`GET /api/audit`, `audit_log` tablosu, migration 0033).
+
+- **Kaydedilenler:** giriş, çıkış ve başarısız denemeler; kullanıcı, cihaz, ayar, uyarı, engelleme, istisna, anomali ve olay işlemleri; rapor ve yedek indirme; arşiv ve güncelleme işleri. Sunucudaki `api reset-password` ve `api reset-totp` komutları "Sunucu konsolu" olarak yazılır. Yetkisi olmayan kullanıcının denemesi "Reddedildi" görünür.
+- **Kaydedilmeyenler:** sayfa görüntüleme, log araması, tarayıcıda üretilen CSV dosyaları, kişisel görünüm tercihleri ve uygulamanın kendiliğinden yaptığı işler (ör. otomatik engel).
+- **Gizli bilgiler:** parola, anahtar ve liste adreslerinin değeri yazılmaz, yalnız değiştiği yazılır. Var olmayan bir kullanıcı adıyla yapılan denemede yazılan ad da saklanmaz; kişi parolasını yanlışlıkla ad alanına yazmış olabilir.
+- **Saklama:** 2 yıl. Panelde silme ya da değiştirme yolu yoktur; sunucuya ve veritabanına erişen biri yine de değiştirebilir.
+- **Yazım:** istekler yazmayı beklemez. Veritabanı yanıt vermezse en çok 5000 kayıt bellekte bekler ve yeniden denenir.
+
+Yeni bir yazma ucu eklenince `backend/internal/api/audit.go` içindeki listeye de eklenmelidir; `TestAuditCoversWrites` bunu denetler.
+
 ## Log sekmeleri
 
 Log Gezgini'nin üstündeki sekmeler logları türe göre ayırır; her sekmenin kendi varsayılan sütunları vardır. Rozet sayıları `GET /api/logs/counts`'tan (son 24 saat) gelir. Sekme, URL'de `tab` parametresidir; "Tümü" için parametre yoktur.

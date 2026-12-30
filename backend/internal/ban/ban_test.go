@@ -179,10 +179,10 @@ func TestManualReleaseAndFeed(t *testing.T) {
 	if _, err := f.e.Add(ctx, []string{"5.5.5.5"}, 0, "", "ali"); err != nil || len(f.bans) != 3 || !f.bans[0].ExpiresAt.IsZero() {
 		t.Fatalf("%+v %v", f.bans, err)
 	}
-	if err := f.e.Release(ctx, f.bans[0].ID, "ali"); err != nil {
+	if _, err := f.e.Release(ctx, f.bans[0].ID, "ali"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.e.Release(ctx, f.bans[0].ID, "ali"); !errors.Is(err, ErrNotFound) {
+	if _, err := f.e.Release(ctx, f.bans[0].ID, "ali"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("ikinci kaldırma: %v", err)
 	}
 	feed("public", "3.3.3.3")

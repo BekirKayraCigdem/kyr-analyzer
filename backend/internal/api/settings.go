@@ -112,6 +112,14 @@ func (s *server) settingsPut(w http.ResponseWriter, r *http.Request) {
 		}
 		changes[k] = v
 	}
+	// Eski değerler yalnız işlem kaydı içindir; okunamazsa ayar yine de yazılır.
+	old := map[string]any{}
+	if cur, err := s.Settings.Load(ctx); err == nil {
+		for k := range changes {
+			old[k] = cur[k]
+		}
+	}
+	note(r).diff(old, changes)
 	if err := s.Settings.Put(ctx, changes); err != nil {
 		s.fail(w, r, err)
 		return

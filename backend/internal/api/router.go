@@ -17,6 +17,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"kyr-analyzer/backend/internal/alerts"
+	"kyr-analyzer/backend/internal/audit"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/ban"
 	"kyr-analyzer/backend/internal/directory"
@@ -103,6 +104,7 @@ type Options struct {
 	AlertFeed    func() alerts.Feed // nil ise akış boş döner
 	Intel        *intel.Service     // nil ise tehdit listesi uçları 503 verir
 	Reports      *report.Service    // nil ise rapor uçları 503 verir
+	Audit        *audit.Log         // nil ise işlem kaydı tutulmaz, listesi 503 verir
 	Now          func() time.Time
 	Log          *slog.Logger
 	QueryTimeout time.Duration
@@ -116,6 +118,7 @@ type server struct {
 	secMu    sync.Mutex // güvenlik listesi oku-değiştir-yaz işlemlerini sıralar
 	alertsMu sync.Mutex // uyarı ayarı oku-değiştir-yaz işlemlerini sıralar
 	counts   countsCache
+	throttle throttle
 }
 
 const maxBody = 4 << 10
@@ -151,11 +154,15 @@ func NewRouter(o Options) http.Handler {
 	allowed := map[string][]string{}
 	var order []string
 	route := func(method, path string, h http.Handler, lvl access) {
-		switch lvl {
-		case authed:
-			h = o.Auth.Middleware(h)
-		case adminOnly:
+		action := auditActions[method+" "+path]
+		if lvl == adminOnly {
 			h = o.Auth.RequireAdmin(h)
+		}
+		if lvl == authed || lvl == adminOnly && action != "" {
+			h = o.Auth.Middleware(actor(h))
+		}
+		if action != "" {
+			h = s.audited(action, h)
 		}
 		mux.Handle(method+" "+path, h)
 		if _, ok := allowed[path]; !ok {
@@ -276,6 +283,7 @@ func NewRouter(o Options) http.Handler {
 	route("PUT", "/api/reports/schedules/{id}", hf(s.scheduleUpdate), adminOnly)
 	route("DELETE", "/api/reports/schedules/{id}", hf(s.scheduleDelete), adminOnly)
 	route("POST", "/api/reports/schedules/{id}/send", hf(s.scheduleSend), adminOnly)
+	route("GET", "/api/audit", hf(s.auditList), adminOnly)
 	route("GET", "/api/geoip", hf(s.geoipStatus), adminOnly)
 	route("POST", "/api/geoip/update", hf(s.geoipUpdate), adminOnly)
 	route("POST", "/api/geoip/upload", hf(s.geoipUpload), adminOnly)

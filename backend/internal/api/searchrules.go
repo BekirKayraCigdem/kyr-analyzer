@@ -50,6 +50,8 @@ func (s *server) searchRuleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "at most 20 search rules are allowed")
 		return
 	}
+	note(r).target = rule.Name
+	note(r).diff(nil, rule, "id", "name")
 	cfg.SearchRules = append(append([]alerts.SearchRule{}, cfg.SearchRules...), rule)
 	if !s.saveAlerts(w, cfg) {
 		return
@@ -107,6 +109,8 @@ func (s *server) searchRulePatch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	note(r).target = rule.Name
+	note(r).diff(rules[idx], rule)
 	rules[idx] = rule
 	cfg.SearchRules = rules
 	if !s.saveAlerts(w, cfg) {
@@ -133,6 +137,7 @@ func (s *server) searchRuleDelete(w http.ResponseWriter, r *http.Request) {
 	for _, rl := range cfg.SearchRules {
 		if rl.ID == id {
 			found = true
+			note(r).target = rl.Name
 			continue
 		}
 		rules = append(rules, rl)

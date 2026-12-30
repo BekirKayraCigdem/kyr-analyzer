@@ -242,6 +242,12 @@ func (s *server) incidentPatch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	n := note(r)
+	n.target = "#" + strconv.FormatUint(uint64(x.Number), 10)
+	n.diff(nil, map[string]string{"status": body.Status, "resolution": body.Resolution, "note": body.Note})
+	if body.Assignee != nil {
+		n.changes = append(n.changes, store.AuditChange{Key: "assignee", New: *body.Assignee})
+	}
 	list, err := s.Incidents.Store.Members(ctx, x.Anomalies)
 	if err != nil {
 		s.fail(w, r, err)
@@ -260,6 +266,7 @@ func (s *server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	note(r).target = "#" + strconv.FormatUint(uint64(x.Number), 10)
 	attacks, err := s.attacksOf(ctx, x)
 	if err != nil {
 		s.fail(w, r, err)

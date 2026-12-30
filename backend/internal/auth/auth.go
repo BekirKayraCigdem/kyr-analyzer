@@ -666,6 +666,27 @@ func (a *Auth) lookup(token string) (User, bool) {
 	return u, true
 }
 
+// Known etkin ya da devre dışı böyle bir kullanıcı var mı.
+func (a *Auth) Known(name string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, ok := a.users[name]
+	return ok
+}
+
+// SessionUser geçerli oturumun kullanıcı adıdır; oturum yoksa "".
+func (a *Auth) SessionUser(token string) string {
+	u, _ := a.lookup(token)
+	return u.Username
+}
+
+// ChallengeUser ikinci adımı bekleyen girişin kullanıcı adıdır; yoksa "".
+func (a *Auth) ChallengeUser(token string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.challenges[token].username
+}
+
 // Valid token geçerliyse true döner.
 func (a *Auth) Valid(token string) bool {
 	_, ok := a.lookup(token)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -121,6 +122,9 @@ func (s *server) bansAdd(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "note must be at most 200 characters")
 		return
 	}
+	note(r).target = strings.Join(body.IPs, ", ")
+	note(r).set("hours", strconv.Itoa(body.Hours))
+	note(r).set("note", strings.TrimSpace(body.Note))
 	u, _ := auth.FromContext(r.Context())
 	ctx, cancel := s.ctx(r)
 	defer cancel()
@@ -146,7 +150,7 @@ func (s *server) bansRelease(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.FromContext(r.Context())
 	ctx, cancel := s.ctx(r)
 	defer cancel()
-	err := s.Bans.Release(ctx, r.PathValue("id"), u.Username)
+	b, err := s.Bans.Release(ctx, r.PathValue("id"), u.Username)
 	if errors.Is(err, ban.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -155,6 +159,7 @@ func (s *server) bansRelease(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	note(r).target = b.IP
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -171,14 +176,19 @@ func (s *server) banSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c, err := s.Bans.Cfg.Update(func(c *ban.Config) error { n.FeedHash = c.FeedHash; *c = n; return nil })
+	var old ban.Config
+	c, err := s.Bans.Cfg.Update(func(c *ban.Config) error { old, n.FeedHash = *c, c.FeedHash; *c = n; return nil })
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	view := func(c ban.Config) banConfigJSON {
+		return banConfigJSON{c.Public, c.Local, c.Steps, c.Allow, c.IncludeWatch}
+	}
+	note(r).diff(view(old), view(c))
 	u, _ := auth.FromContext(r.Context())
 	s.Log.Info("engelleme ayarları değişti", "by", u.Username)
-	writeJSON(w, http.StatusOK, envelope{Data: banConfigJSON{c.Public, c.Local, c.Steps, c.Allow, c.IncludeWatch}})
+	writeJSON(w, http.StatusOK, envelope{Data: view(c)})
 }
 
 func (s *server) banToken(w http.ResponseWriter, r *http.Request) {
@@ -303,11 +313,13 @@ func (s *server) directoryPut(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, err := s.Directory.Cfg.Update(func(c *directory.Config) error { *c = n; return nil })
+	var old directory.Config
+	c, err := s.Directory.Cfg.Update(func(c *directory.Config) error { old = *c; *c = n; return nil })
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	note(r).diff(old, c)
 	u, _ := auth.FromContext(r.Context())
 	s.Log.Info("dizin ayarları değişti", "by", u.Username)
 	s.writeDirectory(w, c)

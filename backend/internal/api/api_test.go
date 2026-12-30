@@ -21,6 +21,7 @@ import (
 
 	"kyr-analyzer/backend/internal/agent"
 	"kyr-analyzer/backend/internal/alerts"
+	"kyr-analyzer/backend/internal/audit"
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/ban"
 	"kyr-analyzer/backend/internal/directory"
@@ -135,6 +136,7 @@ func (f *fakeStore) AttacksOf(ctx context.Context, ips, devids []string, from, t
 func (f *fakeStore) DiskTotal(ctx context.Context) (uint64, error) { return f.diskTotal, f.wait(ctx) }
 
 type env struct {
+	audit   *audit.Log
 	bans    *ban.Engine
 	dir     *directory.Service
 	anom    AnomalyEngine
@@ -206,6 +208,7 @@ func (e *env) rebuild() {
 	e.h = NewRouter(Options{
 		Store:        e.fs,
 		Bans:         e.bans,
+		Audit:        e.audit,
 		Directory:    e.dir,
 		Settings:     e.set,
 		Auth:         e.auth,

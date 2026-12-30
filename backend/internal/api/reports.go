@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -47,6 +48,14 @@ func (s *server) reportPDF(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	note(r).target = s.Reports.FileName(sp)
+	seen := r.URL.Query()
+	for _, k := range []string{"from", "to", "download", "lang"} { // dönem dosya adında var
+		seen.Del(k)
+	}
+	if plain, err := url.QueryUnescape(seen.Encode()); err == nil {
+		note(r).set("query", plain)
 	}
 	u, _ := auth.FromContext(r.Context())
 	ctx, cancel := context.WithTimeout(r.Context(), reportTimeout)
@@ -97,6 +106,20 @@ func decodeSchedule(w http.ResponseWriter, r *http.Request) (report.Schedule, bo
 	return x, true
 }
 
+// scheduleSkip işlem kaydında gösterilmeyen, uygulamanın yazdığı alanlardır.
+var scheduleSkip = []string{"id", "created", "created_by", "last_run", "last_try", "last_error"}
+
+// scheduleOf planı işlem kaydı için okur; bulunamazsa boş plan döner.
+func (s *server) scheduleOf(id string) report.Schedule {
+	list, _ := s.Reports.List()
+	for _, x := range list {
+		if x.ID == id {
+			return x
+		}
+	}
+	return report.Schedule{}
+}
+
 func (s *server) scheduleCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.reportsReady(w) {
 		return
@@ -105,6 +128,8 @@ func (s *server) scheduleCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	note(r).target = x.Name
+	note(r).diff(nil, x, scheduleSkip...)
 	u, _ := auth.FromContext(r.Context())
 	x, err := s.Reports.Create(x, u.Username)
 	if err != nil {
@@ -123,6 +148,9 @@ func (s *server) scheduleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x.ID = r.PathValue("id")
+	old := s.scheduleOf(x.ID)
+	note(r).target = x.Name
+	note(r).diff(old, x, scheduleSkip...)
 	x, err := s.Reports.Update(x)
 	if err != nil {
 		s.reportFail(w, r, err)
@@ -135,6 +163,7 @@ func (s *server) scheduleDelete(w http.ResponseWriter, r *http.Request) {
 	if !s.reportsReady(w) {
 		return
 	}
+	note(r).target = s.scheduleOf(r.PathValue("id")).Name
 	if err := s.Reports.Delete(r.PathValue("id")); err != nil {
 		s.reportFail(w, r, err)
 		return
@@ -149,6 +178,7 @@ func (s *server) scheduleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), reportTimeout)
 	defer cancel()
+	note(r).target = s.scheduleOf(r.PathValue("id")).Name
 	err := s.Reports.Send(ctx, r.PathValue("id"), s.Now())
 	switch {
 	case err == nil:

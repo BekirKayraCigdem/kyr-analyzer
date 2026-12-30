@@ -158,6 +158,8 @@ const TR_FROM_EN: Record<string, string> = {
   "Anomaly engine unavailable": "Anomali motoru kullanılamıyor",
   "Incidents unavailable": "Olaylar kullanılamıyor",
   "incident not found": "Olay bulunamadı",
+  "invalid audit filter": "Geçersiz işlem kaydı süzgeci",
+  "Audit log unavailable": "İşlem kaydı kullanılamıyor",
   "incident history is full": "Olayın işlem geçmişi dolu; yeni işlem eklenemiyor",
   "assignee is not an active user": "Sorumlu, etkin bir kullanıcı değil",
   "Reports unavailable": "Raporlama kullanılamıyor",

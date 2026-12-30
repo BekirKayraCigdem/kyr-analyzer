@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"kyr-analyzer/backend/internal/alerts"
+	"kyr-analyzer/backend/internal/audit"
 )
 
 // AlertSenderFunc yapılandırmadan ve kanal adından bir bildirici kurar.
@@ -143,6 +144,15 @@ func (s *server) alertsPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	n := note(r)
+	n.diff(viewOf(cur), viewOf(cfg))
+	// İlk kez girilen gizli değer zaten *_set alanında görünür.
+	if body.Telegram.BotToken != "" && cur.Telegram.BotToken != "" {
+		n.set("telegram.bot_token", audit.Hidden)
+	}
+	if e.Password != "" && cur.Email.Password != "" {
+		n.set("email.password", audit.Hidden)
+	}
 	if err := s.Alerts.Save(cfg); err != nil {
 		s.Log.Warn("uyarı ayarı yazılamadı", "err", err)
 		writeError(w, http.StatusServiceUnavailable, "Alerts unavailable")
@@ -165,6 +175,7 @@ func (s *server) alertsTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unknown channel")
 		return
 	}
+	note(r).target = body.Channel
 	cfg, err := s.Alerts.Load()
 	if err != nil {
 		s.Log.Warn("uyarı ayarı okunamadı", "err", err)

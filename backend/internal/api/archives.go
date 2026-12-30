@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"kyr-analyzer/backend/internal/auth"
@@ -87,6 +88,7 @@ func (s *server) archiveRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "keep_days must be between 1 and 30")
 		return
 	}
+	note(r).set("keep_days", strconv.Itoa(keep))
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(restoreTimeout + 10*time.Second))
 	ctx, cancel := contextTimeout(r, restoreTimeout)
 	defer cancel()

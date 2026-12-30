@@ -117,12 +117,19 @@ func (s *server) devicesCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "cihaz zaten kayıtlı")
 		return
 	}
+	note(r).target = devid
+	note(r).diff(nil, map[string]string{"devname": body.DevName, "note": body.Note, "status": status})
 	m := store.DeviceMeta{DevID: devid, SourceIP: ip, DevName: body.DevName, Note: body.Note, Status: status, Origin: "manual"}
 	if err := s.Devices.Put(ctx, m); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, envelope{Data: map[string]string{"devid": devid}})
+}
+
+// deviceFields işlem kaydında karşılaştırılan alanlardır.
+func deviceFields(m store.DeviceMeta) map[string]string {
+	return map[string]string{"devname": m.DevName, "note": m.Note, "status": m.Status}
 }
 
 func (s *server) devicesPatch(w http.ResponseWriter, r *http.Request) {
@@ -163,6 +170,7 @@ func (s *server) devicesPatch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "cihaz bulunamadı")
 		return
 	}
+	was := deviceFields(m)
 	if body.DevName != nil {
 		m.DevName = *body.DevName
 	}
@@ -172,6 +180,7 @@ func (s *server) devicesPatch(w http.ResponseWriter, r *http.Request) {
 	if body.Status != nil {
 		m.Status = *body.Status
 	}
+	note(r).diff(was, deviceFields(m))
 	if err := s.Devices.Put(ctx, m); err != nil {
 		s.fail(w, r, err)
 		return
@@ -199,6 +208,10 @@ func (s *server) devicesDelete(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		writeError(w, http.StatusNotFound, "cihaz bulunamadı")
 		return
+	}
+	note(r).set("devname", m.DevName)
+	if purge {
+		note(r).set("purge", "true")
 	}
 	// Önce temizlik: başarısız olursa kayıt durur ve yeniden denenebilir.
 	if purge {

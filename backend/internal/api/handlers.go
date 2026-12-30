@@ -47,6 +47,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "geçersiz istek gövdesi")
 		return
 	}
+	// Bilinmeyen ad kayda yazılmaz: kişi parolasını yanlışlıkla ad alanına yazmış olabilir.
+	n := note(r)
+	if name := auth.NormalizeName(body.Username); s.Auth.Known(name) {
+		n.user = name
+	} else {
+		n.set("reason", "unknown_user")
+	}
 	res, err := s.Auth.LoginWith(r.Context(), body.Username, body.Password, auth.ClientIP(r), r.UserAgent())
 	switch {
 	case errors.Is(err, auth.ErrInvalid):
@@ -56,7 +63,8 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.fail(w, r, err)
 	case res.Challenge != "":
-		// Parola doğru ama 2FA açık: çerez yok, yalnız meydan okuma.
+		// Parola doğru ama 2FA açık: çerez yok, yalnız meydan okuma. Giriş, kod adımında kaydedilir.
+		n.skip = true
 		writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"totp_required": true, "challenge": res.Challenge}})
 	default:
 		s.Auth.SetCookie(w, res.Token)
@@ -66,8 +74,10 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(auth.CookieName); err == nil {
+		note(r).user = s.Auth.SessionUser(c.Value)
 		s.Auth.Logout(c.Value)
 	}
+	note(r).skip = note(r).user == ""
 	s.Auth.ClearCookie(w)
 	w.WriteHeader(http.StatusNoContent)
 }

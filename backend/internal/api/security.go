@@ -250,6 +250,9 @@ func (s *server) securityAdd(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	n := note(r)
+	n.target = strings.Join(body.Values, ", ")
+	n.diff(nil, map[string]string{"type": body.Type, "kind": body.Kind, "devid": body.Devid, "note": strings.TrimSpace(body.Note)})
 	key := func(i store.SecurityItem) string {
 		return strings.Join([]string{i.Type, i.Kind, i.Devid, i.Value}, "\x00")
 	}
@@ -293,6 +296,8 @@ func (s *server) securityDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, i := range list {
 		if i.ID == r.PathValue("id") {
+			note(r).target = i.Value
+			note(r).diff(nil, map[string]string{"type": i.Type, "kind": i.Kind, "devid": i.Devid})
 			if err := s.SecurityList.Delete(ctx, i); err != nil {
 				s.fail(w, r, err)
 				return

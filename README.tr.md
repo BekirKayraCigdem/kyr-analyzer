@@ -48,6 +48,7 @@ Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzg�
 | **Güvenlik olayları** | Saldırılar (IPS, antivirüs, anomali, WAF) politika engellerinden ayrı durur; engellenen uygulamalar gerçek saldırıları gizlemez |
 | **Anomali tespiti** | 5 dakikada bir tarama: port taraması, parola denemesi, ağ içinde yayılma, olağan dışı veri gönderimi, düzenli dış bağlantı ve daha fazlası; MITRE ATT&CK ile eşlenir |
 | **Olaylar** | İlişkili bulgular zaman çizelgesi, sorumlu, notlar ve PDF ile tek olayda toplanır; saldırı tek yerden izlenir |
+| **İşlem kaydı** | Kim giriş yaptı, hangi ayarı değiştirdi, neyi engelledi, yedeği kim indirdi; eski ve yeni değerlerle, 2 yıl saklanır |
 | **Tehdit listeleri** | Bilinen zararlı adresler her gün indirilir ve loglarla sunucuda karşılaştırılır; hangi cihazın bağlandığı ve bağlantının engellenip engellenmediği görünür |
 | **Web kullanımı** | Kim hangi siteye, kaç kez girmiş ve ne kadar trafik harcamış |
 | **PDF raporlar** | Yönetici, güvenlik, web, kullanıcı ve tam rapor; istendiğinde ya da zamanlanmış e-postayla |
