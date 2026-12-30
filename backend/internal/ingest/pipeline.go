@@ -439,16 +439,19 @@ func (p *Pipeline) trackDevices(logs []model.Log) {
 			ok = false // silinmiş kaydın yerine yeni kayıt (auto modunda yeniden kaydolma)
 		}
 		if !ok {
-			p.devices[l.DevID] = model.Device{DevID: l.DevID, DevName: l.DevName,
+			p.devices[l.DevID] = model.Device{DevID: l.DevID, DevName: l.DevName, Vendor: l.Vendor,
 				Transport: l.Transport, SourceIP: l.SourceIP, FirstSeen: seen, LastSeen: seen}
 			p.dirty[l.DevID] = struct{}{}
 			continue
 		}
-		if seen.Sub(d.LastSeen) >= deviceRefresh || (l.DevName != "" && l.DevName != d.DevName) {
+		if seen.Sub(d.LastSeen) >= deviceRefresh || (l.DevName != "" && l.DevName != d.DevName) || (l.Vendor != "" && l.Vendor != d.Vendor) {
 			if l.DevName != "" {
 				d.DevName = l.DevName
 			}
 			d.Transport, d.SourceIP = l.Transport, l.SourceIP
+			if l.Vendor != "" {
+				d.Vendor = l.Vendor
+			}
 			if seen.After(d.LastSeen) {
 				d.LastSeen = seen
 			}

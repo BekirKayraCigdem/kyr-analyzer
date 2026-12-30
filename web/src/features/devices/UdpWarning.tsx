@@ -21,8 +21,13 @@ export function UdpWarning({ devices }: { devices: Device[] }) {
     <div className="grid gap-2 rounded-card border border-warning/60 bg-warning/10 p-4 text-sm" role="alert" data-testid="udp-warning">
       <strong className="flex items-center gap-2"><AlertTriangle size={16} aria-hidden="true" className="text-warning" />{t("devices.udp.title")}</strong>
       <p className="udp-devices m-0 mono text-xs">{udp.map((d) => d.devname || d.devid).join(", ")}</p>
-      <p className="m-0">{t("devices.udp.body")}</p>
-      <pre className="m-0 overflow-x-auto rounded-control bg-surface-2 p-3 text-xs">{FIX}</pre>
+      {udp.some((d) => d.vendor !== "paloalto") && (
+        <>
+          <p className="m-0">{t("devices.udp.body")}</p>
+          <pre className="m-0 overflow-x-auto rounded-control bg-surface-2 p-3 text-xs">{FIX}</pre>
+        </>
+      )}
+      {udp.some((d) => d.vendor === "paloalto") && <p className="m-0">{t("devices.udp.pan")}</p>}
       {drops > 0 && <p className="m-0">{t("devices.udp.drops", { n: formatInt(drops) })}</p>}
     </div>
   );

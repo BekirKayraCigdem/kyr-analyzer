@@ -9,7 +9,7 @@
 <img src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?style=flat-square&logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 or 24.04">
 </p>
 
-kyr-analyzer collects syslog from your FortiGate firewalls, stores it in ClickHouse and shows it in a fast web panel. Everything runs on one Ubuntu server that you control. The panel is available in English and Turkish, with dark and light themes.
+kyr-analyzer collects syslog from your FortiGate and Palo Alto firewalls, stores it in ClickHouse and shows it in a fast web panel. Everything runs on one Ubuntu server that you control. The panel is available in English and Turkish, with dark and light themes.
 
 ![Overview page](docs/images/overview-en.jpg)
 
@@ -34,7 +34,9 @@ curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/
    end
    ```
 
-3. Open the panel. The device appears by itself when its first log arrives.
+   For Palo Alto: [docs/paloalto-setup.md](docs/paloalto-setup.md) (in Turkish).
+
+3. Open the panel. The device appears by itself when its first log arrives. The vendor is detected from the log itself.
 
 Later updates are installed from the **Update** page. If a new version does not start correctly, the server returns to the previous one.
 
@@ -78,7 +80,7 @@ All screenshots use made-up sample data.
 
 ```mermaid
 flowchart LR
-    F[FortiGate devices] -->|syslog 514 / 601| C[Collector<br>Go]
+    F[FortiGate and Palo Alto devices] -->|syslog 514 / 601| C[Collector<br>Go]
     C --> D[(ClickHouse)]
     C -.->|if the database is down| S[Disk spool]
     S -.-> D
@@ -115,6 +117,7 @@ The detailed documents are in Turkish.
 |---|---|
 | [Technical reference](docs/teknik.md) | Installer options, API, settings, roles, operation, troubleshooting |
 | [FortiGate setup](docs/fortigate-setup.md) | Syslog, web usage logs and block lists |
+| [Palo Alto setup](docs/paloalto-setup.md) | Syslog, URL and GlobalProtect logs (in Turkish) |
 | [Backup and restore](docs/backup.md) | Backup, restore and moving to a new server |
 | [Manual installation](deploy/host/INSTALL.md) | What the installer does, step by step |
 | [Measurements](docs/dogrulama.md) | Load tests and results |

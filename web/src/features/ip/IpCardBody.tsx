@@ -76,7 +76,7 @@ export function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void })
                   </Badge>
                 </p>
                 {d.scope === "public" && d.fgt_country && fgtDiffers(d.fgt_country, d.country_code, lang) && (
-                  <p className="m-0 text-xs text-muted">{`FortiGate: ${d.fgt_country}`}</p>
+                  <p className="m-0 text-xs text-muted">{`${t("ip.fwCountry")}: ${d.fgt_country}`}</p>
                 )}
               </div>
             ) : (

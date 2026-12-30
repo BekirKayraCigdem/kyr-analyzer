@@ -47,6 +47,7 @@ export type Device = {
   status: "active" | "blocked";
   origin: "auto" | "manual";
   key_type: "devid" | "ip";
+  vendor?: string; // fortinet | paloalto; log göndermemiş kayıtta boş
 };
 
 export type UnknownSender = {

@@ -5,11 +5,11 @@ import (
 	"time"
 )
 
-// Device syslog gönderen bir FortiGate cihazının kaydıdır.
+// Device syslog gönderen bir güvenlik duvarının kaydıdır.
 type Device struct {
-	DevID, DevName, Transport string
-	SourceIP                  netip.Addr
-	FirstSeen, LastSeen       time.Time
+	DevID, DevName, Transport, Vendor string
+	SourceIP                          netip.Addr
+	FirstSeen, LastSeen               time.Time
 }
 
 // Stats collector'ın periyodik sayaç anlık görüntüsüdür.

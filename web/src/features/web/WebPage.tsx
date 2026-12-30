@@ -85,6 +85,7 @@ function Setup() {
           <li>{t("web.setup.4")}</li>
         </ol>
         <CopyBlock text={LOG_CLI} label={t("web.setup")} />
+        <p className="mb-0 mt-3">{t("web.setup.pan")}</p>
       </details>
     </div>
   );

@@ -128,19 +128,19 @@ describe("IP kartı ek", () => {
     expectDbipLink(await screen.findByText(DBIP));
   });
 
-  it("FortiGate notu: farklıysa görünür, aynıysa gizli, özel IP'de gizli", async () => {
+  it("Güvenlik duvarı notu: farklıysa görünür, aynıysa gizli, özel IP'de gizli", async () => {
     setup(info({ fgt_country: "United States" }), "/?ip=185.1.2.3");
-    expect(await screen.findByText("FortiGate: United States")).toBeInTheDocument();
+    expect(await screen.findByText("Güvenlik duvarı kaydındaki ülke: United States")).toBeInTheDocument();
   });
-  it("FortiGate notu eşleşince gizli", async () => {
+  it("Güvenlik duvarı notu eşleşince gizli", async () => {
     setup(info({ fgt_country: "Germany" }), "/?ip=185.1.2.3");
     await screen.findByText(DBIP);
-    expect(screen.queryByText(/FortiGate:/)).toBeNull();
+    expect(screen.queryByText(/Güvenlik duvarı kaydındaki ülke/)).toBeNull();
   });
-  it("FortiGate notu özel IP'de gizli", async () => {
+  it("Güvenlik duvarı notu özel IP'de gizli", async () => {
     setup(info({ scope: "reserved", country_code: "XR", fgt_country: "Reserved" }), "/?ip=185.1.2.3");
     await screen.findByText(DBIP);
-    expect(screen.queryByText(/FortiGate:/)).toBeNull();
+    expect(screen.queryByText(/Güvenlik duvarı kaydındaki ülke/)).toBeNull();
   });
 
   it("izleyici kartı açabilir", async () => {

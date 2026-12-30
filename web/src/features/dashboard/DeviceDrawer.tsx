@@ -14,6 +14,7 @@ import { filterToSearch } from "../../lib/filter";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { formatAgo, formatBytes, formatCount, formatTick, formatDateTime, formatInt, formatRate, formatTime } from "../../lib/format";
 import { buildSeries } from "../../lib/series";
+import { vendorName } from "../../lib/vendor";
 import { deviceName, statusOf, type DevStatus } from "./deviceStatus";
 
 const STATUS_KEY: Record<DevStatus, TKey> = { online: "dash.dev.online", silent: "dash.dev.silent", blocked: "dash.dev.blocked" };
@@ -108,6 +109,7 @@ export function DeviceDrawer({
             </div>
             <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-border py-4">
               <Field label={t("dash.dev.colDevid")} mono>{d.devid}</Field>
+              <Field label={t("devices.vendor")}>{vendorName(d.vendor)}</Field>
               <Field label={t("devices.colSourceIp")} mono>{d.source_ip}</Field>
               <Field label={t("devices.colTransport")}>{d.transport.toUpperCase()}</Field>
               <Field label={t("devices.colOrigin")}>{d.origin === "manual" ? t("devices.origin.manual") : t("devices.origin.auto")}</Field>

@@ -359,7 +359,7 @@ describe("Log sekmeleri", () => {
 
   it("vpn tab sends event+subtype filter and shows empty hint", async () => {
     const { logCalls } = setup(withCounts([]), "/logs?range=24h&tab=vpn");
-    expect(await screen.findByText(/Bu aralıkta VPN kaydı yok\. FortiGate'te VPN olay loglamasının/)).toBeInTheDocument();
+    expect(await screen.findByText(/Bu aralıkta VPN kaydı yok\. Güvenlik duvarında VPN olay loglamasının/)).toBeInTheDocument();
     const u = logCalls()[0];
     expect(u).toContain("type=event");
     expect(u).toContain("f=subtype%3Avpn");

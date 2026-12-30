@@ -134,7 +134,8 @@ var fieldSetters = map[string]func(*model.Log, string) bool{
 // timeKeys zaman hesabında tüketilen, Extra'ya gitmeyen anahtarlardır.
 var timeKeys = map[string]bool{"date": true, "time": true, "tz": true, "eventtime": true}
 
-// Parse bir syslog mesajını model.Log'a çevirir; hata döndürmez. Ayrıştırılamazsa
+// Parse bir syslog mesajını model.Log'a çevirir; hata döndürmez. Marka satırın biçiminden anlaşılır:
+// Palo Alto satırı parsePAN'a gider, kalan her şey FortiGate sayılır. Ayrıştırılamazsa
 // ya da satırda type ve devid yoksa (FortiGate dışı kaynak) Type="unparsed" olur.
 // Zaman yoksa veya geçersizse (gelecekte >1 sa, 2000 öncesi, Received'dan >30 gün
 // eski) Ts=Received olur. Extra boşsa nil'dir.
@@ -146,6 +147,9 @@ func Parse(msg model.Message, defaultLoc *time.Location) model.Log {
 		SourceIP:   msg.Source,
 		Transport:  msg.Transport,
 		Raw:        string(bytes.TrimRight(msg.Data, "\r\n\x00")),
+	}
+	if parsePAN(&l, recv, defaultLoc) {
+		return l
 	}
 	kv, err := ParseKV(msg.Data)
 	if err != nil {
@@ -182,12 +186,20 @@ func Parse(msg model.Message, defaultLoc *time.Location) model.Log {
 	}
 
 	// FortiGate satırı her zaman type ve/veya devid taşır; ikisi de yoksa
-	// (ör. Palo Alto) kayıt FortiGate değildir ve rollup'lara girmemelidir.
+	// kayıt FortiGate değildir ve rollup'lara girmemelidir.
 	if l.Type == "" && l.DevID == "" {
 		l.Type = "unparsed"
+	} else {
+		l.Vendor = model.VendorFortinet
 	}
 
 	ts, orig, ok := computeTs(kv, defaultLoc)
+	setTs(&l, recv, ts, orig, ok)
+	return l
+}
+
+// setTs zamanı geçerliyse kayda yazar; geçersizse özgün değeri Extra'da saklar ve alınma anı kalır.
+func setTs(l *model.Log, recv, ts time.Time, orig string, ok bool) {
 	switch {
 	case !ok && orig == "":
 		// zaman bilgisi hiç yok: Ts = Received
@@ -199,7 +211,6 @@ func Parse(msg model.Message, defaultLoc *time.Location) model.Log {
 	default:
 		l.Ts = ts
 	}
-	return l
 }
 
 // computeTs zamanı hesaplar. orig, geçersizlik durumunda raporlanacak özgün

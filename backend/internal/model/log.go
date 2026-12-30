@@ -14,9 +14,17 @@ type Message struct {
 	Transport string // "udp" | "tcp"
 }
 
-// Log ayrıştırılmış bir FortiGate kaydıdır. Alanlar ClickHouse logs
-// kolonlarının (snake_case) birebir karşılığıdır.
+// Desteklenen güvenlik duvarı markaları (devices.vendor değeri).
+const (
+	VendorFortinet = "fortinet"
+	VendorPaloAlto = "paloalto"
+)
+
+// Log ayrıştırılmış bir güvenlik duvarı kaydıdır. Alanlar ClickHouse logs
+// kolonlarının (snake_case) birebir karşılığıdır; diğer markalar FortiGate sözlüğüne çevrilir.
 type Log struct {
+	Vendor string // cihaz kaydına yazılır, logs tablosuna değil
+
 	Ts, ReceivedAt time.Time
 
 	DevID, DevName, VD, LogID, Type, Subtype, Level, Action string

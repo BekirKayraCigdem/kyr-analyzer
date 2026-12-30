@@ -9,7 +9,7 @@
 <img src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?style=flat-square&logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 ya da 24.04">
 </p>
 
-kyr-analyzer, FortiGate güvenlik duvarlarınızın syslog kayıtlarını toplar, ClickHouse'ta saklar ve hızlı bir web panelinde gösterir. Her şey sizin yönettiğiniz tek bir Ubuntu sunucuda çalışır. Panel Türkçe ve İngilizcedir; koyu ve açık teması vardır.
+kyr-analyzer, FortiGate ve Palo Alto güvenlik duvarlarınızın syslog kayıtlarını toplar, ClickHouse'ta saklar ve hızlı bir web panelinde gösterir. Her şey sizin yönettiğiniz tek bir Ubuntu sunucuda çalışır. Panel Türkçe ve İngilizcedir; koyu ve açık teması vardır.
 
 ![Genel bakış sayfası](docs/images/overview-tr.jpg)
 
@@ -34,7 +34,9 @@ curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/
    end
    ```
 
-3. Paneli açın. İlk log geldiğinde cihaz kendiliğinden listeye eklenir.
+   Palo Alto için: [docs/paloalto-setup.md](docs/paloalto-setup.md).
+
+3. Paneli açın. İlk log geldiğinde cihazın markası algılanır ve cihaz kendiliğinden listeye eklenir.
 
 Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzgün açılmazsa sunucu önceki sürüme döner.
 
@@ -78,7 +80,7 @@ Bütün görüntülerde uydurma örnek veri kullanılmıştır.
 
 ```mermaid
 flowchart LR
-    F[FortiGate cihazları] -->|syslog 514 / 601| C[Collector<br>Go]
+    F[FortiGate ve Palo Alto cihazları] -->|syslog 514 / 601| C[Collector<br>Go]
     C --> D[(ClickHouse)]
     C -.->|veritabanı kapalıysa| S[Disk kuyruğu]
     S -.-> D
@@ -113,6 +115,7 @@ curl -fsSL https://raw.githubusercontent.com/BekirKayraCigdem/kyr-analyzer/main/
 |---|---|
 | [Teknik başvuru](docs/teknik.md) | Kurulum seçenekleri, API, ayarlar, roller, işletim, sorun giderme |
 | [FortiGate ayarları](docs/fortigate-setup.md) | Syslog, web kullanımı logları ve engel listeleri |
+| [Palo Alto ayarları](docs/paloalto-setup.md) | Syslog, URL ve GlobalProtect logları |
 | [Yedekleme](docs/backup.md) | Yedek alma, geri yükleme ve yeni sunucuya taşıma |
 | [Elle kurulum](deploy/host/INSTALL.md) | Kurulum betiğinin yaptıkları, adım adım |
 | [Ölçümler](docs/dogrulama.md) | Yük testleri ve sonuçları |

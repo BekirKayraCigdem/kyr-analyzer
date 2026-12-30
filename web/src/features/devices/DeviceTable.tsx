@@ -7,6 +7,7 @@ import { Skeleton } from "../../components/ui/skeleton";
 import { Tracker, type TrackerBlock } from "../../components/ui/viz/Tracker";
 import { useT, type TKey } from "../../i18n";
 import { cn } from "../../lib/cn";
+import { vendorName } from "../../lib/vendor";
 import { formatAgo, formatBytes, formatCount, formatDateTime, formatRate } from "../../lib/format";
 
 export const SILENT_MS = 5 * 60_000;
@@ -104,7 +105,10 @@ export function DeviceTable({ rows, now, onSelect, actions, tracker }: { rows: D
                 }
               }}
             >
-              <td className={cn(TD, "sticky left-0 z-[1] bg-surface")}><strong className="font-medium">{d.devname || d.devid}</strong></td>
+              <td className={cn(TD, "sticky left-0 z-[1] bg-surface")}>
+                <strong className="font-medium">{d.devname || d.devid}</strong>
+                {vendorName(d.vendor) && <span className="block text-xs text-muted">{vendorName(d.vendor)}</span>}
+              </td>
               <td className={cn(TD, "mono text-xs", LOW)}>{d.devid}</td>
               <td className={cn(TD, "mono text-xs", LOW)}>{d.source_ip}</td>
               <td className={cn(TD, LOW)}>

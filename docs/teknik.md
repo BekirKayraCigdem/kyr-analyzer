@@ -2,7 +2,7 @@
 
 Tanıtım ve hızlı başlangıç: [README](../README.tr.md) · [English](../README.md)
 
-FortiGate syslog analizörü: Go collector syslog'u alır, ClickHouse'a yazar; React paneli Caddy sunar. Ubuntu sunucuda Docker'sız, systemd servisleri olarak çalışır (kod `/opt/kyr-analyzer`, veri `/var/lib/clickhouse` ve `/var/lib/kyr-analyzer`, ayarlar `/etc/kyr-analyzer`).
+FortiGate ve Palo Alto syslog analizörü: Go collector syslog'u alır, ClickHouse'a yazar; React paneli Caddy sunar. Ubuntu sunucuda Docker'sız, systemd servisleri olarak çalışır (kod `/opt/kyr-analyzer`, veri `/var/lib/clickhouse` ve `/var/lib/kyr-analyzer`, ayarlar `/etc/kyr-analyzer`).
 
 ## Kurulum (tek komut)
 
@@ -99,7 +99,9 @@ sudo make update                                                 # elle güncell
 sudo make rollback                                               # önceki sürüme dön
 ```
 
-FortiGate'in syslog'u bu sunucuya göndermesi için: [docs/fortigate-setup.md](fortigate-setup.md). UFW kullanıyorsanız yukarıdaki portları açın (`sudo ufw allow 80/tcp`, `514/udp`, `514/tcp`, `601/tcp`; TLS'te `443/tcp`); artık Docker olmadığından UFW kuralları syslog portlarını da gerçekten süzer.
+Güvenlik duvarının syslog'u bu sunucuya göndermesi için: [docs/fortigate-setup.md](fortigate-setup.md) ya da [docs/paloalto-setup.md](paloalto-setup.md). UFW kullanıyorsanız yukarıdaki portları açın (`sudo ufw allow 80/tcp`, `514/udp`, `514/tcp`, `601/tcp`; TLS'te `443/tcp`); artık Docker olmadığından UFW kuralları syslog portlarını da gerçekten süzer.
+
+Marka her satırın biçiminden algılanır (`internal/parser/panos.go`). Palo Alto satırları okunurken FortiGate terimlerine çevrilir; sorgular, özet tablolar, raporlar ve anomali kuralları iki markada ortaktır. Marka `devices.vendor` sütununda durur.
 
 ### Docker kurulumundan geçiş
 
@@ -601,7 +603,7 @@ sudo cat /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt > kyr-
 
 ### Sorun giderme
 
-- **Log gelmiyor**: `make ps` ile servislerin `active (running)` olduğunu, `sudo make ch Q="SELECT * FROM collector_stats ORDER BY ts DESC LIMIT 5"` ile `received` sayacını kontrol edin. `received` 0 ise: FortiGate'te syslog hedef IP/port/protokolü (`docs/fortigate-setup.md`), sunucu güvenlik duvarı (UFW: `sudo ufw status`) ve dinleyiciler (`sudo ss -lntup | grep -E ':(514|601) '`) en sık nedenlerdir. Collector açılmıyorsa: `journalctl -u kyr-collector -n 50`.
+- **Log gelmiyor**: `make ps` ile servislerin `active (running)` olduğunu, `sudo make ch Q="SELECT * FROM collector_stats ORDER BY ts DESC LIMIT 5"` ile `received` sayacını kontrol edin. `received` 0 ise: güvenlik duvarında syslog hedef IP/port/protokolü (`docs/fortigate-setup.md`, `docs/paloalto-setup.md`), sunucu güvenlik duvarı (UFW: `sudo ufw status`) ve dinleyiciler (`sudo ss -lntup | grep -E ':(514|601) '`) en sık nedenlerdir. Collector açılmıyorsa: `journalctl -u kyr-collector -n 50`.
 - **Panel açılmıyor**: `systemctl status caddy kyr-api`, `journalctl -u caddy -n 50`; Caddyfile'ı yeniden üretmek için `sudo make -C /opt/kyr-analyzer install-release`.
 - **Disk doluyor**: Ayarlar sayfasında disk üst sınırını (`retention.disk_cap_gb`) ve saklama sürelerini düşürün; `/api/system` içindeki `days_left` ve `disk_cap` durumu gösterir. Sınır aşılırsa en eski günlük veri silinir.
 - **API 504 ("sorgu zaman aşımına uğradı" / "sorgu çok büyük, aralığı daraltın")**: aralığı daraltın veya filtre ekleyin. Ham tabloya düşen sorgular (`f=`, `q`, uzun aralıkta `type`) rollup'tan yavaştır; serbest arama en pahalısıdır. `KYR_QUERY_TIMEOUT` (varsayılan 15 sn, 55 sn altı) zaman aşımı sınırını yükseltir.

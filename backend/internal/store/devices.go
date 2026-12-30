@@ -11,9 +11,11 @@ import (
 // DeviceRow cihaz listesi satırıdır.
 type DeviceRow struct {
 	Devid, Devname, SourceIP, Transport string
-	FirstSeen, LastSeen                 time.Time
-	Logs24h, Bytes24h                   uint64
-	EPS1h                               float64
+	// Vendor fortinet | paloalto; hiç log göndermemiş kayıtta boştur.
+	Vendor              string
+	FirstSeen, LastSeen time.Time
+	Logs24h, Bytes24h   uint64
+	EPS1h               float64
 	// Note, Status (active|blocked), Origin (auto|manual) device_meta'dan gelir;
 	// KeyType "devid" veya "ip" ("ip:" önekli kayıt).
 	Note, Status, Origin, KeyType string
@@ -30,16 +32,16 @@ func (r *Reader) Devices(ctx context.Context, now time.Time) ([]DeviceRow, error
 	// first_seen'i mezar taşından yeni devices satırı (auto yeniden kaydolma) listelenir
 	// ve meta alanları yok sayılır.
 	const sql = `SELECT b.devid, b.devname, b.source_ip, b.transport, b.first_seen, b.last_seen,
-  ifNull(h.logs, 0), ifNull(h.bytes, 0), ifNull(m.cnt, 0), b.note, b.status, b.origin
+  ifNull(h.logs, 0), ifNull(h.bytes, 0), ifNull(m.cnt, 0), b.note, b.status, b.origin, b.vendor
 FROM (
   SELECT if(d.devid != '', d.devid, mt.devid) AS devid,
          if(mt.devname != '' AND mt.deleted = 0, mt.devname, d.devname) AS devname,
          if(d.devid != '', d.source_ip, mt.source_ip) AS source_ip,
-         d.transport AS transport, d.first_seen AS first_seen, d.last_seen AS last_seen,
+         d.transport AS transport, toString(d.vendor) AS vendor, d.first_seen AS first_seen, d.last_seen AS last_seen,
          if(mt.deleted = 0, mt.note, '') AS note,
          if(mt.devid != '' AND mt.deleted = 0, toString(mt.status), 'active') AS status,
          if(mt.devid != '' AND mt.deleted = 0, toString(mt.origin), 'auto') AS origin
-  FROM (SELECT devid, devname, source_ip, transport, first_seen, last_seen FROM devices FINAL) AS d
+  FROM (SELECT devid, devname, source_ip, transport, vendor, first_seen, last_seen FROM devices FINAL) AS d
   FULL OUTER JOIN (SELECT devid, source_ip, devname, note, status, origin, deleted, updated_at FROM device_meta FINAL) AS mt ON d.devid = mt.devid
   WHERE mt.deleted = 0 OR (d.devid != '' AND d.first_seen > mt.updated_at)
 ) AS b
@@ -58,7 +60,7 @@ ORDER BY b.last_seen DESC, b.devid`
 		var d DeviceRow
 		var ip netip.Addr
 		var cnt1m uint64
-		if err := rows.Scan(&d.Devid, &d.Devname, &ip, &d.Transport, &d.FirstSeen, &d.LastSeen, &d.Logs24h, &d.Bytes24h, &cnt1m, &d.Note, &d.Status, &d.Origin); err != nil {
+		if err := rows.Scan(&d.Devid, &d.Devname, &ip, &d.Transport, &d.FirstSeen, &d.LastSeen, &d.Logs24h, &d.Bytes24h, &cnt1m, &d.Note, &d.Status, &d.Origin, &d.Vendor); err != nil {
 			return nil, fmt.Errorf("cihaz tarama: %w", err)
 		}
 		d.SourceIP = ipString(ip)

@@ -151,12 +151,12 @@ func (w *Writer) UpsertDevices(ctx context.Context, devs []model.Device) error {
 	if len(devs) == 0 {
 		return nil
 	}
-	batch, err := w.conn.PrepareBatch(ctx, "INSERT INTO devices (devid, devname, source_ip, transport, first_seen, last_seen)")
+	batch, err := w.conn.PrepareBatch(ctx, "INSERT INTO devices (devid, devname, source_ip, transport, vendor, first_seen, last_seen)")
 	if err != nil {
 		return fmt.Errorf("devices batch hazırlama: %w", err)
 	}
 	for _, d := range devs {
-		if err := batch.Append(d.DevID, d.DevName, toV6(d.SourceIP), d.Transport, d.FirstSeen, d.LastSeen); err != nil {
+		if err := batch.Append(d.DevID, d.DevName, toV6(d.SourceIP), d.Transport, vendorOr(d.Vendor), d.FirstSeen, d.LastSeen); err != nil {
 			_ = batch.Abort()
 			return fmt.Errorf("devices satırı %q: %w", d.DevID, err)
 		}
@@ -165,6 +165,13 @@ func (w *Writer) UpsertDevices(ctx context.Context, devs []model.Device) error {
 		return fmt.Errorf("devices gönderme: %w", err)
 	}
 	return nil
+}
+
+func vendorOr(v string) string {
+	if v == "" {
+		return model.VendorFortinet
+	}
+	return v
 }
 
 // InsertStats tek bir sayaç satırı yazar.
@@ -181,7 +188,7 @@ written, spooled, spool_replayed, dropped, udp_kernel_drops, filtered, rejected,
 
 // LoadDevices bilinen cihazları devid anahtarlı olarak okur.
 func (w *Writer) LoadDevices(ctx context.Context) (map[string]model.Device, error) {
-	rows, err := w.conn.Query(ctx, "SELECT devid, devname, source_ip, transport, first_seen, last_seen FROM devices FINAL")
+	rows, err := w.conn.Query(ctx, "SELECT devid, devname, source_ip, transport, vendor, first_seen, last_seen FROM devices FINAL")
 	if err != nil {
 		return nil, fmt.Errorf("devices okuma: %w", err)
 	}
@@ -191,7 +198,7 @@ func (w *Writer) LoadDevices(ctx context.Context) (map[string]model.Device, erro
 		var d model.Device
 		var ip netip.Addr
 		var fs, ls time.Time
-		if err := rows.Scan(&d.DevID, &d.DevName, &ip, &d.Transport, &fs, &ls); err != nil {
+		if err := rows.Scan(&d.DevID, &d.DevName, &ip, &d.Transport, &d.Vendor, &fs, &ls); err != nil {
 			return nil, fmt.Errorf("devices tarama: %w", err)
 		}
 		d.SourceIP, d.FirstSeen, d.LastSeen = fromV6(ip), fs, ls
