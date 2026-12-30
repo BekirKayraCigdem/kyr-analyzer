@@ -59,6 +59,8 @@ type pdf struct {
 	d *Data
 	l lang
 	y float64
+
+	plain bool // kapaksız belge
 }
 
 // clean yazı tipinin çizemeyeceği denetim karakterlerini ve BMP dışı rünleri değiştirir.
@@ -125,8 +127,8 @@ func (p *pdf) card(x, y, w, h float64) {
 	p.RoundedRect(x, y, w, h, 2.5, "1234", "FD")
 }
 
-// Render raporu PDF olarak yazar.
-func Render(w io.Writer, d *Data) error {
+// newPDF yazı tipleri ve belge bilgileri hazır boş bir belge açar.
+func newPDF(d *Data) *pdf {
 	f := fpdf.New("P", "mm", "A4", "")
 	f.AddUTF8FontFromBytes("Inter", "", fontRegular)
 	f.AddUTF8FontFromBytes("InterS", "", fontSemi)
@@ -138,6 +140,13 @@ func Render(w io.Writer, d *Data) error {
 	f.SetTitle(clean(p.title()), true)
 	f.SetCreator("kyr-analyzer", true)
 	f.SetCreationDate(d.Now)
+	return p
+}
+
+// Render raporu PDF olarak yazar.
+func Render(w io.Writer, d *Data) error {
+	p := newPDF(d)
+	f := p.Fpdf
 
 	p.cover()
 	f.SetHeaderFunc(p.header)
@@ -373,7 +382,7 @@ func (p *pdf) header() {
 }
 
 func (p *pdf) footer() {
-	if p.PageNo() == 1 {
+	if p.PageNo() == 1 && !p.plain {
 		return // kapak
 	}
 	p.font("", 7.5, muted)

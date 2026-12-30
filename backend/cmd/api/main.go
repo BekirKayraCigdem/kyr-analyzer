@@ -27,6 +27,7 @@ import (
 	"kyr-analyzer/backend/internal/config"
 	"kyr-analyzer/backend/internal/directory"
 	"kyr-analyzer/backend/internal/geoip"
+	"kyr-analyzer/backend/internal/incident"
 	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/report"
 	"kyr-analyzer/backend/internal/retention"
@@ -192,6 +193,8 @@ func run(log *slog.Logger) error {
 		}
 		return o
 	}, time.Now, log)
+	incidents := &incident.Engine{Store: store.NewIncidentStore(wconn), SetAnomaly: anom.SetStatus, Now: time.Now}
+	anom.After = incidents.Update
 	feeds := &intel.Service{Cfg: &conffile.File[intel.Config]{Path: filepath.Join(cfg.AlertsDir, "intel.json"), Default: intel.Defaults},
 		Dir: filepath.Join(cfg.GeoIPDir, "intel"), Now: time.Now, Log: log}
 	go feeds.Run(sigCtx)
@@ -226,7 +229,7 @@ func run(log *slog.Logger) error {
 
 	handler := api.NewRouter(api.Options{
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
-		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, SecurityList: secList, Bans: bans, Directory: dir, Reports: reports, Intel: feeds,
+		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, Incidents: incidents, SecurityList: secList, Bans: bans, Directory: dir, Reports: reports, Intel: feeds,
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})

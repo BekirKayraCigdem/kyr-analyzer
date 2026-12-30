@@ -13,7 +13,7 @@ import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { kindTitle } from "../anomalies/anomaly";
 import { BANS_KEY, HOURS, type BanConfig, type Scope, type ScopeRule } from "./bans";
-import { hoursLabel } from "./BansPage";
+import { hoursLabel } from "./BanForm";
 
 const SEVERITIES = ["low", "medium", "high", "critical"] as const;
 

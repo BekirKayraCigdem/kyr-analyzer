@@ -76,6 +76,9 @@ type Engine struct {
 	// Intel güncel tehdit listesi kümesini verir (nil: yok). Run'dan önce atanır.
 	Intel func() *intel.Set
 
+	// After her taramadan sonra, hata olsa da çağrılır (nil: yok). Run'dan önce atanır.
+	After func(context.Context) error
+
 	traitMu sync.Mutex
 	traits  map[string]traitEntry // öneriler için adres başına davranış önbelleği
 
@@ -159,6 +162,12 @@ func (e *Engine) Scan(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
 	err := e.scanAt(ctx, e.now().UTC())
+	if e.After != nil {
+		if aerr := e.After(ctx); aerr != nil {
+			e.log.Warn("olaylar güncellenemedi", "err", aerr)
+			err = errors.Join(err, aerr)
+		}
+	}
 	e.stMu.Lock()
 	defer e.stMu.Unlock()
 	e.status.LastErr = ""

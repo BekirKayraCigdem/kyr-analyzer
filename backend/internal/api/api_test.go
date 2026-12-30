@@ -24,6 +24,7 @@ import (
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/ban"
 	"kyr-analyzer/backend/internal/directory"
+	"kyr-analyzer/backend/internal/incident"
 	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
@@ -36,6 +37,7 @@ var fixedNow = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 
 type fakeStore struct {
 	anomalies []store.Anomaly
+	gotIPs    []string
 	webQ      []store.WebQuery
 	totalsF   []query.Filter
 	pingErr   error
@@ -125,12 +127,18 @@ func (f *fakeStore) Storage(ctx context.Context, now time.Time) (store.StorageRa
 	return f.storage, f.wait(ctx)
 }
 
+func (f *fakeStore) AttacksOf(ctx context.Context, ips, devids []string, from, to time.Time, limit int) ([]store.Attack, error) {
+	f.gotIPs, f.gotF = ips, query.Filter{From: from, To: to, Devids: devids}
+	return []store.Attack{{Src: "8.8.8.8", Dst: "10.0.0.5", Signature: "Log4Shell", Severity: "critical", Events: 3, Passed: 1, First: from, Last: to}}, f.wait(ctx)
+}
+
 func (f *fakeStore) DiskTotal(ctx context.Context) (uint64, error) { return f.diskTotal, f.wait(ctx) }
 
 type env struct {
 	bans    *ban.Engine
 	dir     *directory.Service
 	anom    AnomalyEngine
+	inc     *incident.Engine
 	sec     SecurityList
 	reports *report.Service
 	intel   *intel.Service
@@ -211,6 +219,7 @@ func (e *env) rebuild() {
 		AlertSender:  e.sender,
 		AlertFeed:    e.feed,
 		Anomalies:    e.anom,
+		Incidents:    e.inc,
 		Reports:      e.reports,
 		SecurityList: e.sec,
 		Intel:        e.intel,

@@ -168,8 +168,8 @@ var ErrBusy = errors.New("too many reports are being generated, try again shortl
 
 const parallel = 2
 
-// Build raporu üretir. wait false ise boş yer yokken ErrBusy döner.
-func (s *Service) Build(ctx context.Context, sp Spec, user string, wait bool) ([]byte, error) {
+// acquire rapor üretimi için yer ayırır. wait false ise boş yer yokken ErrBusy döner.
+func (s *Service) acquire(ctx context.Context, wait bool) (release func(), err error) {
 	s.once.Do(func() { s.sem = make(chan struct{}, parallel) })
 	if wait {
 		select {
@@ -184,7 +184,16 @@ func (s *Service) Build(ctx context.Context, sp Spec, user string, wait bool) ([
 			return nil, ErrBusy
 		}
 	}
-	defer func() { <-s.sem }()
+	return func() { <-s.sem }, nil
+}
+
+// Build raporu üretir. wait false ise boş yer yokken ErrBusy döner.
+func (s *Service) Build(ctx context.Context, sp Spec, user string, wait bool) ([]byte, error) {
+	release, err := s.acquire(ctx, wait)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	d, err := Collect(ctx, s.Src, s.Extra, sp, s.Now(), s.Loc, user)
 	if err != nil {
 		return nil, err

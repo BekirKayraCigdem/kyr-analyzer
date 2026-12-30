@@ -47,6 +47,7 @@ Later updates are installed from the **Update** page. If a new version does not 
 | **Log Explorer** | Filter by any field, search text, zoom into the timeline, save searches, export results |
 | **Security events** | Attacks (IPS, antivirus, anomaly, WAF) are kept apart from policy blocks, so blocked apps do not hide real attacks |
 | **Anomaly detection** | A scan every 5 minutes finds port scans, brute force, lateral movement, unusual uploads, beaconing and more, mapped to MITRE ATT&CK |
+| **Incidents** | Related findings are grouped into one incident with a timeline, assignee, notes and a PDF, so an attack is followed in one place |
 | **Threat lists** | Known malicious addresses are downloaded daily and matched against your logs on the server, showing which device connected and whether it was blocked |
 | **Web usage** | Who visited which site, how often and how much traffic it used |
 | **PDF reports** | Executive, security, web, user and full reports, on demand or by email on a schedule |

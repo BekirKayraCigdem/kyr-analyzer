@@ -16,6 +16,8 @@ const OverviewPage = lazy(() => import("../features/overview/OverviewPage").then
 const LogsPage = lazy(() => import("../features/logs/LogsPage").then((m) => ({ default: m.LogsPage })));
 const ThreatsPage = lazy(() => import("../features/threats/ThreatsPage").then((m) => ({ default: m.ThreatsPage })));
 const AnomaliesPage = lazy(() => import("../features/anomalies/AnomaliesPage").then((m) => ({ default: m.AnomaliesPage })));
+const IncidentsPage = lazy(() => import("../features/incidents/IncidentsPage").then((m) => ({ default: m.IncidentsPage })));
+const IncidentPage = lazy(() => import("../features/incidents/IncidentPage").then((m) => ({ default: m.IncidentPage })));
 const VpnPage = lazy(() => import("../features/vpn/VpnPage").then((m) => ({ default: m.VpnPage })));
 const WebPage = lazy(() => import("../features/web/WebPage").then((m) => ({ default: m.WebPage })));
 const BansPage = lazy(() => import("../features/bans/BansPage").then((m) => ({ default: m.BansPage })));
@@ -71,6 +73,8 @@ export function AppRoutes() {
             <Route path="logs" element={page(<LogsPage />)} />
             <Route path="threats" element={page(<ThreatsPage />)} />
             <Route path="anomalies" element={page(<AnomaliesPage />)} />
+            <Route path="incidents" element={page(<IncidentsPage />)} />
+            <Route path="incidents/:id" element={page(<IncidentPage />)} />
             <Route path="vpn" element={page(<VpnPage />)} />
             <Route path="web" element={page(<WebPage />)} />
             <Route path="bans" element={page(<BansPage />)} />

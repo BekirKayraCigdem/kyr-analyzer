@@ -204,6 +204,11 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/anomalies/suggestions` | Normal işini yaptığı anlaşılan sunucular için istisna önerileri. Yalnız `yonetici` |
 | `POST /api/anomalies/scan` | Taramayı şimdi çalıştırır; `204`, tarama sürüyorsa `409`. Yalnız `yonetici` |
 | `PATCH /api/anomalies/{id}` | `{"status":"open"\|"ack"\|"dismissed"\|"resolved","note":"..."}`; `200`, yoksa `404`. `dismissed` aynı durumu 7 gün susturur. Yalnız `yonetici` |
+| `GET /api/incidents` | Kapanmamış olayların tümü ve seçili aralıkla kesişen kapanmış olaylar; `devid` süzgeci geçerlidir. Herkes |
+| `GET /api/incidents/{id}` | Olay, bulguları (`anomalies`) ve işlem geçmişi (`history`). Herkes |
+| `GET /api/incidents/{id}/attacks` | Olaydaki adreslerin saldırıları ile onlara ulaşıp engellenmeyen saldırıların özeti (en çok 50 satır, 7 gün). Herkes |
+| `GET /api/incidents/{id}/pdf` | Olayın PDF belgesi, `lang` (`tr`/`en`). Herkes |
+| `PATCH /api/incidents/{id}` | `{"status":"new"\|"investigating"\|"closed","resolution":"handled"\|"false_positive","assignee":"...","note":"..."}`; bütün alanlar isteğe bağlı, kapatırken `resolution` zorunlu. Yalnız `yonetici` |
 | `GET /api/threats/overview` | Seçili aralığın ve önceki eşit dönemin saldırı toplamları (`current`, `previous`), kaynak → hedef eşleşmeleri (`flows`) ve engellenmeyenler (`passed`). Yalnız IPS, virüs, anomali ve WAF kayıtları. Herkes |
 | `GET /api/risk/entities` | Risk puanına göre en çok 50 adres, anomalileri ve saldırı sayılarıyla. Herkes |
 | `GET`, `POST /api/security/list`; `DELETE /api/security/list/{id}` | İzleme listesi (`type=watch`) ve istisnalar (`type=exception`); `type=no_suggest` yalnız öneriyi kapatır: `{"type","kind","devid","values":[...],"note"}`. Okuma herkes, yazma yalnız `yonetici` |
@@ -408,6 +413,15 @@ API, bilinen zararlı adreslerin açık listelerini günde bir indirir (`backend
 - **Özel liste:** yönetici en çok 20 `https://` adresi ekleyebilir. Dosya satır başına bir IP, ağ, `IP:port` ya da alan adı içeren düz metin veya hosts biçiminde olmalıdır. Adres erişim anahtarı içerebileceğinden panelde bir daha gösterilmez. abuse.ch'nin ThreatFox ve URLhaus listeleri ücretsiz anahtar ister ve ticari kullanımda ücretli olabilir; koşullarını okuyup özel liste olarak ekleyin.
 - **Yanlış eşleşme:** adresi Anomaliler > İzleme ve istisnalar'a istisna olarak ekleyin; o adres artık bulgu üretmez.
 - **Dosyalar:** ayar `alerts/intel.json` (0600), listelerin son kopyası `geoip/intel/`. İndirme başarısız olursa son kopya kullanılır ve bir saat sonra yeniden denenir.
+
+### Olaylar
+
+Her anomali taramasından sonra ilişkili bulgular tek olayda toplanır (`backend/internal/incident`, `incidents` tablosu, 180 gün).
+
+- **Bağ:** aynı adresin bulguları arasında en çok 72 saat, aynı kullanıcı adının bulguları arasında en çok 24 saat varsa birleşir. Engellenmeyen bir saldırının iç hedefi sonradan kendisi olağan dışı davranırsa o da aynı olaya girer. Aynı cihaza sonradan saldıran ilgisiz adresler eklenmez. Yalnız hedef alınan adres bağ sayılmaz; yoksa aynı sunucuya saldıran herkes tek olayda toplanırdı.
+- **Açılma:** tek başına kritik bir bulgu ya da en az biri orta önemde iki farklı tür bulgu olay açar. Adresi ya da kullanıcısı olmayan bulgular (log artışı, kaynak kullanımı) olaya girmez.
+- **Önem:** en ağır bulgunun önemi; saldırı üç ya da daha çok aşamaya yayıldıysa bir derece yükselir.
+- **Kapanış:** "Gereği yapıldı" sonucunda süren bulgular `ack` olur ve yeni olay açmaz; durum ağırlaşırsa olay yeniden açılır. "Yanlış alarm" sonucunda açık bulgular `dismissed` olur. Bütün bulguları tek tek yanlış alarm sayılan olay kendiliğinden kapanır.
 
 Ayarlar: `anomaly.enabled`, `anomaly.sensitivity`. Yüksek ve kritik bulgular `anomaly` uyarı kuralıyla bildirim kanallarına gider.
 

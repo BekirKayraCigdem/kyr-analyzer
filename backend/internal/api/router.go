@@ -20,6 +20,7 @@ import (
 	"kyr-analyzer/backend/internal/auth"
 	"kyr-analyzer/backend/internal/ban"
 	"kyr-analyzer/backend/internal/directory"
+	"kyr-analyzer/backend/internal/incident"
 	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/model"
 	"kyr-analyzer/backend/internal/query"
@@ -42,6 +43,7 @@ type Store interface {
 	VPNEvents(ctx context.Context, from, now time.Time, devids []string) ([]store.VPNEvent, bool, error)
 	VPNFails(ctx context.Context, f query.Filter, dim string, limit int) ([]store.VPNFail, error)
 	VPNFailTotals(ctx context.Context, f query.Filter, step time.Duration) (store.VPNFailTotals, error)
+	AttacksOf(ctx context.Context, ips, devids []string, from, to time.Time, limit int) ([]store.Attack, error)
 	DeviceFlow(ctx context.Context, f query.Filter, src query.Source, step time.Duration) ([]store.FlowPoint, error)
 	DeviceSpans(ctx context.Context, f query.Filter, src query.Source, min time.Duration) ([]store.DeviceSpan, error)
 	DevicePerf(ctx context.Context, f query.Filter, step time.Duration) ([]store.PerfPoint, error)
@@ -89,6 +91,7 @@ type Options struct {
 	Devices      DeviceAdmin
 	Prefs        PrefsStore
 	Anomalies    AnomalyEngine      // nil ise anomali yazma uçları 503 verir
+	Incidents    *incident.Engine   // nil ise olay uçları 503 verir
 	SecurityList SecurityList       // nil ise izleme listesi ve istisna uçları 503 verir
 	Bans         *ban.Engine        // nil ise engelleme uçları 503 verir
 	Directory    *directory.Service // nil ise dizin uçları 503 verir, adlar boş kalır
@@ -233,6 +236,11 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/anomalies/suggestions", hf(s.anomalySuggestions), adminOnly)
 	route("POST", "/api/anomalies/scan", hf(s.anomaliesScan), adminOnly)
 	route("PATCH", "/api/anomalies/{id}", hf(s.anomalyPatch), adminOnly)
+	route("GET", "/api/incidents", hf(s.incidentsList), authed)
+	route("GET", "/api/incidents/{id}", hf(s.incidentGet), authed)
+	route("PATCH", "/api/incidents/{id}", hf(s.incidentPatch), adminOnly)
+	route("GET", "/api/incidents/{id}/attacks", hf(s.incidentAttacks), authed)
+	route("GET", "/api/incidents/{id}/pdf", hf(s.incidentPDF), authed)
 	route("GET", "/api/threats/overview", hf(s.threatsOverview), authed)
 	route("GET", "/api/threats/countries", hf(s.threatCountries), authed)
 	route("GET", "/api/threats/users", hf(s.threatUsers), authed)
