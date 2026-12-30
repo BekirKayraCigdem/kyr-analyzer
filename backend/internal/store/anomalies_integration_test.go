@@ -26,6 +26,21 @@ func TestAnomalyQueries(t *testing.T) {
 		add(in, model.Log{Type: "traffic", Action: "deny", Proto: 6, SrcIP: ip("1.2.3.4"), DstIP: ip("10.0.0.1"), DstPort: uint16(100 + i)})
 		add(in, model.Log{Type: "traffic", Action: "deny", Proto: 6, SrcIP: ip("1.2.3.5"), DstIP: netip.AddrFrom4([4]byte{10, 0, 1, byte(i + 1)}), DstPort: 445})
 	}
+	for i := 0; i < 40; i++ {
+		// Telefon uygulaması: portların çoğu yanıt verir, açılış kaydı baytsızdır.
+		app := model.Log{Type: "traffic", Action: "pass", Proto: 17, SrcIP: ip("10.0.0.20"), DstIP: ip("45.0.0.1"), DstPort: uint16(8500 + i)}
+		add(in, app)
+		if i >= 10 {
+			app.Action, app.RcvdByte = "accept", 1000
+			add(in, app)
+		}
+		// Gerçek UDP taraması: yalnız birkaç port yanıt verir.
+		scan := model.Log{Type: "traffic", Action: "accept", Proto: 17, SrcIP: ip("10.0.0.21"), DstIP: ip("45.0.0.2"), DstPort: uint16(100 + i)}
+		if i < 3 {
+			scan.RcvdByte = 1000
+		}
+		add(in, scan)
+	}
 	for i := 0; i < 3; i++ {
 		add(in, model.Log{Type: "traffic", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstPort: 443, DstCountry: "Brazil", SentDelta: 100})
 		add(in, model.Log{Type: "traffic", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstPort: 443, DstCountry: "Germany"})
@@ -47,7 +62,7 @@ func TestAnomalyQueries(t *testing.T) {
 	}
 	r := NewReader(conn)
 
-	if g, err := r.PortScans(ctx, from, to, 20); err != nil || len(g) != 1 || g[0].Src != "1.2.3.4" || g[0].Target != "10.0.0.1" || g[0].Distinct != 25 {
+	if g, err := r.PortScans(ctx, from, to, 20); err != nil || len(g) != 2 || g[0].Src != "10.0.0.21" || g[0].Distinct != 37 || g[1].Src != "1.2.3.4" || g[1].Target != "10.0.0.1" || g[1].Distinct != 25 {
 		t.Errorf("PortScans: %+v %v", g, err)
 	}
 	if g, err := r.HostSweeps(ctx, from, to, 20); err != nil || len(g) != 1 || g[0].Src != "1.2.3.5" || g[0].Target != "445" {

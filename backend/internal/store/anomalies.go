@@ -210,9 +210,11 @@ type Scan struct {
 	Distinct, Attempts uint64
 }
 
-// PortScans tek hedefte en az min farklı (32768 altı) port deneyen kaynaklardır.
+// PortScans tek hedefte en az min farklı (32768 altı) port deneyen kaynaklardır. Yanıt veren UDP portları
+// sayılmaz: telefon uygulamaları aynı video ya da görüşme sunucusuna onlarca UDP portundan bağlanır.
+// Aynı portun yanıtsız ara kaydı da olabileceği için kayıt değil port düşülür.
 func (r *Reader) PortScans(ctx context.Context, from, to time.Time, min int) ([]Scan, error) {
-	return r.scans(ctx, `SELECT devid, srcip, dstip, uniqExact(dstport) AS n, count() FROM logs
+	return r.scans(ctx, `SELECT devid, srcip, dstip, toUInt64(uniqExact(proto, dstport) - uniqExactIf(dstport, proto = 17 AND rcvdbyte > 200)) AS n, count() FROM logs
 		WHERE type = 'traffic' AND proto IN (6, 17) AND dstport > 0 AND dstport < 32768 AND `+tsRange+`
 		GROUP BY devid, srcip, dstip HAVING n >= ? ORDER BY n DESC LIMIT 50`, from, to, min, true)
 }

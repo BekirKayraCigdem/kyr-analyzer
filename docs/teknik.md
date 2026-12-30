@@ -372,6 +372,8 @@ Bu denetimler FortiGate'in gönderdiği loglara dayanır: ilgili güvenlik profi
 
 **Riskli adresler** sekmesi, bir adresin etkin anomalilerini ve saldırı kayıtlarını 0-100 puanda toplar. **İzleme ve istisnalar** sekmesindeki kayıtlar `security_list` tablosunda durur (en çok 1000 kayıt, 100 ağ, 200 alan adı). İstisnaya giren açık kayıt sonraki taramada kapanır. Ayrıntıdaki FortiGate engelleme komutu yalnız metindir; uygulama güvenlik duvarına bağlanmaz.
 
+**Port taraması**: yanıt veren (200 bayttan çok) UDP portları sayılmaz. Telefon uygulamaları aynı video ya da görüşme sunucusuna onlarca UDP portundan bağlanır; bu tarama değildir. TCP portlarının hepsi sayılır.
+
 **İstisna önerileri** (`backend/internal/anomaly/suggest.go`): son 7 günde yanal hareket, ağ süpürme ya da port taraması kaydı olan yerel adreslerin davranışı loglardan ölçülür. Yönetici onaylamadan hiçbir uyarı susturulmaz.
 
 | Rol | Koşul | Önerilen türler |
