@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"kyr-analyzer/backend/internal/intel"
+	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
 
@@ -70,7 +71,7 @@ type Source interface {
 	ConfigChanges(ctx context.Context, from, to time.Time) ([]store.Signal, error)
 	Beacons(ctx context.Context, from, to, knownBefore time.Time) ([]store.Signal, error)
 	WatchHits(ctx context.Context, from, to time.Time, nets []netip.Prefix, domains []string) ([]store.Signal, error)
-	IntelHits(ctx context.Context, from, to time.Time, nets []netip.Prefix, host func(string) bool) ([]store.Signal, error)
+	IntelContacts(ctx context.Context, f query.Filter, nets []netip.Prefix, host func(string) bool, inbound bool) ([]store.IntelContact, error)
 }
 
 var _ Source = (*store.Reader)(nil)

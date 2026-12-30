@@ -4,13 +4,19 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"slices"
 	"time"
 
 	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/query"
+	"kyr-analyzer/backend/internal/store"
 )
 
-const intelLimit = 200
+const (
+	intelLimit = 200
+	// Bağlanan cihazlar ham loglardan okunur; daha uzun aralıkta son bu kadarına bakılır.
+	intelContactMax = 7 * 24 * time.Hour
+)
 
 // intelLists adresin bulunduğu tehdit listelerinin adlarıdır.
 func (s *server) intelLists(ip netip.Addr) []string {
@@ -149,13 +155,9 @@ func (s *server) intelMatches(w http.ResponseWriter, r *http.Request) {
 	items := []intelMatchJSON{}
 	var contacted, contactedPassed, inbound, inboundPassed int
 	if set := s.Intel.Set(); !set.Empty() {
-		var host func(string) bool
-		if set.HasDomains() {
-			host = func(h string) bool { _, ok := set.Host(h); return ok }
-		}
 		ctx, cancel := s.ctx(r)
 		defer cancel()
-		list, err := s.Store.IntelSeen(ctx, f, src, set.Nets(), host)
+		list, err := s.Store.IntelSeen(ctx, f, src, set.Nets(), intelHost(set))
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -176,14 +178,98 @@ func (s *server) intelMatches(w http.ResponseWriter, r *http.Request) {
 			if len(items) >= intelLimit {
 				continue
 			}
-			var m intel.Match
-			if x.Domain {
-				m, _ = set.Host(x.Value)
-			} else if a, err := netip.ParseAddr(x.Value); err == nil {
-				m, _ = set.IP(a)
-			}
+			m := intelMatch(set, x.Value, x.Domain)
 			items = append(items, intelMatchJSON{x.Value, x.Domain, m.Lists, m.Kind, x.Out, x.OutPassed, x.In, x.InPassed, x.Bytes, ms(x.Last)})
 		}
 	}
 	writeJSON(w, http.StatusOK, analytic(f, src, time.Duration(0), map[string]any{"items": items, "contacted": contacted, "contacted_passed": contactedPassed, "inbound": inbound, "inbound_passed": inboundPassed}))
+}
+
+func intelHost(set *intel.Set) func(string) bool {
+	if !set.HasDomains() {
+		return nil
+	}
+	return func(h string) bool { _, ok := set.Host(h); return ok }
+}
+
+func intelMatch(set *intel.Set, value string, domain bool) (m intel.Match) {
+	if domain {
+		m, _ = set.Host(value)
+	} else if a, err := netip.ParseAddr(value); err == nil {
+		m, _ = set.IP(a)
+	}
+	return m
+}
+
+type intelContactJSON struct {
+	Devid    string   `json:"devid"`
+	Host     string   `json:"host"`
+	User     string   `json:"user"`
+	Value    string   `json:"value"`
+	Domain   bool     `json:"domain"`
+	Lists    []string `json:"lists"`
+	Kind     string   `json:"kind"`
+	Sessions uint64   `json:"sessions"`
+	Passed   uint64   `json:"passed"`
+	Weak     bool     `json:"weak"`
+	Services string   `json:"services"`
+	Last     int64    `json:"last"`
+}
+
+type intelSessions struct {
+	Sessions uint64 `json:"sessions"`
+	Passed   uint64 `json:"passed"`
+}
+
+// intelContacts listedeki adreslere bağlanan yerel cihazları oturum sayısıyla verir. seen, değer başına
+// toplamdır. Aralık intelContactMax'tan uzunsa sonu alınır ve clipped döner.
+func (s *server) intelContacts(w http.ResponseWriter, r *http.Request) {
+	if !s.intelReady(w) {
+		return
+	}
+	p, err := query.Parse(r.URL.Query(), s.Now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	f := query.Filter{From: p.From, To: p.To, Devids: p.Devids}
+	clipped := f.To.Sub(f.From) > intelContactMax
+	if clipped {
+		f.From = f.To.Add(-intelContactMax)
+	}
+	items, seen := []intelContactJSON{}, map[string]intelSessions{}
+	total, weak := 0, 0
+	if set := s.Intel.Set(); !set.Empty() {
+		ctx, cancel := s.ctx(r)
+		defer cancel()
+		list, err := s.Store.IntelContacts(ctx, f, set.Nets(), intelHost(set), false)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		// Gerçek bağlantılar önce; yalnız saat eşitleme ve ping olanlar sona. Sıra kendi içinde korunur.
+		slices.SortStableFunc(list, func(a, b store.IntelContact) int {
+			switch {
+			case a.Weak() == b.Weak():
+				return 0
+			case b.Weak():
+				return -1
+			}
+			return 1
+		})
+		total = len(list)
+		for _, c := range list {
+			v := seen[c.Value]
+			seen[c.Value] = intelSessions{v.Sessions + c.Sessions, v.Passed + c.Passed}
+			if c.Weak() {
+				weak++
+			}
+			if len(items) >= intelLimit {
+				continue
+			}
+			m := intelMatch(set, c.Value, c.Domain)
+			items = append(items, intelContactJSON{c.Devid, c.Host, c.User, c.Value, c.Domain, m.Lists, m.Kind, c.Sessions, c.Passed, c.Weak(), c.Services, ms(c.Last)})
+		}
+	}
+	writeJSON(w, http.StatusOK, analytic(f, query.Raw, 0, map[string]any{"items": items, "total": total, "weak": weak, "clipped": clipped, "seen": seen}))
 }

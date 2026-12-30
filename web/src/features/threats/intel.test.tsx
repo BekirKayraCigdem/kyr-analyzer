@@ -9,14 +9,16 @@ afterEach(() => vi.unstubAllGlobals());
 
 const src = { id: "feodo", name: "Feodo Tracker", kind: "botnet", home: "https://f.example/", host: "f.example", custom: false, enabled: true, entries: 5, updated: 1_700_000_000_000, error: "" };
 const custom = { ...src, id: "c1", name: "Bizim liste", kind: "custom", home: "", custom: true, error: "download failed: HTTP 503" };
+const contact = { devid: "FG1", host: "10.0.0.8", user: "ayse", value: "6.6.6.6", domain: false, lists: ["Feodo Tracker"], kind: "botnet", sessions: 2, passed: 0, weak: false, services: "443/TCP", last: 1_700_000_000_000 };
 const match = { value: "6.6.6.6", domain: false, lists: ["Feodo Tracker"], kind: "botnet", out: 4, out_passed: 3, in: 0, in_passed: 0, bytes: 10, last: 1_700_000_000_000 };
 
-function setup(role: string, items: unknown[] = [match], lists: unknown[] = [src, custom]) {
+function setup(role: string, items: unknown[] = [match], lists: unknown[] = [src, custom], contacts?: unknown) {
   const calls: { method: string; url: string; body: string }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ method: init?.method ?? "GET", url: String(url), body: String(init?.body ?? "") });
     if (String(url).includes("/auth/me")) return new Response(JSON.stringify({ username: "a", role, data: { username: "a", role } }));
     if (String(url).includes("/matches")) return new Response(JSON.stringify({ meta: {}, data: { items, contacted: items.length, contacted_passed: items.length, inbound: 0, inbound_passed: 0 } }));
+    if (String(url).includes("/contacts")) return new Response(JSON.stringify({ meta: {}, data: contacts ?? { items: [], total: 0, weak: 0, clipped: false, seen: {} } }));
     if ((init?.method ?? "GET") !== "GET") return new Response(null, { status: 204 });
     return new Response(JSON.stringify({ data: { enabled: true, running: false, lists } }));
   }));
@@ -32,6 +34,25 @@ it("eşleşmeyi, engellenmeyen sayısını ve log bağlantısını gösterir", a
   const u = new URL(within(box).getByRole("link", { name: "Logları aç: 6.6.6.6" }).getAttribute("href")!, "http://x");
   expect(u.searchParams.getAll("f")).toEqual(["dstip:6.6.6.6"]);
   expect(screen.getByTestId("intel-entries")).toHaveTextContent("10");
+});
+
+it("bağlanan cihazları gösterir; oturum sayısı kayıt sayısının yerine geçer", async () => {
+  const ntp = { ...contact, host: "10.0.0.7", user: "", sessions: 5, passed: 5, weak: true, services: "NTP" };
+  setup("izleyici", [match], [src], { items: [contact, ntp], total: 2, weak: 1, clipped: false, seen: { "6.6.6.6": { sessions: 2, passed: 0 } } });
+  const box = await screen.findByTestId("intel-hosts");
+  const rows = await within(box).findAllByRole("row");
+  expect(rows[1]).toHaveTextContent(/10\.0\.0\.8.*ayse.*443\/TCP.*Hepsi engellendi/);
+  expect(rows[2]).toHaveTextContent(/NTP.*düşük risk.*5 engellenmedi/);
+  const u = new URL(within(rows[1]).getByRole("link", { name: /Logları aç/ }).getAttribute("href")!, "http://x");
+  expect(u.searchParams.getAll("f")).toEqual(["srcip:10.0.0.8", "dstip:6.6.6.6"]);
+  expect(await within(screen.getByTestId("intel-matches")).findByText("Hepsi engellendi")).toBeInTheDocument();
+  expect(screen.getByTestId("intel-contacted-passed")).toHaveTextContent("0");
+});
+
+it("uzun aralıkta oturumlar kayıt sayısının yerine geçmez", async () => {
+  setup("izleyici", [match], [src], { items: [contact], total: 1, weak: 0, clipped: true, seen: { "6.6.6.6": { sessions: 2, passed: 0 } } });
+  expect(await screen.findByText(/yalnız son 7 günü/)).toBeInTheDocument();
+  expect(await within(await screen.findByTestId("intel-matches")).findByText("3 engellenmedi")).toBeInTheDocument();
 });
 
 it("yönetici listeyi kapatır, ekler ve kaldırır; indirme hatası çevrilir", async () => {

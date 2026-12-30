@@ -155,11 +155,33 @@ func (r *Reader) intelIPs(ctx context.Context, by map[string]*IntelSeen, nets []
 	return nil
 }
 
-// IntelHits aralıkta listedeki adreslerle konuşan cihazlardır. Entity: karşı (yerel) adres, Target: listedeki
-// değer, Extra: out (ona bağlanıldı) | in (o bağlandı), Passed: engellenmeyen. Engellenen gelen
-// bağlantılar alınmaz: internetteki taramalar güvenlik duvarında zaten durmuştur.
-func (r *Reader) IntelHits(ctx context.Context, from, to time.Time, nets []netip.Prefix, host func(string) bool) ([]Signal, error) {
-	seen, err := r.IntelSeen(ctx, query.Snap(query.Filter{From: from, To: to}, query.Hour), query.Hour, nets, host)
+// IntelContact listedeki bir değerle konuşan adrestir. Out: Host ona bağlandı, değilse o Host'a bağlandı.
+// Sayılar kayıt değil oturumdur: aynı oturumun trafik, uygulama ve web süzgeci kayıtları bir kez sayılır ve
+// herhangi biri engel diyorsa oturum engellenmiştir. Real, saat eşitleme (NTP) ve ping dışındaki oturumlardır.
+type IntelContact struct {
+	Devid, Host, User, Value string
+	Domain, Out              bool
+	Sessions, Passed, Real   uint64
+	Services                 string
+	Last                     time.Time
+}
+
+// Weak yalnız NTP ya da ping görüldüğünü söyler: ortak zaman sunucusu havuzları listeli ağlarda da olabilir.
+func (c IntelContact) Weak() bool { return !c.Domain && c.Real == 0 }
+
+const (
+	intelBlocked = "(action IN " + blockedActions + " OR extra['utmaction'] IN ('block', 'blocked', 'reset'))"
+	intelWeak    = "(proto IN (1, 58) OR dstport = 123)"
+	intelService = "multiIf(proto IN (1, 58), 'PING', dstport = 123, 'NTP', concat(toString(dstport), if(proto = 17, '/UDP', '/TCP')))"
+	intelOuter   = "any(u), count() AS n, countIf(b = 0) AS passed, countIf(w = 0), arrayStringConcat(arraySort(arraySlice(arrayDistinct(arrayFlatten(groupArray(20)(svc))), 1, 4)), ', '), max(last)"
+	intelSession = "anyIf(user, user != '') AS u, max(" + intelBlocked + ") AS b, max(" + intelWeak + ") AS w, groupUniqArrayIf(2)(" + intelService + ", proto IN (1, 6, 17, 58)) AS svc, max(ts) AS last"
+)
+
+// IntelContacts aralıkta listedekilerle konuşan adresleri ham loglardan verir. inbound değilse yalnız
+// yerelden dışarıya olanlar alınır. Engellenen gelen bağlantılar hiç alınmaz: internetteki taramalar güvenlik
+// duvarında zaten durmuştur.
+func (r *Reader) IntelContacts(ctx context.Context, f query.Filter, nets []netip.Prefix, host func(string) bool, inbound bool) ([]IntelContact, error) {
+	seen, err := r.IntelSeen(ctx, query.Snap(f, query.Hour), query.Hour, nets, host)
 	if err != nil {
 		return nil, err
 	}
@@ -170,28 +192,52 @@ func (r *Reader) IntelHits(ctx context.Context, from, to time.Time, nets []netip
 			if len(hosts) < maxIntelHosts {
 				hosts = append(hosts, s.Value)
 			}
-		case (s.Out > 0 || s.InPassed > 0) && len(set) < maxIntelIPs:
+		case (s.Out > 0 || inbound && s.InPassed > 0) && len(set) < maxIntelIPs:
 			// Metin netip türünden gelir, kullanıcı girdisi SQL'e girmez.
 			set = append(set, "toIPv6('"+s.Value+"')")
 		}
 	}
-	var out []Signal
+	dev, args := "", []any{f.From.UnixMilli(), f.To.UnixMilli()}
+	if len(f.Devids) > 0 {
+		dev = " AND devid IN (?)"
+		args = append(args, f.Devids)
+	}
+	var out []IntelContact
+	read := func(domain bool, sql string, args ...any) error {
+		rows, err := r.conn.Query(ctx, sql, args...)
+		if err != nil {
+			return fmt.Errorf("tehdit listesi bağlantıları: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			c := IntelContact{Domain: domain}
+			var o uint8
+			if err := rows.Scan(&c.Devid, &c.Host, &c.Value, &o, &c.User, &c.Sessions, &c.Passed, &c.Real, &c.Services, &c.Last); err != nil {
+				return fmt.Errorf("tehdit listesi bağlantıları tarama: %w", err)
+			}
+			c.Out, c.Last = o == 1, c.Last.UTC()
+			out = append(out, c)
+		}
+		return rows.Err()
+	}
 	if len(set) > 0 {
 		in := " IN (" + strings.Join(set, ", ") + ")"
-		out, err = r.signals(ctx, "tehdit listesi eşleşmeleri", "SELECT devid, "+ipText("if(o, srcip, dstip)")+" AS host, "+ipText("if(o, dstip, srcip)")+" AS hit, if(o, 'out', 'in'), count() AS n, countIf(action NOT IN "+blockedActions+
-			"), toUInt64(1), toFloat64(0) FROM (SELECT devid, srcip, dstip, action, dstip"+in+" AS o FROM logs WHERE type IN ('traffic', 'utm') AND "+tsRange+
-			" AND (o OR (srcip"+in+" AND action NOT IN "+blockedActions+"))) GROUP BY devid, host, hit, o ORDER BY n DESC LIMIT 5000", from.UnixMilli(), to.UnixMilli())
-		if err != nil {
+		cond := "dstip" + in
+		if inbound {
+			cond = "(" + cond + " OR srcip" + in + ")"
+		}
+		if err := read(false, "SELECT devid, "+ipText("if(o, srcip, dstip)")+" AS host, "+ipText("if(o, dstip, srcip)")+" AS hit, toUInt8(o), "+intelOuter+
+			" FROM (SELECT devid, srcip, dstip, dstip"+in+" AS o, "+intelSession+" FROM logs WHERE type IN ('traffic', 'utm') AND "+tsRange+dev+" AND "+cond+
+			" GROUP BY devid, srcip, dstip, sessionid) GROUP BY devid, host, hit, o HAVING o OR passed > 0 ORDER BY passed DESC, n DESC LIMIT 5000", args...); err != nil {
 			return nil, err
 		}
 	}
 	if len(hosts) > 0 {
-		s, err := r.signals(ctx, "tehdit listesi alan adları", "SELECT devid, "+ipText("srcip")+" AS src, lower(if(hostname != '', hostname, extra['qname'])) AS h, 'out', count() AS n, countIf(action NOT IN "+blockedActions+
-			"), toUInt64(1), toFloat64(0) FROM logs WHERE type = 'utm' AND "+tsRange+" AND h IN (?) GROUP BY devid, src, h ORDER BY n DESC LIMIT 5000", from.UnixMilli(), to.UnixMilli(), hosts)
-		if err != nil {
+		if err := read(true, "SELECT devid, "+ipText("srcip")+" AS host, h, toUInt8(1), "+intelOuter+
+			" FROM (SELECT devid, srcip, lower(if(hostname != '', hostname, extra['qname'])) AS h, "+intelSession+" FROM logs WHERE type = 'utm' AND "+tsRange+dev+
+			" AND h IN (?) GROUP BY devid, srcip, h, sessionid) GROUP BY devid, host, h ORDER BY passed DESC, n DESC LIMIT 5000", append(args, hosts)...); err != nil {
 			return nil, err
 		}
-		out = append(out, s...)
 	}
 	return out, nil
 }

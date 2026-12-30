@@ -29,6 +29,8 @@ import { IpLink } from "../ip/IpLink";
 type Kind = "botnet" | "criminal" | "attacker" | "tor" | "custom";
 type Match = { value: string; domain: boolean; lists: string[]; kind: Kind; out: number; out_passed: number; in: number; in_passed: number; bytes: number; last: number };
 type Matches = { items: Match[]; contacted: number; contacted_passed: number; inbound: number; inbound_passed: number };
+type Contact = { devid: string; host: string; user: string; value: string; domain: boolean; lists: string[]; kind: Kind; sessions: number; passed: number; weak: boolean; services: string; last: number };
+type Contacts = { items: Contact[]; total: number; weak: number; clipped: boolean; seen: Record<string, { sessions: number; passed: number }> };
 type Source = { id: string; name: string; kind: Kind; home: string; host: string; custom: boolean; enabled: boolean; entries: number; updated: number; error: string };
 type Status = { enabled: boolean; running: boolean; lists: Source[] };
 
@@ -36,18 +38,87 @@ const KEY = ["intel"];
 const SERIOUS = new Set<Kind>(["botnet", "criminal", "custom"]);
 const kindKey = (k: Kind): TKey => `intel.kind.${k}`;
 
-function Counts({ total, passed }: { total: number; passed: number }) {
+function Counts({ total, passed, calm = false }: { total: number; passed: number; calm?: boolean }) {
   const { t } = useT();
   if (total === 0) return <span className="text-muted">—</span>;
   return (
     <>
       <span className="num font-medium">{formatInt(total)}</span>
-      <div className={passed > 0 ? "text-xs text-danger-text" : "text-xs text-success-text"}>{passed > 0 ? t("intel.passed", { n: formatInt(passed) }) : t("intel.allBlocked")}</div>
+      <div className={passed === 0 ? "text-xs text-success-text" : calm ? "text-xs text-muted" : "text-xs text-danger-text"}>{passed > 0 ? t("intel.passed", { n: formatInt(passed) }) : t("intel.allBlocked")}</div>
     </>
   );
 }
 
-function MatchesPanel({ q, ready }: { q: ReturnType<typeof useOverviewQuery<Matches>>; ready: boolean }) {
+function ListCell({ kind, lists }: { kind: Kind; lists: string[] }) {
+  const { t } = useT();
+  return (
+    <TableCell>
+      <Badge variant={SERIOUS.has(kind) ? "danger" : "warning"}>{t(kindKey(kind))}</Badge>
+      <div className="mt-0.5 text-xs text-muted">{lists.join(", ")}</div>
+    </TableCell>
+  );
+}
+
+function ContactsPanel({ q }: { q: ReturnType<typeof useOverviewQuery<Contacts>> }) {
+  const { t } = useT();
+  const { filter } = useGlobalFilter();
+  const now = useNow(60_000);
+  const d = q.data?.data;
+  const rows = d?.items ?? [];
+  const logs = (c: Contact) => {
+    const filters = [{ field: "srcip", op: "eq" as const, value: c.host }];
+    if (!c.domain) filters.push({ field: "dstip", op: "eq", value: c.value });
+    return `/logs?${logQueryToSearch({ filters, q: c.domain ? c.value : "", cols: [] }, filterToSearch(filter)).toString()}`;
+  };
+  return (
+    <Panel title={t("intel.hosts")} description={t(d?.clipped ? "intel.hosts.clipped" : "intel.hosts.desc")} testId="intel-hosts" isLoading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} bodyClassName="p-0 pt-3">
+      {rows.length === 0 ? (
+        <EmptyState icon={<ShieldCheck size={24} />} title={t("intel.hosts.none")} body={t("intel.hosts.none.body")} />
+      ) : (
+        <>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("intel.host")}</TableHead>
+                <TableHead>{t("intel.address")}</TableHead>
+                <TableHead>{t("intel.list")}</TableHead>
+                <TableHead>{t("intel.service")}</TableHead>
+                <TableHead>{t("intel.sessions")}</TableHead>
+                <TableHead>{t("anom.last")}</TableHead>
+                <TableHead><span className="sr-only">{t("anom.openLogs")}</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((c) => (
+                <TableRow key={`${c.devid}|${c.host}|${c.value}`}>
+                  <TableCell>
+                    <IpLink ip={c.host} />
+                    {c.user && <div className="text-xs text-muted">{c.user}</div>}
+                  </TableCell>
+                  <TableCell>{c.domain ? <span className="mono break-all text-xs">{c.value}</span> : <IpLink ip={c.value} />}</TableCell>
+                  <ListCell kind={c.kind} lists={c.lists} />
+                  <TableCell className="text-sm">
+                    {c.services || "—"}
+                    {c.weak && <div className="text-xs text-muted">{t("intel.weak")}</div>}
+                  </TableCell>
+                  <TableCell><Counts total={c.sessions} passed={c.passed} calm={c.weak} /></TableCell>
+                  <TableCell className="num whitespace-nowrap text-sm">{formatAgo(Math.min(c.last, now), now)}</TableCell>
+                  <TableCell className="text-right">
+                    <Link to={logs(c)} aria-label={t("intel.logsOf", { v: `${c.host} → ${c.value}` })} title={t("anom.openLogs")} className="inline-flex text-accent-text"><ScrollText size={16} aria-hidden="true" /></Link>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          {d && d.total > rows.length && <p className="m-0 px-4 py-3 text-xs text-muted">{t("intel.hosts.limited", { n: formatInt(rows.length), total: formatInt(d.total) })}</p>}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+// seen: ağdan dışarı giden bağlantıların oturum sayıları; varsa kayıt sayısının yerine gösterilir.
+function MatchesPanel({ q, ready, seen }: { q: ReturnType<typeof useOverviewQuery<Matches>>; ready: boolean; seen?: Contacts["seen"] }) {
   const { t } = useT();
   const { filter } = useGlobalFilter();
   const now = useNow(60_000);
@@ -78,11 +149,8 @@ function MatchesPanel({ q, ready }: { q: ReturnType<typeof useOverviewQuery<Matc
               {rows.map((m) => (
                 <TableRow key={m.value}>
                   <TableCell>{m.domain ? <span className="mono break-all text-xs">{m.value}</span> : <IpLink ip={m.value} />}</TableCell>
-                  <TableCell>
-                    <Badge variant={SERIOUS.has(m.kind) ? "danger" : "warning"}>{t(kindKey(m.kind))}</Badge>
-                    <div className="mt-0.5 text-xs text-muted">{m.lists.join(", ")}</div>
-                  </TableCell>
-                  <TableCell><Counts total={m.out} passed={m.out_passed} /></TableCell>
+                  <ListCell kind={m.kind} lists={m.lists} />
+                  <TableCell><Counts total={seen?.[m.value]?.sessions ?? m.out} passed={seen?.[m.value]?.passed ?? m.out_passed} /></TableCell>
                   <TableCell><Counts total={m.in} passed={m.in_passed} /></TableCell>
                   <TableCell className="num whitespace-nowrap text-sm">{formatAgo(Math.min(m.last, now), now)}</TableCell>
                   <TableCell className="text-right">
@@ -135,7 +203,7 @@ function Sources({ q }: { q: { data?: Envelope<Status>; isLoading: boolean; erro
   const qc = useQueryClient();
   const [removing, setRemoving] = useState<Source | null>(null);
   const st = q.data?.data;
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: KEY }), qc.invalidateQueries({ queryKey: ["overview", "/api/intel/matches"] })]);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: KEY }), ...["matches", "contacts"].map((p) => qc.invalidateQueries({ queryKey: ["overview", `/api/intel/${p}`] }))]);
   const fail = (e: Error) => toast.error(translateServerMessage(e.message, lang));
   const save = useMutation({ mutationFn: (b: { enabled: boolean; lists?: Record<string, boolean> }) => apiPut("/api/intel", b), onError: fail, onSettled: refresh });
   const update = useMutation({ mutationFn: () => apiPost("/api/intel/update"), onSuccess: () => toast.success(t("intel.updating")), onError: fail, onSettled: refresh });
@@ -232,7 +300,11 @@ export function IntelTab() {
   // Listeler inince eşleşmeler yeniden sorgulanır (anahtar son güncelleme anını taşır).
   const stamp = st ? String(st.lists.reduce((m, l) => Math.max(m, l.updated), 0)) : "0";
   const q = useOverviewQuery<Matches>("/api/intel/matches", { v: stamp });
+  const contacts = useOverviewQuery<Contacts>("/api/intel/contacts", { v: stamp });
   const d = q.data?.data;
+  // Kısaltılmış aralığın oturumları bütün aralığın kayıtlarının yerine geçmez.
+  const seen = contacts.data?.data.clipped ? undefined : contacts.data?.data.seen;
+  const contactedPassed = seen ? Object.values(seen).filter((s) => s.passed > 0).length : d?.contacted_passed;
   const entries = st?.enabled ? st.lists.reduce((n, l) => n + (l.enabled ? l.entries : 0), 0) : 0;
   const n = (v: number | undefined) => (v === undefined ? "–" : formatInt(v));
   return (
@@ -240,11 +312,12 @@ export function IntelTab() {
       <p className="m-0 text-sm text-muted">{t("intel.help")}</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard data-testid="intel-contacted" label={t("intel.kpi.contacted")} value={n(d?.contacted)} />
-        <StatCard data-testid="intel-contacted-passed" label={t("intel.kpi.contactedPassed")} value={<span className={d?.contacted_passed ? "text-danger-text" : undefined}>{n(d?.contacted_passed)}</span>} />
+        <StatCard data-testid="intel-contacted-passed" label={t("intel.kpi.contactedPassed")} value={<span className={contactedPassed ? "text-danger-text" : undefined}>{n(contactedPassed)}</span>} />
         <StatCard data-testid="intel-inbound-passed" label={t("intel.kpi.inboundPassed")} value={n(d?.inbound_passed)} />
         <StatCard data-testid="intel-entries" label={t("intel.kpi.entries")} value={st ? formatInt(entries) : "–"} />
       </div>
-      <MatchesPanel q={q} ready={entries > 0} />
+      {entries > 0 && <ContactsPanel q={contacts} />}
+      <MatchesPanel q={q} ready={entries > 0} seen={seen} />
       <Sources q={status} />
     </>
   );

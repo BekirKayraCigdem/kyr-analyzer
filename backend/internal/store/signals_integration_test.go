@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"strings"
 	"testing"
@@ -139,19 +140,22 @@ func TestSecuritySignals(t *testing.T) {
 	if day, err = r.IntelSeen(ctx, query.Snap(query.Filter{From: from, To: to, Devids: []string{"YOK"}}, query.Day), query.Day, inSet("5.5.5.0/29"), nil); err != nil || len(day) != 0 {
 		t.Errorf("cihaz süzgeci: %+v %v", day, err)
 	}
-	g, err = r.IntelHits(ctx, from, to, inSet("5.5.5.6/32", "7.7.7.7/32"), kotu)
+	con, err := r.IntelContacts(ctx, query.Filter{From: from, To: to}, inSet("5.5.5.6/32", "7.7.7.7/32"), kotu, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := map[string]Signal{}
-	for _, x := range g {
-		dir[x.Target] = x
+	at := map[string]IntelContact{}
+	for _, x := range con {
+		at[x.Value] = x
 	}
-	if x := dir["5.5.5.6"]; x.Extra != "out" || x.Count != 30 || !strings.HasPrefix(x.Entity, "10.") {
+	if x := at["5.5.5.6"]; !x.Out || x.Sessions != 30 || x.Passed != 30 || x.Real != 30 || !strings.HasPrefix(x.Host, "10.") || x.Last.IsZero() {
 		t.Errorf("%+v", x)
 	}
-	if _, ok := dir["7.7.7.7"]; ok || len(g) != 2 {
-		t.Errorf("engellenen gelen bağlantı bulgu olmamalı: %+v", g)
+	if x := at["cdn.kotu.com"]; !x.Domain || x.Sessions != 1 || x.Weak() {
+		t.Errorf("%+v", x)
+	}
+	if _, ok := at["7.7.7.7"]; ok || len(con) != 2 {
+		t.Errorf("engellenen gelen bağlantı alınmamalı: %+v", con)
 	}
 
 	// Saldırı özetleri ham ve saatlik kaynakta aynı sonucu verir.
@@ -192,5 +196,57 @@ func TestSecurityListStore(t *testing.T) {
 	}
 	if l, err := s.List(ctx); err != nil || len(l) != 1 || l[0].ID != "b" {
 		t.Errorf("silme sonrası: %+v %v", l, err)
+	}
+}
+
+// Aynı oturumun kayıtları bir kez sayılır, biri engel diyorsa oturum engellenmiştir; NTP ve ping ayrılır.
+func TestIntelContactSessions(t *testing.T) {
+	conn, ctx := migrated(t)
+	to := time.Now().UTC().Truncate(time.Hour)
+	from := to.Add(-time.Hour)
+	ip := netip.MustParseAddr
+	var logs []model.Log
+	add := func(sid uint64, src, dst, typ, sub, act string, proto uint8, port uint16, extra map[string]string) {
+		ts := from.Add(time.Duration(len(logs)+1) * time.Minute)
+		logs = append(logs, model.Log{Ts: ts, ReceivedAt: ts, DevID: "FG1", SessionID: sid, Type: typ, Subtype: sub, Action: act, Proto: proto, DstPort: port, SrcIP: ip(src), DstIP: ip(dst), User: "ayse", Extra: extra})
+	}
+	add(1, "10.0.0.5", "6.6.6.6", "utm", "app-ctrl", "pass", 6, 80, nil)
+	add(1, "10.0.0.5", "6.6.6.6", "utm", "webfilter", "blocked", 6, 80, nil)
+	add(1, "10.0.0.5", "6.6.6.6", "traffic", "forward", "client-rst", 6, 80, nil)
+	add(2, "10.0.0.6", "6.6.6.6", "traffic", "forward", "client-rst", 6, 443, map[string]string{"utmaction": "block"})
+	add(3, "10.0.0.7", "6.6.6.6", "traffic", "forward", "accept", 17, 123, nil)
+	add(4, "10.0.0.7", "6.6.6.6", "traffic", "forward", "accept", 1, 0, nil)
+	add(5, "10.0.0.8", "6.6.6.6", "traffic", "forward", "accept", 17, 123, nil)
+	add(6, "10.0.0.8", "6.6.6.6", "traffic", "forward", "close", 6, 443, nil)
+	add(7, "6.6.6.6", "10.0.0.9", "traffic", "forward", "accept", 6, 443, nil)
+	add(8, "6.6.6.6", "10.0.0.10", "traffic", "forward", "deny", 6, 443, nil)
+	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(conn)
+	run := func(f query.Filter, inbound bool) map[string]string {
+		l, err := r.IntelContacts(ctx, f, []netip.Prefix{netip.MustParsePrefix("6.6.6.0/24")}, nil, inbound)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]string{}
+		for _, c := range l {
+			m[c.Host] = fmt.Sprintf("%v %d/%d/%d %s %s", c.Out, c.Sessions, c.Passed, c.Real, c.Services, c.User)
+		}
+		return m
+	}
+	f := query.Filter{From: from, To: to}
+	want := map[string]string{"10.0.0.5": "true 1/0/1 80/TCP ayse", "10.0.0.6": "true 1/0/1 443/TCP ayse", "10.0.0.7": "true 2/2/0 NTP, PING ayse",
+		"10.0.0.8": "true 2/2/1 443/TCP, NTP ayse", "10.0.0.9": "false 1/1/1 443/TCP ayse"}
+	if got := run(f, true); !maps.Equal(got, want) {
+		t.Errorf("%v", got)
+	}
+	delete(want, "10.0.0.9")
+	if got := run(f, false); !maps.Equal(got, want) {
+		t.Errorf("yalnız giden: %v", got)
+	}
+	f.Devids = []string{"YOK"}
+	if got := run(f, true); len(got) != 0 {
+		t.Errorf("cihaz süzgeci: %v", got)
 	}
 }

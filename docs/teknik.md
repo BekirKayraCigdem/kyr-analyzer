@@ -203,6 +203,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/intel` | Tehdit listeleri: açık mı, kayıt sayısı, son güncelleme, hata. Özel listelerin adresi verilmez. Herkes |
 | `PUT /api/intel` | `{"enabled":true,"lists":{"tor":true}}`; verilmeyen listeler değişmez. Yalnız `yonetici` |
 | `GET /api/intel/matches` | Seçili aralık ve cihazlarda görülen listeli adresler (en çok 200) ve toplamlar; diğer süzgeçler uygulanmaz. Herkes |
+| `GET /api/intel/contacts` | Listeli adreslere bağlanan yerel cihazlar (en çok 200), servis ve oturum sayısı; en çok son 7 gün (`clipped`). Herkes |
 | `POST /api/intel/update` | Listeleri şimdi yeniler, son bir saatte denenenleri atlar; `202`, sürüyorsa `409`. Yalnız `yonetici` |
 | `POST /api/intel/lists`; `DELETE /api/intel/lists/{id}` | Özel liste ekler (`{"name","url"}`) ya da kaldırır; `204`. Yalnız `yonetici` |
 | `GET /api/reports/pdf` | Süzgece uyan loglardan PDF raporu. Log süzgeçlerine ek olarak `sections` (`summary,trend,heatmap,breakdown,talkers,apps,threats,anomalies,logs`), `rows` (1-1000), `lang` (`tr`/`en`), `title` (en çok 80 karakter), `download=1`. Aynı anda en çok 2 rapor, fazlasına `429`. Herkes |
@@ -384,6 +385,7 @@ API, bilinen zararlı adreslerin açık listelerini günde bir indirir (`backend
 | [Tor](https://check.torproject.org/) | Tor çıkış noktaları | Kapalı | `check.torproject.org` |
 
 - **Önem:** komuta sunucusuna ya da suç ağına engellenmeyen bağlantı kritik; komuta sunucusuna engellenen bağlantı ve özel listeye engellenmeyen bağlantı yüksektir. Saldırgan ve Tor listeleri en çok orta önem üretir.
+- **Sayım:** bağlanan cihazlar ham loglardan oturum bazında sayılır; oturumun herhangi bir kaydı engel diyorsa (ör. web süzgeci) oturum engellenmiş sayılır. Yalnız NTP ya da ping görülen bağlantılar düşük önemdedir: ortak zaman sunucusu havuzlarındaki adresler listeli ağlarda bulunabilir.
 - **Özel liste:** yönetici en çok 20 `https://` adresi ekleyebilir. Dosya satır başına bir IP, ağ, `IP:port` ya da alan adı içeren düz metin veya hosts biçiminde olmalıdır. Adres erişim anahtarı içerebileceğinden panelde bir daha gösterilmez. abuse.ch'nin ThreatFox ve URLhaus listeleri ücretsiz anahtar ister ve ticari kullanımda ücretli olabilir; koşullarını okuyup özel liste olarak ekleyin.
 - **Yanlış eşleşme:** adresi Anomaliler > İzleme ve istisnalar'a istisna olarak ekleyin; o adres artık bulgu üretmez.
 - **Dosyalar:** ayar `alerts/intel.json` (0600), listelerin son kopyası `geoip/intel/`. İndirme başarısız olursa son kopya kullanılır ve bir saat sonra yeniden denenir.

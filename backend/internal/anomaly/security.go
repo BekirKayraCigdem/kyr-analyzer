@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"kyr-analyzer/backend/internal/intel"
+	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
 
@@ -176,7 +177,7 @@ func intelHits(ctx context.Context, src Source, now time.Time, l Limits) ([]Find
 	if set.HasDomains() {
 		host = func(h string) bool { _, ok := set.Host(h); return ok }
 	}
-	list, err := src.IntelHits(ctx, now.Add(-window), now, set.Nets(), host)
+	list, err := src.IntelContacts(ctx, query.Filter{From: now.Add(-window), To: now}, set.Nets(), host, true)
 	if err != nil {
 		return nil, err
 	}
@@ -184,39 +185,43 @@ func intelHits(ctx context.Context, src Source, now time.Time, l Limits) ([]Find
 		f      Finding
 		peers  []string
 		names  []string
+		ports  []string
 		passed uint64
 	}
 	by := map[string]*group{}
 	var order []string
 	for _, s := range list {
 		kind := IntelContact
-		if s.Extra == "in" {
+		if !s.Out {
 			kind = IntelInbound
 		}
 		var m intel.Match
 		var ok bool
-		if a, err := netip.ParseAddr(s.Target); err == nil {
+		if s.Domain {
+			m, ok = set.Host(s.Value)
+		} else if a, err := netip.ParseAddr(s.Value); err == nil {
 			m, ok = set.IP(a)
-		} else {
-			m, ok = set.Host(s.Target)
 		}
-		if !ok || l.skip != nil && l.skip(kind, s.Devid, s.Target) {
+		if !ok || l.skip != nil && l.skip(kind, s.Devid, s.Value) {
 			continue
 		}
 		sev := intelSeverity(kind, m.Kind, s.Passed)
-		k := kind + "|" + s.Devid + "|" + s.Entity
+		if s.Weak() {
+			sev = Low
+		}
+		k := kind + "|" + s.Devid + "|" + s.Host
 		g := by[k]
 		if g == nil {
-			g = &group{f: Finding{Kind: kind, Devid: s.Devid, Entity: s.Entity, Severity: sev, Details: map[string]any{"direction": s.Extra}}}
+			g = &group{f: Finding{Kind: kind, Devid: s.Devid, Entity: s.Host, Severity: sev, Details: map[string]any{"direction": map[bool]string{true: "out", false: "in"}[s.Out]}}}
 			by[k] = g
 			order = append(order, k)
 		}
-		if !slices.Contains(g.peers, s.Target) {
+		if !slices.Contains(g.peers, s.Value) {
 			if sevRank[sev] > sevRank[g.f.Severity] { // en önemli eşleşme başa geçer
 				g.f.Severity = sev
-				g.peers = slices.Insert(g.peers, 0, s.Target)
+				g.peers = slices.Insert(g.peers, 0, s.Value)
 			} else {
-				g.peers = append(g.peers, s.Target)
+				g.peers = append(g.peers, s.Value)
 			}
 		}
 		for _, n := range m.Lists {
@@ -224,7 +229,12 @@ func intelHits(ctx context.Context, src Source, now time.Time, l Limits) ([]Find
 				g.names = append(g.names, n)
 			}
 		}
-		g.f.Observed += float64(s.Count)
+		g.f.Observed += float64(s.Sessions)
+		for _, p := range strings.Split(s.Services, ", ") {
+			if p != "" && !slices.Contains(g.ports, p) && len(g.ports) < 6 {
+				g.ports = append(g.ports, p)
+			}
+		}
 		g.passed += s.Passed
 	}
 	out := make([]Finding, 0, len(order))
@@ -233,6 +243,9 @@ func intelHits(ctx context.Context, src Source, now time.Time, l Limits) ([]Find
 		slices.Sort(g.names)
 		d := g.f.Details
 		d["peer"], d["targets"], d["passed"], d["lists"] = g.peers[0], len(g.peers), g.passed, strings.Join(g.names, ", ")
+		if len(g.ports) > 0 {
+			d["ports"] = strings.Join(g.ports, ", ")
+		}
 		if len(g.peers) > 1 {
 			d["peers"] = strings.Join(g.peers[1:min(len(g.peers), intelPeers+1)], ", ")
 		}

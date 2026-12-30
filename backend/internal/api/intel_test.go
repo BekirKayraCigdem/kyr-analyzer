@@ -29,6 +29,14 @@ func (f *fakeStore) IntelSeen(ctx context.Context, fl query.Filter, src query.So
 	return out, f.wait(ctx)
 }
 
+func (f *fakeStore) IntelContacts(ctx context.Context, fl query.Filter, nets []netip.Prefix, host func(string) bool, inbound bool) ([]store.IntelContact, error) {
+	f.gotF = fl
+	return []store.IntelContact{
+		{Devid: "FG1", Host: "10.0.0.7", Value: "6.6.6.6", Out: true, Sessions: 5, Passed: 5, Services: "NTP", Last: fixedNow},
+		{Devid: "FG1", Host: "10.0.0.8", User: "ayse", Value: "6.6.6.6", Out: true, Sessions: 2, Real: 2, Services: "443/TCP", Last: fixedNow},
+	}, f.wait(ctx)
+}
+
 type rt func(*http.Request) string
 
 func (f rt) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -64,6 +72,18 @@ func TestIntelAPI(t *testing.T) {
 	}
 	if w = e.do("GET", "/api/intel/matches?from=1700000000000&to=1702600000000", "", "", viewer); w.Code != 200 || e.fs.gotSrc != query.Day {
 		t.Errorf("uzun aralık: %d %v", w.Code, e.fs.gotSrc)
+	}
+	w = e.do("GET", "/api/intel/contacts?range=24h&f=action:deny", "", "", viewer)
+	for _, want := range []string{`"seen":{"6.6.6.6":{"sessions":7,"passed":5}}`, `"weak":true,"services":"NTP"`, `"kind":"botnet"`, `"clipped":false`, `"total":2`, `"weak":1`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s yok: %s", want, w.Body)
+		}
+	}
+	if b := w.Body.String(); strings.Index(b, "10.0.0.8") > strings.Index(b, "10.0.0.7") || len(e.fs.gotF.Fields) != 0 {
+		t.Errorf("gerçek bağlantı önce gelmeli, süzgeç uygulanmamalı: %s", b)
+	}
+	if w = e.do("GET", "/api/intel/contacts?from=1700000000000&to=1702600000000", "", "", viewer); !strings.Contains(w.Body.String(), `"clipped":true`) || e.fs.gotF.To.Sub(e.fs.gotF.From) != 7*24*time.Hour {
+		t.Errorf("uzun aralık kısalmalı: %s", w.Body)
 	}
 	if w = e.do("GET", "/api/ip/6.6.6.6", "", "", viewer); !strings.Contains(w.Body.String(), `"intel":["Feodo Tracker"`) {
 		t.Errorf("IP kartı: %s", w.Body)

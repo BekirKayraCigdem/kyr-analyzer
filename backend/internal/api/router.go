@@ -57,6 +57,7 @@ type Store interface {
 	ThreatUsers(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatUser, error)
 	WebPeople(ctx context.Context, f query.Filter, limit int) ([]store.WebRow, error)
 	IntelSeen(ctx context.Context, f query.Filter, src query.Source, nets []netip.Prefix, host func(string) bool) ([]store.IntelSeen, error)
+	IntelContacts(ctx context.Context, f query.Filter, nets []netip.Prefix, host func(string) bool, inbound bool) ([]store.IntelContact, error)
 	ThreatIPs(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatIP, error)
 	TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error)
 }
@@ -246,6 +247,7 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/intel", hf(s.intelGet), authed)
 	route("PUT", "/api/intel", hf(s.intelPut), adminOnly)
 	route("GET", "/api/intel/matches", hf(s.intelMatches), authed)
+	route("GET", "/api/intel/contacts", hf(s.intelContacts), authed)
 	route("POST", "/api/intel/update", hf(s.intelUpdate), adminOnly)
 	route("POST", "/api/intel/lists", hf(s.intelAdd), adminOnly)
 	route("DELETE", "/api/intel/lists/{id}", hf(s.intelRemove), adminOnly)
