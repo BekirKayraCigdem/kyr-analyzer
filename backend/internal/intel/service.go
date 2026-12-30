@@ -119,6 +119,7 @@ type Service struct {
 	Log    *slog.Logger
 
 	run   sync.Mutex // aynı anda tek güncelleme
+	build sync.Mutex // aynı anda tek küme kurulumu
 	busy  atomic.Bool
 	mu    sync.Mutex // state
 	state map[string]*listState
@@ -202,10 +203,19 @@ func (s *Service) load() {
 		}
 	}
 	s.mu.Unlock()
-	s.rebuild(c)
+	s.rebuild()
 }
 
-func (s *Service) rebuild(c Config) {
+// rebuild kümeyi diskteki son ayarla kurar. Ayar kilit içinde okunur: yoksa süren bir yenileme, o sırada
+// kapatılan özelliğin kümesini eski ayarla geri koyabilir.
+func (s *Service) rebuild() {
+	s.build.Lock()
+	defer s.build.Unlock()
+	c, err := s.Cfg.Load()
+	if err != nil {
+		s.Log.Warn("tehdit listesi ayarı okunamadı", "err", err)
+		return
+	}
 	set := newSet()
 	if c.Enabled {
 		s.mu.Lock()
@@ -268,10 +278,7 @@ func (s *Service) update(ctx context.Context, force bool) {
 		}
 		s.mu.Unlock()
 	}
-	// İndirme sürerken ayar değişmiş olabilir.
-	if c, err = s.Cfg.Load(); err == nil {
-		s.rebuild(c)
-	}
+	s.rebuild()
 }
 
 func (s *Service) fetch(ctx context.Context, l List) ([]byte, Entries, error) {
@@ -353,8 +360,8 @@ func (s *Service) Status() (Status, error) {
 	return out, nil
 }
 
-func (s *Service) changed(c Config) {
-	s.rebuild(c)
+func (s *Service) changed() {
+	s.rebuild()
 	select {
 	case s.wake <- struct{}{}:
 	default:
@@ -364,7 +371,7 @@ func (s *Service) changed(c Config) {
 // Configure özelliği ve listeleri açar ya da kapatır; verilmeyen listeler değişmez.
 func (s *Service) Configure(enabled bool, on map[string]bool) error {
 	s.init()
-	c, err := s.Cfg.Update(func(c *Config) error {
+	_, err := s.Cfg.Update(func(c *Config) error {
 		c.Enabled = enabled
 		for id, v := range on {
 			if i := slices.IndexFunc(c.Custom, func(x CustomList) bool { return x.ID == id }); i >= 0 {
@@ -387,7 +394,7 @@ func (s *Service) Configure(enabled bool, on map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	s.changed(c)
+	s.changed()
 	return nil
 }
 
@@ -404,7 +411,7 @@ func (s *Service) Add(name, rawURL string) error {
 	}
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
-	c, err := s.Cfg.Update(func(c *Config) error {
+	_, err = s.Cfg.Update(func(c *Config) error {
 		if len(c.Custom) >= maxCustom {
 			return ErrFull
 		}
@@ -419,14 +426,14 @@ func (s *Service) Add(name, rawURL string) error {
 	if err != nil {
 		return err
 	}
-	s.changed(c)
+	s.changed()
 	return nil
 }
 
 // Remove özel listeyi ve kopyasını siler.
 func (s *Service) Remove(id string) error {
 	s.init()
-	c, err := s.Cfg.Update(func(c *Config) error {
+	_, err := s.Cfg.Update(func(c *Config) error {
 		n := len(c.Custom)
 		c.Custom = slices.DeleteFunc(c.Custom, func(x CustomList) bool { return x.ID == id })
 		if len(c.Custom) == n {
@@ -441,7 +448,7 @@ func (s *Service) Remove(id string) error {
 	delete(s.state, id)
 	s.mu.Unlock()
 	_ = os.Remove(s.path(id))
-	s.changed(c)
+	s.changed()
 	return nil
 }
 

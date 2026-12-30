@@ -162,3 +162,35 @@ func TestService(t *testing.T) {
 		t.Error("özellik kapalıyken indirme yapılmamalı")
 	}
 }
+
+// Küme kurulurken özellik kapatılırsa eski ayarla kurulan küme geri gelmemeli.
+func TestDisableDuringRebuild(t *testing.T) {
+	dir := t.TempDir()
+	s := &Service{Cfg: &conffile.File[Config]{Path: filepath.Join(dir, "intel.json"), Default: Defaults}, Dir: dir, Now: time.Now, Log: slog.New(slog.DiscardHandler)}
+	s.init()
+	e, err := Parse([]byte("6.6.6.0/24\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range Builtin {
+		s.state[l.ID] = &listState{entries: e}
+	}
+	if err := s.Configure(true, nil); err != nil || s.Set().Empty() {
+		t.Fatalf("açılış: %v", err)
+	}
+	s.mu.Lock() // kurulum ayarı okur, listeleri beklerken durur
+	var wg sync.WaitGroup
+	wg.Go(s.rebuild)
+	time.Sleep(50 * time.Millisecond)
+	wg.Go(func() {
+		if err := s.Configure(false, nil); err != nil {
+			t.Error(err)
+		}
+	})
+	time.Sleep(50 * time.Millisecond)
+	s.mu.Unlock()
+	wg.Wait()
+	if !s.Set().Empty() {
+		t.Error("özellik kapalıyken küme dolu")
+	}
+}
