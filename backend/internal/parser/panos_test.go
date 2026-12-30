@@ -157,6 +157,7 @@ func TestPANEvents(t *testing.T) {
 	check(t, "giriş", sum(sys("general", "general", "informational", "User admin logged in via Web from 10.0.0.5 using https")), "event|system|login|success|admin|10.0.0.5")
 	check(t, "hatalı giriş", sum(sys("auth", "auth-fail", "medium", "failed authentication for user 'admin'.  Reason: Invalid username/password. From: 192.0.2.10.")), "event|system|login|failed|admin|192.0.2.10")
 	check(t, "son kullanıcı", sum(sys("auth", "auth-fail", "medium", "failed authentication for user 'ali'.  Reason: Invalid. auth profile 'LDAP', vsys 'vsys1', From: 192.0.2.10.")), "event|user|auth-fail||ali|192.0.2.10")
+	check(t, "ipsec tüneli", sys("vpn", "tunnel-status-down", "critical", "Tunnel Sube:1 is down").Action, "tunnel-down")
 	check(t, "eski GP", sum(sys("global-protect", "globalprotectportal-auth-fail", "medium", "GlobalProtect portal user authentication failed. Login from: 203.0.113.9, User name: veli, Reason: x.")), "event|vpn|ssl-login-fail||veli|203.0.113.9")
 
 	cfg := Parse(msgOf(panLine("CONFIG", "0", 28, map[int]string{7: "10.0.0.5", 9: "set", 10: "admin", 11: "Web", 12: "Succeeded", 13: " vsys  vsys1 rulebase security rules Yeni", 14: "123", 21: "PA-MERKEZ"})), time.UTC)

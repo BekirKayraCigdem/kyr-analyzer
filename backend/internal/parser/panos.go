@@ -562,6 +562,10 @@ func panSystem(l *model.Log, f panRow) {
 		who()
 		l.Subtype, l.Action = "user", "authentication"
 		put(l, "status", "success")
+	case event == "tunnel-status-up" || event == "tunnel-status-down": // siteler arası IPsec tüneli
+		l.Action = "tunnel-" + strings.TrimPrefix(event, "tunnel-status-")
+		put(l, "tunneltype", "ipsec")
+		put(l, "vpntunnel", f.at(9))
 	case strings.HasPrefix(event, "globalprotect"): // 9.1.3 öncesi GlobalProtect kayıtları
 		who()
 		switch {
