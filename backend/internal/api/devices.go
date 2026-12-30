@@ -80,6 +80,13 @@ func (s *server) devicesCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "cihaz kimliği veya kaynak IP gerekli")
 		return
 	}
+	// Kimlik alanına adres yazılmışsa kayıt IP iledir; seri numarası sanılırsa logları reddedilirdi.
+	if a, err := netip.ParseAddr(devid); err == nil {
+		devid = ""
+		if ipStr == "" {
+			ipStr = a.String()
+		}
+	}
 	var ip netip.Addr
 	if ipStr != "" {
 		a, err := netip.ParseAddr(ipStr)

@@ -595,6 +595,7 @@ export const en: Record<TKey, string> = {
   "devices.accept.confirmText": "There are no registered devices; all logs will be rejected. Continue?",
   "devices.accept.go": "Continue",
   "devices.dlg.devid": "Device ID (serial number)",
+  "devices.dlg.devidHint": "If you do not know it, leave this empty and enter only the source IP; the serial number is taken from the first log.",
   "devices.dlg.note": "Note",
   "devices.dlg.needId": "enter a device ID or source IP",
   "devices.del.recordOnly": "Delete only the record (past logs are kept)",

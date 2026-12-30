@@ -53,8 +53,9 @@ export function DeviceDialog({ device, onClose }: { device?: Device; onClose: ()
             <>
               <label className={LABEL}>
                 {t("devices.dlg.devid")}
-                <Input value={devid} onChange={(e) => setDevid(e.target.value)} autoComplete="off" />
+                <Input value={devid} onChange={(e) => setDevid(e.target.value)} autoComplete="off" aria-describedby="devid-hint" />
               </label>
+              <p id="devid-hint" className="-mt-2 mb-0 text-xs text-muted">{t("devices.dlg.devidHint")}</p>
               <label className={LABEL}>
                 {t("devices.colSourceIp")}
                 <Input value={ip} onChange={(e) => setIp(e.target.value)} autoComplete="off" />

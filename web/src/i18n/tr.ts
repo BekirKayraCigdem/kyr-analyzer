@@ -593,6 +593,7 @@ export const tr = {
   "devices.accept.confirmText": "Kayıtlı cihaz yok; tüm loglar reddedilecek. Devam edilsin mi?",
   "devices.accept.go": "Devam",
   "devices.dlg.devid": "Cihaz kimliği (seri numarası)",
+  "devices.dlg.devidHint": "Bilmiyorsanız boş bırakın ve yalnız kaynak IP’yi yazın; seri numarası ilk logda kendiliğinden alınır.",
   "devices.dlg.note": "Not",
   "devices.dlg.needId": "cihaz kimliği veya kaynak IP girin",
   "devices.del.recordOnly": "Yalnız kaydı sil (geçmiş loglar kalır)",

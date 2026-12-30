@@ -366,10 +366,13 @@ func TestDevices_IPRowMergesIntoSerial(t *testing.T) {
 	w, da, r := NewWriter(conn), NewDeviceAdmin(conn), NewReader(conn)
 	ip := netip.MustParseAddr
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	for _, a := range []string{"10.0.0.4", "10.0.0.5"} {
-		if err := da.Put(ctx, DeviceMeta{DevID: "ip:" + a, SourceIP: ip(a), Note: "not " + a, Status: "active", Origin: "manual"}); err != nil {
+	for id, a := range map[string]string{"10.0.0.4": "10.0.0.4", "ip:10.0.0.5": "10.0.0.5"} { // ilki kimlik alanına yazılmış adres
+		if err := da.Put(ctx, DeviceMeta{DevID: id, SourceIP: ip(a), Note: "not " + a, Status: "active", Origin: "manual"}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if reg, err := w.LoadRegistry(ctx); err != nil || !reg.ActiveByIP(ip("10.0.0.4")) || !reg.ActiveByIP(ip("10.0.0.5")) {
+		t.Fatalf("LoadRegistry: %+v %v", reg, err)
 	}
 	if err := w.UpsertDevices(ctx, []model.Device{{DevID: "SERIAL", DevName: "PA", Vendor: model.VendorPaloAlto, SourceIP: ip("10.0.0.4"), Transport: "udp", FirstSeen: now.Add(-time.Hour), LastSeen: now}}); err != nil {
 		t.Fatal(err)
@@ -381,7 +384,7 @@ func TestDevices_IPRowMergesIntoSerial(t *testing.T) {
 	if err := da.Delete(ctx, "SERIAL"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err = r.Devices(ctx, now); err != nil || len(got) != 2 || got[0].KeyType != "ip" || got[1].KeyType != "ip" {
+	if got, err = r.Devices(ctx, now); err != nil || len(got) != 2 || got[0].LastSeen.Unix() > 0 || got[1].LastSeen.Unix() > 0 {
 		t.Fatalf("silince IP kaydı dönmeli: %+v %v", got, err)
 	}
 }

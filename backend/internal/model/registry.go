@@ -2,6 +2,7 @@ package model
 
 import (
 	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -14,6 +15,13 @@ type DeviceRegistry struct {
 	// eski devices satırı (silmeden sonra collector'ın eski bellek kaydıyla yeniden yazdığı)
 	// kayıtlı sayılmaz; collector bu kayıtları bellekteki listesinden de düşürür.
 	Deleted map[string]time.Time
+}
+
+// IPRecord kaydın bir adresi temsil edip etmediğini söyler: "ip:10.0.0.1" ya da (kimlik
+// alanına adres yazılarak eklenmiş eski kayıtlarda) düz "10.0.0.1".
+func IPRecord(devid string) (netip.Addr, bool) {
+	ip, err := netip.ParseAddr(strings.TrimPrefix(devid, "ip:"))
+	return ip.WithZone("").Unmap(), err == nil
 }
 
 // ActiveByIP adresin kendisi ("ip:" kaydıyla) eklenmişse true döner. ActiveIPs'ten farkı:

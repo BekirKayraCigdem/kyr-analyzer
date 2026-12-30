@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -242,16 +241,21 @@ func loadRegistry(ctx context.Context, conn driver.Conn) (*model.DeviceRegistry,
 			continue
 		}
 		valid := ip.IsValid() && !ip.IsUnspecified()
+		rec, isIP := model.IPRecord(id)
 		switch status {
 		case "active":
 			reg.Active[id] = struct{}{}
+			if isIP {
+				reg.Active["ip:"+rec.String()] = struct{}{}
+				reg.ActiveIPs[rec] = struct{}{}
+			}
 			if valid {
 				reg.ActiveIPs[fromV6(ip)] = struct{}{}
 			}
 		case "blocked":
 			reg.Blocked[id] = struct{}{}
-			if valid && strings.HasPrefix(id, "ip:") {
-				reg.BlockedIPs[fromV6(ip)] = struct{}{}
+			if isIP {
+				reg.BlockedIPs[rec] = struct{}{}
 			}
 		}
 	}

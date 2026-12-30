@@ -223,3 +223,14 @@ func TestDevicesCreateStatus(t *testing.T) {
 		t.Fatal("bad status must not create")
 	}
 }
+
+// Kimlik alanına yazılan IP, seri numarası değil IP kaydı olur.
+func TestDevicesCreateIPInDevidField(t *testing.T) {
+	for _, body := range []string{`{"devid":"10.1.1.254"}`, `{"devid":"10.1.1.254","source_ip":"10.1.1.254"}`} {
+		e := newEnv(t)
+		w := e.do("POST", "/api/devices", jsonCT, body, e.login(t))
+		if m := e.dev.meta["ip:10.1.1.254"]; w.Code != 201 || m.SourceIP != netip.MustParseAddr("10.1.1.254") {
+			t.Errorf("%s: %d %s %+v", body, w.Code, w.Body, e.dev.meta)
+		}
+	}
+}

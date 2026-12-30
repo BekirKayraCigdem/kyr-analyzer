@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+
+	"kyr-analyzer/backend/internal/model"
 )
 
 // DeviceRow cihaz listesi satırıdır.
@@ -87,7 +89,8 @@ func mergeIPRows(rows []DeviceRow) []DeviceRow {
 	out := make([]DeviceRow, 0, len(rows))
 	drop := map[int]bool{}
 	for i, d := range rows {
-		if j, ok := seen[d.SourceIP]; ok && d.KeyType == "ip" && d.Status == "active" {
+		rec, isIP := model.IPRecord(d.Devid)
+		if j, ok := seen[rec.String()]; ok && isIP && d.Status == "active" {
 			drop[i] = true
 			if rows[j].Devname == "" {
 				rows[j].Devname = d.Devname
