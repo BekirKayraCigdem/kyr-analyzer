@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,11 +17,17 @@ const countsTTL = 60 * time.Second
 
 // countsCache tip sayımlarının tek girişlik önbelleğidir.
 type countsCache struct {
-	mu   sync.Mutex
+	mu      sync.Mutex
+	entries map[string]countsEntry // anahtar: sıralı cihaz süzgeci
+}
+
+type countsEntry struct {
 	at   time.Time
 	data []store.TypeCount
-	ok   bool
 }
+
+// maxCountsEntries önbellekteki farklı cihaz süzgeci sınırıdır; dolunca önbellek boşaltılır.
+const maxCountsEntries = 64
 
 func msPtr(t *time.Time) *int64 {
 	if t == nil {
@@ -80,21 +88,28 @@ func (s *server) ipInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) logCounts(w http.ResponseWriter, r *http.Request) {
 	now := s.Now()
+	devids := slices.Compact(slices.Sorted(slices.Values(r.URL.Query()["devid"])))
+	key := strings.Join(devids, "\x00")
 	c := &s.counts
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.ok || now.Sub(c.at) >= countsTTL || now.Before(c.at) {
+	e, ok := c.entries[key]
+	if !ok || now.Sub(e.at) >= countsTTL || now.Before(e.at) {
 		ctx, cancel := s.ctx(r)
 		defer cancel()
-		rows, err := s.Store.TypeCounts(ctx, now)
+		rows, err := s.Store.TypeCounts(ctx, now, devids)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		c.data, c.at, c.ok = rows, now, true
+		if c.entries == nil || len(c.entries) >= maxCountsEntries {
+			c.entries = map[string]countsEntry{}
+		}
+		e = countsEntry{at: now, data: rows}
+		c.entries[key] = e
 	}
-	out := make([]map[string]any, 0, len(c.data))
-	for _, t := range c.data {
+	out := make([]map[string]any, 0, len(e.data))
+	for _, t := range e.data {
 		out = append(out, map[string]any{"type": t.Type, "subtype": t.Subtype, "count": t.Count})
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: out})

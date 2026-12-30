@@ -267,10 +267,14 @@ FROM logs WHERE `+tsRange+` AND (srcip = toIPv6(?) OR dstip = toIPv6(?))`, v6, v
 	return nil
 }
 
-// TypeCounts son 24 saatin type/subtype başına log sayısıdır.
-func (r *Reader) TypeCounts(ctx context.Context, now time.Time) ([]TypeCount, error) {
-	rows, err := r.conn.Query(ctx, `SELECT type, subtype, count() AS c FROM logs WHERE ts >= ?
-GROUP BY type, subtype ORDER BY type, subtype`, now.Add(-24*time.Hour))
+// TypeCounts son 24 saatin type/subtype başına log sayısıdır; devids boşsa tüm cihazlar.
+func (r *Reader) TypeCounts(ctx context.Context, now time.Time, devids []string) ([]TypeCount, error) {
+	where, args := "ts >= ?", []any{now.Add(-24 * time.Hour)}
+	if len(devids) > 0 {
+		where += " AND devid IN ?"
+		args = append(args, devids)
+	}
+	rows, err := r.conn.Query(ctx, "SELECT type, subtype, count() AS c FROM logs WHERE "+where+" GROUP BY type, subtype ORDER BY type, subtype", args...)
 	if err != nil {
 		return nil, err
 	}

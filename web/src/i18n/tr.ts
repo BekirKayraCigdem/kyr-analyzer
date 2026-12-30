@@ -603,7 +603,7 @@ export const tr = {
   "devices.del.reRegister": "Cihaz log göndermeye devam ederse yeniden kaydolur. Engellemek ister misiniz?",
   "devices.udp.title": "UDP ile gönderen cihaz var",
   "devices.udp.body": "UDP'de yük altında paket kaybı engellenemez. Kayıpsız toplama için FortiGate'i TCP reliable moda geçirin:",
-  "devices.udp.pan": "Palo Alto için: Device > Server Profiles > Syslog altındaki sunucuda Transport değerini TCP, portu 514 yapın.",
+  "devices.udp.pan": "Palo Alto için de TCP denenebilir: Device > Server Profiles > Syslog altında Transport değerini TCP, portu 514 yapın. Log kesilirse UDP’ye dönün.",
   "devices.vendor": "Marka",
   "devices.udp.drops": "Son 24 saatte çekirdek {n} UDP paketini düşürdü.",
   "devices.unk.title": "Kayıtsız göndericiler",

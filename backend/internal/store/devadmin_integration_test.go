@@ -367,7 +367,7 @@ func TestDevices_IPRowMergesIntoSerial(t *testing.T) {
 	ip := netip.MustParseAddr
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	for id, a := range map[string]string{"10.0.0.4": "10.0.0.4", "ip:10.0.0.5": "10.0.0.5"} { // ilki kimlik alanına yazılmış adres
-		if err := da.Put(ctx, DeviceMeta{DevID: id, SourceIP: ip(a), Note: "not " + a, Status: "active", Origin: "manual"}); err != nil {
+		if err := da.Put(ctx, DeviceMeta{DevID: id, SourceIP: ip(a), DevName: "ad " + a, Note: "not " + a, Status: "active", Origin: "manual"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -378,7 +378,7 @@ func TestDevices_IPRowMergesIntoSerial(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := r.Devices(ctx, now)
-	if err != nil || len(got) != 2 || got[0].Devid != "SERIAL" || got[0].Note != "not 10.0.0.4" || got[1].Devid != "ip:10.0.0.5" || got[1].LastSeen.Unix() > 0 {
+	if err != nil || len(got) != 2 || got[0].Devid != "SERIAL" || got[0].Devname != "ad 10.0.0.4" || got[0].Note != "not 10.0.0.4" || got[1].Devid != "ip:10.0.0.5" || got[1].LastSeen.Unix() > 0 {
 		t.Fatalf("Devices: %+v %v", got, err)
 	}
 	if err := da.Delete(ctx, "SERIAL"); err != nil {

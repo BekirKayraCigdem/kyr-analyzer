@@ -628,7 +628,7 @@ func (f *fakeStore) Anomalies(ctx context.Context, from, to time.Time, devids []
 	return f.anomalies, f.wait(ctx)
 }
 
-func (f *fakeStore) TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error) {
+func (f *fakeStore) TypeCounts(ctx context.Context, now time.Time, devids []string) ([]store.TypeCount, error) {
 	f.countCalls++
 	return []store.TypeCount{{Type: "traffic", Subtype: "forward", Count: uint64(f.countCalls)}}, f.wait(ctx)
 }

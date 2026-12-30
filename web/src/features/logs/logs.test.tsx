@@ -357,6 +357,11 @@ describe("Log sekmeleri", () => {
     expect(screen.getByRole("tab", { name: "Trafik 3.453" })).toHaveAttribute("aria-selected", "false");
   });
 
+  it("sekme sayıları seçili cihaza göre istenir", async () => {
+    setup((u) => (u.startsWith("/api/logs/counts") ? ok(u.includes("devid=PA1") ? [{ type: "traffic", subtype: "forward", count: 7 }] : COUNTS) : ok({ rows: [], next: "", total: 0 })), "/logs?devid=PA1");
+    expect(await screen.findByRole("tab", { name: "Trafik 7" })).toBeInTheDocument();
+  });
+
   it("vpn tab sends event+subtype filter and shows empty hint", async () => {
     const { logCalls } = setup(withCounts([]), "/logs?range=24h&tab=vpn");
     expect(await screen.findByText(/Bu aralıkta VPN kaydı yok\. Güvenlik duvarında VPN olay loglamasının/)).toBeInTheDocument();

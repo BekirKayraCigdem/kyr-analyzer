@@ -59,7 +59,7 @@ type Store interface {
 	IntelSeen(ctx context.Context, f query.Filter, src query.Source, nets []netip.Prefix, host func(string) bool) ([]store.IntelSeen, error)
 	IntelContacts(ctx context.Context, f query.Filter, nets []netip.Prefix, host func(string) bool, inbound bool) ([]store.IntelContact, error)
 	ThreatIPs(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatIP, error)
-	TypeCounts(ctx context.Context, now time.Time) ([]store.TypeCount, error)
+	TypeCounts(ctx context.Context, now time.Time, devids []string) ([]store.TypeCount, error)
 }
 
 // DeviceAdmin cihaz yönetimi yazımlarıdır; *store.DeviceAdmin uygular.

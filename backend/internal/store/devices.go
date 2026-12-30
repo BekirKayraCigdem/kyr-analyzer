@@ -21,6 +21,8 @@ type DeviceRow struct {
 	// Note, Status (active|blocked), Origin (auto|manual) device_meta'dan gelir;
 	// KeyType "devid" veya "ip" ("ip:" önekli kayıt).
 	Note, Status, Origin, KeyType string
+
+	named bool // ad panelden verilmiş
 }
 
 // Devices cihazları LastSeen azalan sırada listeler. Son 24 sa log/bayt
@@ -34,7 +36,7 @@ func (r *Reader) Devices(ctx context.Context, now time.Time) ([]DeviceRow, error
 	// first_seen'i mezar taşından yeni devices satırı (auto yeniden kaydolma) listelenir
 	// ve meta alanları yok sayılır.
 	const sql = `SELECT b.devid, b.devname, b.source_ip, b.transport, b.first_seen, b.last_seen,
-  ifNull(h.logs, 0), ifNull(h.bytes, 0), ifNull(m.cnt, 0), b.note, b.status, b.origin, b.vendor
+  ifNull(h.logs, 0), ifNull(h.bytes, 0), ifNull(m.cnt, 0), b.note, b.status, b.origin, b.vendor, b.named
 FROM (
   SELECT if(d.devid != '', d.devid, mt.devid) AS devid,
          if(mt.devname != '' AND mt.deleted = 0, mt.devname, d.devname) AS devname,
@@ -42,7 +44,8 @@ FROM (
          d.transport AS transport, toString(d.vendor) AS vendor, d.first_seen AS first_seen, d.last_seen AS last_seen,
          if(mt.deleted = 0, mt.note, '') AS note,
          if(mt.devid != '' AND mt.deleted = 0, toString(mt.status), 'active') AS status,
-         if(mt.devid != '' AND mt.deleted = 0, toString(mt.origin), 'auto') AS origin
+         if(mt.devid != '' AND mt.deleted = 0, toString(mt.origin), 'auto') AS origin,
+         mt.devname != '' AND mt.deleted = 0 AS named
   FROM (SELECT devid, devname, source_ip, transport, vendor, first_seen, last_seen FROM devices FINAL) AS d
   FULL OUTER JOIN (SELECT devid, source_ip, devname, note, status, origin, deleted, updated_at FROM device_meta FINAL) AS mt ON d.devid = mt.devid
   WHERE mt.deleted = 0 OR (d.devid != '' AND d.first_seen > mt.updated_at)
@@ -62,7 +65,7 @@ ORDER BY b.last_seen DESC, b.devid`
 		var d DeviceRow
 		var ip netip.Addr
 		var cnt1m uint64
-		if err := rows.Scan(&d.Devid, &d.Devname, &ip, &d.Transport, &d.FirstSeen, &d.LastSeen, &d.Logs24h, &d.Bytes24h, &cnt1m, &d.Note, &d.Status, &d.Origin, &d.Vendor); err != nil {
+		if err := rows.Scan(&d.Devid, &d.Devname, &ip, &d.Transport, &d.FirstSeen, &d.LastSeen, &d.Logs24h, &d.Bytes24h, &cnt1m, &d.Note, &d.Status, &d.Origin, &d.Vendor, &d.named); err != nil {
 			return nil, fmt.Errorf("cihaz tarama: %w", err)
 		}
 		d.SourceIP = ipString(ip)
@@ -92,8 +95,8 @@ func mergeIPRows(rows []DeviceRow) []DeviceRow {
 		rec, isIP := model.IPRecord(d.Devid)
 		if j, ok := seen[rec.String()]; ok && isIP && d.Status == "active" {
 			drop[i] = true
-			if rows[j].Devname == "" {
-				rows[j].Devname = d.Devname
+			if d.named && !rows[j].named {
+				rows[j].Devname, rows[j].named = d.Devname, true
 			}
 			if rows[j].Note == "" {
 				rows[j].Note = d.Note

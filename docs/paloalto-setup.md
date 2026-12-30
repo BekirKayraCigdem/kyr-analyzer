@@ -13,9 +13,11 @@ Aşağıda collector sunucusunun adresi `192.0.2.10` olarak verilmiştir; kendi 
 | Alan | Değer |
 |---|---|
 | Syslog Server | `192.0.2.10` |
-| Transport | **TCP** (önerilen) ya da UDP |
+| Transport | UDP ya da TCP |
 | Port | `514` |
 | Format | BSD ya da IETF |
+
+Destek PAN-OS 10.2 (PA-220) ile UDP üzerinden doğrulandı. TCP yük altında kayıp vermez, ama aynı cihazda bağlantı kurulmadı; TCP'ye geçince log kesilirse UDP'ye dönün.
 
 **Custom Log Format** sekmesini boş bırakın. Collector yalnız varsayılan (virgülle ayrılmış) biçimi okur; CEF ve LEEF desteklenmez. SSL taşıması desteklenmez.
 

@@ -138,7 +138,15 @@ func TestTypeCounts(t *testing.T) {
 	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
 		t.Fatal(err)
 	}
-	got, err := r.TypeCounts(ctx, now)
+	other := mk(now.Add(-time.Hour), "event", "vpn", 5)
+	other.DevID = "PAN"
+	if err := NewWriter(conn).InsertLogs(ctx, []model.Log{other}); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := r.TypeCounts(ctx, now, nil); err != nil || len(all) != 3 {
+		t.Errorf("tüm cihazlar = %+v %v", all, err)
+	}
+	got, err := r.TypeCounts(ctx, now, []string{"FGTA"})
 	if err != nil {
 		t.Fatal(err)
 	}

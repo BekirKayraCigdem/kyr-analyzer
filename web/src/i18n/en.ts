@@ -605,7 +605,7 @@ export const en: Record<TKey, string> = {
   "devices.del.reRegister": "If the device keeps sending logs it registers again. Do you want to block it?",
   "devices.udp.title": "A device is sending over UDP",
   "devices.udp.body": "Packet loss under load cannot be prevented with UDP. For lossless collection, switch the FortiGate to TCP reliable mode:",
-  "devices.udp.pan": "For Palo Alto: under Device > Server Profiles > Syslog, set the server’s Transport to TCP and the port to 514.",
+  "devices.udp.pan": "TCP can be tried on Palo Alto too: under Device > Server Profiles > Syslog, set Transport to TCP and the port to 514. If logs stop, go back to UDP.",
   "devices.vendor": "Vendor",
   "devices.udp.drops": "In the last 24 hours the kernel dropped {n} UDP packets.",
   "devices.unk.title": "Unregistered senders",

@@ -81,6 +81,15 @@ func TestLogCountsHandler_Cached(t *testing.T) {
 	if get() != 2 || e.fs.countCalls != 2 {
 		t.Errorf("60 sn sonra yenilenmedi: calls=%d", e.fs.countCalls)
 	}
+	// Cihaz süzgeci ayrı önbelleklenir; sıra fark etmez.
+	for _, q := range []string{"?devid=A&devid=B", "?devid=B&devid=A"} {
+		if w := e.do("GET", "/api/logs/counts"+q, "", "", ck); w.Code != http.StatusOK || e.fs.countCalls != 3 {
+			t.Errorf("%s: %d calls=%d", q, w.Code, e.fs.countCalls)
+		}
+	}
+	if get() != 2 {
+		t.Error("cihaz süzgeci genel sayımı bozdu")
+	}
 	if w := e.do("POST", "/api/logs/counts", "", "", ck); w.Code != 405 {
 		t.Errorf("POST = %d", w.Code)
 	}
