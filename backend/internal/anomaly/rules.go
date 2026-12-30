@@ -14,6 +14,7 @@ import (
 const (
 	Watch     = "watch"
 	Exception = "exception"
+	NoSuggest = "no_suggest" // bu adres için istisna önerilmez; bulgular sürer
 )
 
 // Listedeki kayıt sınırları (sorgu büyüklüğünü ve tarama süresini korur).

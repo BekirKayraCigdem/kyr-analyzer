@@ -72,6 +72,8 @@ type Source interface {
 	Beacons(ctx context.Context, from, to, knownBefore time.Time) ([]store.Signal, error)
 	WatchHits(ctx context.Context, from, to time.Time, nets []netip.Prefix, domains []string) ([]store.Signal, error)
 	IntelContacts(ctx context.Context, f query.Filter, nets []netip.Prefix, host func(string) bool, inbound bool) ([]store.IntelContact, error)
+	Anomalies(ctx context.Context, from, to time.Time, devids []string, limit int) ([]store.Anomaly, error)
+	HostTraits(ctx context.Context, ips []string, now time.Time) (map[string]store.HostTraits, error)
 }
 
 var _ Source = (*store.Reader)(nil)

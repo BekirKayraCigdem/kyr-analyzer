@@ -24,6 +24,7 @@ function setup(url: string, o: { role?: string; post?: Response } = {}) {
     calls.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (u === "/api/auth/me") return env({ username: "u", role: o.role ?? "yonetici" });
     if (u === "/api/devices") return env([]);
+    if (u === "/api/anomalies/suggestions") return env([]);
     if (method === "POST") return o.post ?? env({ added: 2 }, 201);
     if (method === "DELETE") return new Response(null, { status: 204 });
     if (method === "PATCH") return env({});

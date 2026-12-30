@@ -19,6 +19,9 @@ type fakeSrc struct {
 	err        error
 	sig        map[string][]store.Signal // Compromised, Unblocked, Lateral, DNS, Config, Beacons, Watch
 	intel      []store.IntelContact
+	records    []store.Anomaly
+	traits     map[string]store.HostTraits
+	asked      []string
 }
 
 func (f *fakeSrc) Compromised(context.Context, time.Time, time.Time) ([]store.Signal, error) {

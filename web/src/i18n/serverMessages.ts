@@ -107,6 +107,7 @@ const TR_FROM_EN: Record<string, string> = {
   "send 1-200 addresses": "1-200 adres girin",
   "duration must be 0-8760 hours": "Süre 0-8760 saat olmalı",
   "network is too large or cannot be banned": "Bu ağ çok geniş ya da engellenemez",
+  "value must be an IP address": "Değer bir IP adresi olmalı",
   "value must be an IP address or network (CIDR)": "Değer IP adresi ya da ağ (CIDR) olmalı",
   "ban steps must have 1-6 entries": "1-6 süre girilmeli",
   "ban steps must be 1-8760 hours; only the last one can be permanent": "Süreler 1-8760 saat olmalı; yalnız sonuncusu kalıcı olabilir",

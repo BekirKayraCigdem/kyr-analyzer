@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
@@ -74,6 +75,9 @@ type Engine struct {
 
 	// Intel güncel tehdit listesi kümesini verir (nil: yok). Run'dan önce atanır.
 	Intel func() *intel.Set
+
+	traitMu sync.Mutex
+	traits  map[string]traitEntry // öneriler için adres başına davranış önbelleği
 
 	scanMu sync.Mutex // aynı anda tek tarama
 	mu     sync.Mutex // depo oku-değiştir-yaz (tarama ve kullanıcı işlemleri)
@@ -278,6 +282,15 @@ func (e *Engine) SetStatus(ctx context.Context, id, status, note, by string) (st
 	}
 	a.Status, a.Note, a.UpdatedBy = status, note, by
 	return a, e.st.Put(ctx, a)
+}
+
+func detailText(a store.Anomaly, key string) string {
+	var d map[string]any
+	if json.Unmarshal([]byte(a.Details), &d) != nil {
+		return ""
+	}
+	v, _ := d[key].(string)
+	return v
 }
 
 func newID() string {

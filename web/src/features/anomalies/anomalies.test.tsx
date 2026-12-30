@@ -17,7 +17,7 @@ const item = (o: Partial<Anomaly>): Anomaly => ({
 });
 const ITEMS = [item({}), item({ id: "b2", kind: "port_scan", entity: "10.0.0.9", severity: "medium", status: "resolved", observed: 60, expected: 25, details: { target: "10.0.0.1", attempts: 90 } })];
 
-function setup(o: { role?: string; items?: Anomaly[]; enabled?: boolean; patch?: Response } = {}) {
+function setup(o: { role?: string; items?: Anomaly[]; enabled?: boolean; patch?: Response; suggestions?: unknown[] } = {}) {
   const calls: { url: string; method: string; body?: unknown }[] = [];
   vi.stubGlobal(
     "fetch",
@@ -26,6 +26,7 @@ function setup(o: { role?: string; items?: Anomaly[]; enabled?: boolean; patch?:
       calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (url === "/api/auth/me") return env({ username: "u", role: o.role ?? "yonetici" });
       if (url === "/api/devices") return env([{ devid: "FG1", devname: "Merkez" }]);
+      if (url === "/api/anomalies/suggestions") return env(o.suggestions ?? []);
       if (method === "PATCH") return o.patch ?? env({});
       if (method === "POST") return new Response(null, { status: 204 });
       return env({ items: o.items ?? ITEMS, risk: 55, enabled: o.enabled ?? true, last_scan: NOW - 60_000, failed: false });
@@ -60,6 +61,33 @@ describe("Anomaliler", () => {
     expect(screen.getByTestId("anom-medium")).toHaveTextContent("0"); // kapanan kayıt sayılmaz
     fireEvent.click(screen.getByRole("button", { name: "Tümü" }));
     expect(within(list).getByText("Port taraması")).toBeInTheDocument();
+  });
+
+  const SUG = { entity: "192.168.2.61", role: "scanner", kinds: [{ kind: "lateral_movement", count: 47 }, { kind: "port_scan", count: 2 }], days: 7, targets: 169, clients: 0, last: NOW };
+
+  it("öneriyi yönetici onaylar: her tür için istisna eklenir ve tarama yenilenir", async () => {
+    const calls = setup({ suggestions: [SUG] });
+    const box = await screen.findByTestId("anomaly-suggestions");
+    expect(box).toHaveTextContent("Son 7 günün 7 gününde ağdaki cihazları yokladı, bir günde en çok 169 cihaz.");
+    expect(box).toHaveTextContent(/\(47\).*\(2\).*ele geçirilirse/);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    fireEvent.click(within(box).getByRole("button", { name: "İstisna ekle: 192.168.2.61" }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/anomalies/scan")).toBe(true));
+    const posts = calls.filter((c) => c.url === "/api/security/list").map((c) => c.body);
+    expect(posts).toMatchObject(["lateral_movement", "port_scan"].map((kind) => ({ type: "exception", kind, devid: "", values: ["192.168.2.61"] })));
+  });
+
+  it("öneri kapatılabilir", async () => {
+    const calls = setup({ suggestions: [SUG] });
+    fireEvent.click(await screen.findByRole("button", { name: "Bir daha önerme: 192.168.2.61" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ type: "no_suggest", values: ["192.168.2.61"] }));
+  });
+
+  it("izleyici için öneri istenmez", async () => {
+    const calls = setup({ role: "izleyici", suggestions: [SUG] });
+    await screen.findByText("Engellenen bağlantılarda artış");
+    expect(calls.some((c) => c.url.includes("suggestions"))).toBe(false);
+    expect(screen.queryByTestId("anomaly-suggestions")).toBeNull();
   });
 
   it("yönetici ayrıntıdan notla durum değiştirir", async () => {

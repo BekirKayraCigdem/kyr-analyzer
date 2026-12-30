@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"net/netip"
 	"strings"
 	"unicode/utf8"
 
@@ -225,8 +226,18 @@ func (s *server) securityAdd(w http.ResponseWriter, r *http.Request) {
 			}
 			body.Values[i] = v
 		}
+	case anomaly.NoSuggest:
+		body.Kind, body.Devid = "", ""
+		for i, v := range body.Values {
+			a, err := netip.ParseAddr(strings.TrimSpace(v))
+			if err != nil {
+				bad("value must be an IP address")
+				return
+			}
+			body.Values[i] = a.Unmap().String()
+		}
 	default:
-		bad("type must be watch or exception")
+		bad("type must be watch, exception or no_suggest")
 		return
 	}
 	u, _ := auth.FromContext(r.Context())

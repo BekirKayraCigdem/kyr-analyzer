@@ -195,11 +195,12 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `DELETE /api/alerts/search-rules/{id}` | Arama kuralını siler (açık uyarısı için RESOLVED bildirimi gönderilmez); `204`, kural yoksa `404`, ayar dosyası okunamazsa `500`. Yalnız `yonetici` |
 | `GET /api/alerts/feed` | Etkin uyarılar ve son 100 uyarı olayı (`{"data":{"active":[...],"events":[...]}}`, en yeni önce). Bellekte tutulur, gizli bilgi içermez. Oturum açmış herkes |
 | `GET /api/anomalies` | Seçili aralıkla kesişen anomaliler, 0-100 risk puanı ve motorun durumu (`{"data":{"items","risk","enabled","last_scan","failed"}}`, en çok 500 kayıt). Herkes |
+| `GET /api/anomalies/suggestions` | Normal işini yaptığı anlaşılan sunucular için istisna önerileri. Yalnız `yonetici` |
 | `POST /api/anomalies/scan` | Taramayı şimdi çalıştırır; `204`, tarama sürüyorsa `409`. Yalnız `yonetici` |
 | `PATCH /api/anomalies/{id}` | `{"status":"open"\|"ack"\|"dismissed"\|"resolved","note":"..."}`; `200`, yoksa `404`. `dismissed` aynı durumu 7 gün susturur. Yalnız `yonetici` |
 | `GET /api/threats/overview` | Seçili aralığın ve önceki eşit dönemin saldırı toplamları (`current`, `previous`), kaynak → hedef eşleşmeleri (`flows`) ve engellenmeyenler (`passed`). Yalnız IPS, virüs, anomali ve WAF kayıtları. Herkes |
 | `GET /api/risk/entities` | Risk puanına göre en çok 50 adres, anomalileri ve saldırı sayılarıyla. Herkes |
-| `GET`, `POST /api/security/list`; `DELETE /api/security/list/{id}` | İzleme listesi (`type=watch`) ve istisnalar (`type=exception`): `{"type","kind","devid","values":[...],"note"}`. Okuma herkes, yazma yalnız `yonetici` |
+| `GET`, `POST /api/security/list`; `DELETE /api/security/list/{id}` | İzleme listesi (`type=watch`) ve istisnalar (`type=exception`); `type=no_suggest` yalnız öneriyi kapatır: `{"type","kind","devid","values":[...],"note"}`. Okuma herkes, yazma yalnız `yonetici` |
 | `GET /api/intel` | Tehdit listeleri: açık mı, kayıt sayısı, son güncelleme, hata. Özel listelerin adresi verilmez. Herkes |
 | `PUT /api/intel` | `{"enabled":true,"lists":{"tor":true}}`; verilmeyen listeler değişmez. Yalnız `yonetici` |
 | `GET /api/intel/matches` | Seçili aralık ve cihazlarda görülen listeli adresler (en çok 200) ve toplamlar; diğer süzgeçler uygulanmaz. Herkes |
@@ -370,6 +371,16 @@ Güvenlik denetimleri:
 Bu denetimler FortiGate'in gönderdiği loglara dayanır: ilgili güvenlik profili ya da log türü kapalıysa bulgu çıkmaz. Bulgular MITRE ATT&CK tekniklerine eşlenir (`web/src/features/anomalies/mitre.ts`).
 
 **Riskli adresler** sekmesi, bir adresin etkin anomalilerini ve saldırı kayıtlarını 0-100 puanda toplar. **İzleme ve istisnalar** sekmesindeki kayıtlar `security_list` tablosunda durur (en çok 1000 kayıt, 100 ağ, 200 alan adı). İstisnaya giren açık kayıt sonraki taramada kapanır. Ayrıntıdaki FortiGate engelleme komutu yalnız metindir; uygulama güvenlik duvarına bağlanmaz.
+
+**İstisna önerileri** (`backend/internal/anomaly/suggest.go`): son 7 günde yanal hareket, ağ süpürme ya da port taraması kaydı olan yerel adreslerin davranışı loglardan ölçülür. Yönetici onaylamadan hiçbir uyarı susturulmaz.
+
+| Rol | Koşul | Önerilen türler |
+|---|---|---|
+| Etki alanı sunucusu | Son 24 saatte en az 5 yerel cihaz hem Kerberos hem LDAP yanıtı aldı; 7 günün en az 3'ünde 5+ cihaza yönetim portundan bağlandı | Yanal hareket, ağ süpürme |
+| Envanter ya da izleme sunucusu | 7 günün en az 5'inde 10+ cihazı yönetim portlarından yokladı | Yanal hareket, ağ süpürme, port taraması |
+| DNS sunucusu | En az 5 yerel cihaz DNS yanıtı aldı | 53 portundaki ağ süpürme |
+
+Cihaz adı kanıt sayılmaz, çünkü taklit edilebilir. Son günkü bağlantı sayısı önceki günlerin en yükseğinin iki katını aşarsa ya da adresin ele geçirilmiş cihaz, düzenli bağlantı, tehdit listesi, DNS tüneli, parola denemesi, izleme listesi veya engellenmemiş saldırı kaydı varsa öneri yapılmaz. Ölçüm adres başına bir saat saklanır.
 
 Adresi FortiGate'te engellemek için [Engelleme](#engelleme) sayfası kullanılır.
 

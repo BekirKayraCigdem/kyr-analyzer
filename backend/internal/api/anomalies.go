@@ -18,6 +18,7 @@ import (
 type AnomalyEngine interface {
 	Scan(ctx context.Context) error
 	Status(ctx context.Context) anomaly.Status
+	Suggest(ctx context.Context) ([]anomaly.Suggestion, error)
 	SetStatus(ctx context.Context, id, status, note, by string) (store.Anomaly, error)
 }
 
@@ -84,6 +85,44 @@ func (s *server) anomalyReady(w http.ResponseWriter) bool {
 		return false
 	}
 	return true
+}
+
+type suggestKindJSON struct {
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
+}
+
+type suggestionJSON struct {
+	Entity  string            `json:"entity"`
+	Role    string            `json:"role"`
+	Kinds   []suggestKindJSON `json:"kinds"`
+	Days    int               `json:"days"`
+	Targets uint64            `json:"targets"`
+	Clients uint64            `json:"clients"`
+	Last    int64             `json:"last"`
+}
+
+// anomalySuggestions normal işini yaptığı anlaşılan sunucular için istisna önerilerini verir.
+func (s *server) anomalySuggestions(w http.ResponseWriter, r *http.Request) {
+	if !s.anomalyReady(w) {
+		return
+	}
+	ctx, cancel := s.ctx(r)
+	defer cancel()
+	list, err := s.Anomalies.Suggest(ctx)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]suggestionJSON, 0, len(list))
+	for _, x := range list {
+		k := make([]suggestKindJSON, 0, len(x.Kinds))
+		for _, y := range x.Kinds {
+			k = append(k, suggestKindJSON(y))
+		}
+		out = append(out, suggestionJSON{x.Entity, x.Role, k, x.Days, x.Targets, x.Clients, ms(x.Last)})
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: out})
 }
 
 func (s *server) anomaliesScan(w http.ResponseWriter, r *http.Request) {

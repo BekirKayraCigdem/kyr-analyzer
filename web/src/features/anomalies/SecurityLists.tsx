@@ -19,7 +19,7 @@ import { formatDateTime, formatInt } from "../../lib/format";
 import { KINDS, kindTitle, subject } from "./anomaly";
 
 export type ListType = "watch" | "exception";
-type Entry = { id: string; type: ListType; kind: string; devid: string; value: string; note: string; created_by: string; created_at: number };
+type Entry = { id: string; type: ListType | "no_suggest"; kind: string; devid: string; value: string; note: string; created_by: string; created_at: number };
 export const LIST_KEY = ["security-list"];
 
 // Sunucu gövdeyi 4 KB ile sınırlar; uzun yapıştırmalar parçalanır.
@@ -44,7 +44,7 @@ function ListPanel({ type, rows, q, isAdmin }: { type: ListType; rows: Entry[]; 
   const [kind, setKind] = useState("");
   const [note, setNote] = useState("");
   const [removing, setRemoving] = useState<Entry | null>(null);
-  const refresh = () => qc.invalidateQueries({ queryKey: LIST_KEY });
+  const refresh = () => Promise.all([LIST_KEY, ["anomaly-suggestions"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
   const label = (e: Entry) => (e.value ? subject(e.kind, e.value) : t("lists.anyValue"));
   const add = useMutation({
     mutationFn: async () => {
@@ -112,7 +112,7 @@ function ListPanel({ type, rows, q, isAdmin }: { type: ListType; rows: Entry[]; 
               <TableRow key={e.id}>
                 <TableCell>
                   <div className="mono break-all text-sm">{label(e)}</div>
-                  {type === "exception" && <div className="text-xs text-muted">{[e.kind ? kindTitle(e.kind, t) : t("lists.anyKind"), e.devid].filter(Boolean).join(" · ")}</div>}
+                  {type === "exception" && <div className="text-xs text-muted">{[e.type === "no_suggest" ? t("lists.noSuggest") : e.kind ? kindTitle(e.kind, t) : t("lists.anyKind"), e.devid].filter(Boolean).join(" · ")}</div>}
                   {e.note && <div className="text-xs text-muted">{e.note}</div>}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-xs text-muted">
@@ -134,7 +134,7 @@ function ListPanel({ type, rows, q, isAdmin }: { type: ListType; rows: Entry[]; 
       {removing && (
         <ConfirmDialog
           title={t("lists.removeTitle")}
-          message={t(`lists.${type}.removeMsg`, { v: label(removing) })}
+          message={t(removing.type === "no_suggest" ? "lists.noSuggest.removeMsg" : `lists.${type}.removeMsg`, { v: label(removing) })}
           confirmLabel={t("common.delete")}
           onClose={() => setRemoving(null)}
           onConfirm={() => {
@@ -152,7 +152,7 @@ export function SecurityLists({ isAdmin }: { isAdmin: boolean }) {
   const rows = q.data?.data ?? [];
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
-      {(["watch", "exception"] as const).map((type) => <ListPanel key={type} type={type} rows={rows.filter((r) => r.type === type)} q={q} isAdmin={isAdmin} />)}
+      {(["watch", "exception"] as const).map((type) => <ListPanel key={type} type={type} rows={rows.filter((r) => r.type === type || (type === "exception" && r.type === "no_suggest"))} q={q} isAdmin={isAdmin} />)}
     </div>
   );
 }

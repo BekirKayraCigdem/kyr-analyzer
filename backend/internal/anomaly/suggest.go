@@ -1,0 +1,207 @@
+package anomaly
+
+import (
+	"context"
+	"net/netip"
+	"slices"
+	"sort"
+	"time"
+
+	"kyr-analyzer/backend/internal/store"
+)
+
+// Normal davranışı bazı bulgulara benzeyen sunucu rolleri.
+const (
+	RoleDC      = "dc"      // etki alanı sunucusu: cihazlar ona Kerberos ve LDAP ile bağlanır
+	RoleScanner = "scanner" // envanter ya da izleme sunucusu: her gün çok sayıda cihazı yoklar
+	RoleDNS     = "dns"     // DNS sunucusu: dışarıda çok sayıda DNS sunucusuna sorar
+)
+
+const (
+	suggestSpan    = 7 * 24 * time.Hour
+	suggestHosts   = 50
+	traitTTL       = time.Hour
+	roleClients    = 5  // rol için en az bu kadar yerel istemci
+	scannerTargets = 10 // günde en az bu kadar cihaz yoklanmalı
+	scannerDays    = 5  // 7 günün en az bu kadarında
+	dcTargets      = 5
+	dcDays         = 3
+)
+
+// blockers varken öneri yapılmaz: ele geçirilmiş bir sunucu da her gün tarama yapabilir.
+var blockers = map[string]bool{Compromised: true, ThreatPassed: true, Beacon: true, DNSTunnel: true, WatchlistHit: true, IntelContact: true, BruteForce: true}
+
+// SuggestKind susturulması önerilen tür ve son günlerdeki kayıt sayısıdır.
+type SuggestKind struct {
+	Kind  string
+	Count int
+}
+
+// Suggestion normal görünen bir sunucu için istisna önerisidir. Kendiliğinden uygulanmaz.
+type Suggestion struct {
+	Entity, Role string
+	Kinds        []SuggestKind
+	Days         int    // davranışın görüldüğü gün sayısı (son 7 günde)
+	Targets      uint64 // bir günde yoklanan en çok cihaz
+	Clients      uint64 // role özgü servise bağlanan yerel cihaz
+	Last         time.Time
+}
+
+type traitEntry struct {
+	t  store.HostTraits
+	at time.Time
+}
+
+// roleOf rolü yalnız ölçülen davranıştan çıkarır; cihaz adı kanıt sayılmaz çünkü taklit edilebilir.
+func roleOf(t store.HostTraits) (role string, days int, clients uint64) {
+	over := func(min uint64) (n int) {
+		for _, x := range t.Targets {
+			if x >= min {
+				n++
+			}
+		}
+		return n
+	}
+	if c := min(t.Kerberos, t.LDAP); c >= roleClients && over(dcTargets) >= dcDays {
+		return RoleDC, over(dcTargets), c
+	}
+	if n := over(scannerTargets); n >= scannerDays {
+		return RoleScanner, n, 0
+	}
+	if t.DNS >= roleClients {
+		return RoleDNS, 0, t.DNS
+	}
+	return "", 0, 0
+}
+
+// surged son günün önceki günlere göre belirgin arttığını söyler: alışılmış davranış değildir.
+func surged(targets []uint64) bool {
+	return len(targets) > 1 && targets[0] > 2*max(slices.Max(targets[1:]), dcTargets)
+}
+
+func roleCovers(role string, a store.Anomaly) bool {
+	switch a.Kind {
+	case Lateral:
+		return role == RoleDC || role == RoleScanner
+	case HostSweep:
+		return role == RoleDC || role == RoleScanner || role == RoleDNS && detailText(a, "target") == "53"
+	case PortScan:
+		return role == RoleScanner
+	}
+	return false
+}
+
+// Suggest son günlerin kayıtlarından, normal işini yaptığı anlaşılan sunucular için istisna önerir.
+func (e *Engine) Suggest(ctx context.Context) ([]Suggestion, error) {
+	now := e.now().UTC()
+	var rules []store.SecurityItem
+	if e.Rules != nil {
+		var err error
+		if rules, err = e.Rules(ctx); err != nil {
+			return nil, err
+		}
+	}
+	quiet := map[string]bool{}
+	for _, r := range rules {
+		if r.Type == NoSuggest {
+			quiet[r.Value] = true
+		}
+	}
+	list, err := e.src.Anomalies(ctx, now.Add(-suggestSpan), now.Add(time.Minute), nil, 5000)
+	if err != nil {
+		return nil, err
+	}
+	by := map[string][]store.Anomaly{}
+	var hosts []string
+	for _, a := range list {
+		if blockers[a.Kind] && a.Status != Dismissed && !(a.Kind == IntelContact && a.Severity == Low) {
+			// Dış kaynaklı bulguda konu saldırgan, hedef ise yerel cihaz olabilir: ikisi de işaretlenir.
+			for _, v := range []string{a.Entity, detailText(a, "source"), detailText(a, "peer")} {
+				quiet[v] = true
+			}
+			continue
+		}
+		if a.Kind != Lateral && a.Kind != HostSweep && a.Kind != PortScan || a.Status == Dismissed || excepted(rules, a.Kind, a.Devid, a.Entity) {
+			continue
+		}
+		if ip, err := netip.ParseAddr(a.Entity); err != nil || !ip.Unmap().IsPrivate() {
+			continue
+		}
+		if by[a.Entity] == nil {
+			hosts = append(hosts, a.Entity)
+		}
+		by[a.Entity] = append(by[a.Entity], a)
+	}
+	hosts = slices.DeleteFunc(hosts, func(h string) bool { return quiet[h] })
+	sort.SliceStable(hosts, func(i, j int) bool { return len(by[hosts[i]]) > len(by[hosts[j]]) })
+	hosts = hosts[:min(len(hosts), suggestHosts)]
+	traits, err := e.traitsOf(ctx, hosts, now)
+	if err != nil {
+		return nil, err
+	}
+	out := []Suggestion{}
+	for _, h := range hosts {
+		t := traits[h]
+		role, days, clients := roleOf(t)
+		if role == "" || surged(t.Targets) {
+			continue
+		}
+		s := Suggestion{Entity: h, Role: role, Days: days, Clients: clients}
+		if len(t.Targets) > 0 {
+			s.Targets = slices.Max(t.Targets)
+		}
+		n := map[string]int{}
+		for _, a := range by[h] {
+			if roleCovers(role, a) {
+				n[a.Kind]++
+				if a.LastSeen.After(s.Last) {
+					s.Last = a.LastSeen
+				}
+			}
+		}
+		for _, k := range []string{Lateral, HostSweep, PortScan} {
+			if n[k] > 0 {
+				s.Kinds = append(s.Kinds, SuggestKind{k, n[k]})
+			}
+		}
+		if len(s.Kinds) > 0 {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// traitsOf günlük davranışı okur. Ham log taraması pahalıdır, sonuç adres başına bir saat saklanır.
+func (e *Engine) traitsOf(ctx context.Context, hosts []string, now time.Time) (map[string]store.HostTraits, error) {
+	e.traitMu.Lock()
+	defer e.traitMu.Unlock()
+	out := map[string]store.HostTraits{}
+	var ask []string
+	for h, c := range e.traits {
+		if now.Sub(c.at) >= traitTTL {
+			delete(e.traits, h)
+		}
+	}
+	for _, h := range hosts {
+		if c, ok := e.traits[h]; ok {
+			out[h] = c.t
+		} else {
+			ask = append(ask, h)
+		}
+	}
+	if len(ask) == 0 {
+		return out, nil
+	}
+	got, err := e.src.HostTraits(ctx, ask, now)
+	if err != nil {
+		return nil, err
+	}
+	if e.traits == nil {
+		e.traits = map[string]traitEntry{}
+	}
+	for _, h := range ask {
+		out[h] = got[h]
+		e.traits[h] = traitEntry{got[h], now}
+	}
+	return out, nil
+}

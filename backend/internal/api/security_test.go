@@ -87,18 +87,21 @@ func TestSecurityList(t *testing.T) {
 	if w := e.do("POST", path, js, `{"type":"exception","kind":"port_scan","devid":"FG1","values":["10.0.0.0/24"]}`, ck); w.Code != 201 {
 		t.Errorf("istisna: %d %s", w.Code, w.Body)
 	}
-	for _, b := range []string{`{"type":"watch"}`, `{"type":"watch","values":["1.1.1.1","abc"]}`, `{"type":"exception"}`, `{"type":"exception","kind":"yok"}`, `{"type":"x"}`} {
+	if w := e.do("POST", path, js, `{"type":"no_suggest","kind":"port_scan","values":["::ffff:10.0.0.1"]}`, ck); w.Code != 201 || m.items[3].Value != "10.0.0.1" || m.items[3].Kind != "" {
+		t.Errorf("önerme kaydı: %d %+v", w.Code, m.items)
+	}
+	for _, b := range []string{`{"type":"no_suggest"}`, `{"type":"no_suggest","values":["10.0.0.0/8"]}`, `{"type":"watch"}`, `{"type":"watch","values":["1.1.1.1","abc"]}`, `{"type":"exception"}`, `{"type":"exception","kind":"yok"}`, `{"type":"x"}`} {
 		if w := e.do("POST", path, js, b, ck); w.Code != 400 {
 			t.Errorf("%s: %d", b, w.Code)
 		}
 	}
-	if len(m.items) != 3 {
+	if len(m.items) != 4 {
 		t.Errorf("hatalı istek kayıt bıraktı: %+v", m.items)
 	}
 	if w := e.do("GET", path, "", "", ck); !strings.Contains(w.Body.String(), `"value":"10.0.0.0/24"`) {
 		t.Errorf("liste: %s", w.Body)
 	}
-	if w := e.do("DELETE", path+"/"+m.items[0].ID, "", "", ck); w.Code != 204 || len(m.items) != 2 {
+	if w := e.do("DELETE", path+"/"+m.items[0].ID, "", "", ck); w.Code != 204 || len(m.items) != 3 {
 		t.Errorf("sil: %d", w.Code)
 	}
 	if w := e.do("DELETE", path+"/yok", "", "", ck); w.Code != 404 {
@@ -106,6 +109,23 @@ func TestSecurityList(t *testing.T) {
 	}
 	viewer := e.loginAs(t, "izle", "dogru")
 	if w := e.do("POST", path, js, `{"type":"watch","values":["1.2.3.4"]}`, viewer); w.Code != 403 {
+		t.Errorf("izleyici: %d", w.Code)
+	}
+}
+
+func TestAnomalySuggestions(t *testing.T) {
+	const path = "/api/anomalies/suggestions"
+	e := newEnv(t)
+	ck := e.login(t)
+	if w := e.do("GET", path, "", "", ck); w.Code != 503 {
+		t.Errorf("motorsuz: %d", w.Code)
+	}
+	e.anom = &fakeAnom{}
+	e.rebuild()
+	if w := e.do("GET", path, "", "", ck); w.Code != 200 || !strings.Contains(w.Body.String(), `{"entity":"10.0.0.1","role":"dc","kinds":[{"kind":"lateral_movement","count":2}],"days":6,"targets":60,"clients":43,"last":5000}`) {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", path, "", "", e.loginAs(t, "izle", "dogru")); w.Code != 403 {
 		t.Errorf("izleyici: %d", w.Code)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -248,5 +249,42 @@ func TestIntelContactSessions(t *testing.T) {
 	f.Devids = []string{"YOK"}
 	if got := run(f, true); len(got) != 0 {
 		t.Errorf("cihaz süzgeci: %v", got)
+	}
+}
+
+func TestHostTraits(t *testing.T) {
+	conn, ctx := migrated(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	var logs []model.Log
+	add := func(ago time.Duration, src, dst, act string, port uint16, rcvd uint64) {
+		ts := now.Add(-ago)
+		logs = append(logs, model.Log{Ts: ts, ReceivedAt: ts, DevID: "FG1", Type: "traffic", Subtype: "forward", Action: act, Proto: 6, DstPort: port, RcvdByte: rcvd,
+			SrcIP: netip.MustParseAddr(src), DstIP: netip.MustParseAddr(dst)})
+	}
+	for i := range 4 {
+		add(time.Hour, "10.0.0.1", fmt.Sprintf("10.1.0.%d", i+1), "close", 445, 9)
+		add(time.Hour, fmt.Sprintf("10.2.0.%d", i+1), "10.0.0.1", "server-rst", 88, 900)
+	}
+	add(time.Hour, "10.0.0.1", "10.1.0.1", "close", 135, 9)     // aynı cihaz
+	add(time.Hour, "10.0.0.1", "10.1.0.9", "close", 443, 9)     // yönetim portu değil
+	add(time.Hour, "10.0.0.1", "8.8.8.8", "close", 445, 9)      // dış adres
+	add(25*time.Hour, "10.0.0.1", "10.1.0.1", "close", 445, 9)  // dün
+	add(200*time.Hour, "10.0.0.1", "10.1.0.1", "close", 445, 9) // aralık dışı
+	add(time.Hour, "10.2.0.1", "10.0.0.1", "close", 389, 900)
+	add(time.Hour, "10.2.0.2", "10.0.0.1", "server-rst", 389, 44) // yalnız RST
+	add(time.Hour, "10.2.0.3", "10.0.0.1", "deny", 53, 90)
+	add(30*time.Hour, "10.2.0.4", "10.0.0.1", "accept", 53, 90)
+	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewReader(conn).HostTraits(ctx, []string{"10.0.0.1", "10.9.9.9", "bozuk'"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := got["10.0.0.1"]; len(got) != 1 || !slices.Equal(x.Targets, []uint64{4, 1, 0, 0, 0, 0, 0}) || x.Kerberos != 4 || x.LDAP != 1 || x.DNS != 0 {
+		t.Errorf("%+v", got)
+	}
+	if got, err := NewReader(conn).HostTraits(ctx, nil, now); err != nil || len(got) != 0 {
+		t.Errorf("boş: %v %v", got, err)
 	}
 }

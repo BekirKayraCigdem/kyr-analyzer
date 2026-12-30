@@ -32,6 +32,7 @@ import { AnomalySheet } from "./AnomalySheet";
 import { Entities } from "./Entities";
 import { TACTICS, tacticKey, techniqueOf, type Tactic } from "./mitre";
 import { SecurityLists } from "./SecurityLists";
+import { Suggestions } from "./Suggestions";
 
 type View = "active" | "closed" | "all";
 const PAGE_TABS = ["findings", "entities", "lists"] as const;
@@ -124,6 +125,7 @@ export function AnomaliesPage() {
           {PAGE_TABS.map((x) => <TabsTrigger key={x} value={x}>{t(`anom.tab.${x}`)}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="findings" className="grid gap-4">
+          {isAdmin && data?.enabled && <Suggestions />}
           <section aria-label={t("mitre.title")} className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2">
             {TACTICS.map((x) => {
               const n = active.filter((a) => techniqueOf(a.kind)?.tactic === x).length;
