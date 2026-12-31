@@ -165,6 +165,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/vpn/fails` | Başarısız VPN girişleri: toplam, zaman serisi, kullanıcı adına, adrese ve ülkeye göre (en çok 50'şer) |
 | `GET /api/accounts` | VPN'e ya da güvenlik duvarının yönetimine giren hesaplar, giriş ve hatalı giriş sayıları, ülkeler, risk puanı ve açık bulgular (`days`: 7, 30 ya da 90; `devid`) |
 | `GET /api/accounts/logins` | Tek hesabın (`user`) saatlik girişleri (en çok 200, yeniden eskiye) ve yerel saate göre giriş yapılan gün sayıları (`hours`) |
+| `GET /api/posture` | Güvenlik puanı: düzey, alanların ve nedenlerin düşürdüğü puan, güvenlik duvarı başına puan, günlük geçmiş (`days`: 30 ya da 90; `devid`) |
 | `GET /api/uploads` | Yerel ağdan internete gönderilen veri: toplam, günlük, gönderim yolu, cihazlar ve hedef kurumlar (en çok 500'er), önceki eşit dönemle (`days`: 7, 30 ya da 90; `devid`) |
 | `GET /api/uploads/detail` | Tek cihazın (`ip`) günlük gönderimi ve hedefleri (en çok 50) |
 | `GET /api/uploads/files` | Dışarıya gönderilen ya da engellenen dosyaların DLP, dosya süzgeci ve uygulama denetimi kayıtları (en çok 500, yeniden eskiye; isteğe bağlı `ip`) |
@@ -489,6 +490,19 @@ VPN'e ve güvenlik duvarının yönetimine giren hesapları, giriş alışkanlı
 - **Uzaklık:** GeoIP verisi yalnız ülkeyi verir. Uzaklık, ülkelerin başlıca şehirleri arasındaki en kısa mesafedir (`backend/internal/anomaly/countries.go`), yaklaşıktır. Aynı ülke içindeki uzak girişler görülmez; başka bir VPN'in ya da mobil hattın çıkış adresi yanlış alarm verebilir.
 - **Saat:** `DEVICE_DEFAULT_TZ` dilimine göredir.
 - İstisnaya hesap adı ya da adres yazılabilir; adres yazılırsa o adresten girişler bu üç uyarıda sayılmaz.
+
+## Güvenlik durumu
+
+Ağın durumunu 0-100 arası tek puanda toplar ve puanı neyin düşürdüğünü gösterir (`backend/internal/posture`). Yeni bir tespit yapmaz, öteki sayfaların bulgularını birleştirir.
+
+- **Hesap:** puan 100'den başlar. Her alanın düşürebileceği puan sınırlıdır: saldırı belirtileri 30, hesaplar 20, dışa açık servisler 15, veri sızıntısı 15, kurallar 10, cihazlar 10.
+- **Ağırlık:** kritik 40, yüksek 20, orta 8, düşük 3. Aynı türden bulgular birleşir ve sayıyla logaritmik ağırlaşır. Alanın kaybı `pay × (1 − e^(−toplam/40))` olur.
+- **Az etkileyenler:** kayıt, engelleme ve saldırı sayısı artışı ile ilk kez görülen tehdit ve ülke, önemi ne olursa olsun en çok orta ağırlıkta sayılır.
+- **Veri:** açık ve üstlenilmiş anomaliler, son 7 günün dışa açık servisleri, son 30 günün geniş ve kullanılmayan kuralları (incelendi işareti olanlar hariç), 30 dakikadan uzun süredir susan cihazlar. Engellenmiş ya da hiç kayıt göndermemiş cihazlar sayılmaz.
+- **İki kez sayılmayanlar:** `new_exposure` bulgusu (servisin kendisi sayılır) ve susan cihazın `log_drop` bulgusu.
+- **Düzey:** 85 ve üstü iyi, 65-84 geliştirilmeli, 40-64 riskli, altı kritik. Açık kritik bulgu varken düzey en iyi "riskli" olur.
+- **Geçmiş:** `posture_1d` tablosunda (migration 0039) toplam ve cihaz başına günde bir puan, 400 gün saklanır. Yarım saatte bir yazılır, günün sonuncusu kalır; gün `DEVICE_DEFAULT_TZ` dilimine göredir. Kurulumdan önceki günler hesaplanmaz.
+- Servis ve kural özetleri 5 dakika önbellekte tutulur. Anomali taraması kapalıysa puan yalnız servis, kural ve cihazlara bakar; sayfa bunu yazar.
 
 ## Veri sızıntısı
 

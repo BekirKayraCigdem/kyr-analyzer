@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"kyr-analyzer/backend/internal/posture"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
@@ -50,17 +51,6 @@ type exposedJSON struct {
 	Last          int64           `json:"last"`
 }
 
-// exposedRisk: yanıt veren hassas servis ya da engellenmeyen saldırı yüksek; yalnız biri eksikse orta.
-func exposedRisk(s store.ExposedService, group string) string {
-	switch {
-	case s.AttacksPassed > 0 || group != "" && s.Answered > 0:
-		return "high"
-	case s.Attacks > 0 || group != "":
-		return "medium"
-	}
-	return "low"
-}
-
 // exposed internetten ulaşılabilen servisleri verir; sayılar son `days` gün içindir.
 func (s *server) exposed(w http.ResponseWriter, r *http.Request) {
 	v := r.URL.Query()
@@ -86,7 +76,7 @@ func (s *server) exposed(w http.ResponseWriter, r *http.Request) {
 		group := store.PortRisk(x.Port)
 		j := exposedJSON{Devid: x.Devid, VD: x.VD, Local: x.Local, IP: x.IP, Port: x.Port, Proto: map[uint8]string{6: "tcp", 17: "udp"}[x.Proto], Ports: x.Ports, Public: orEmpty(x.Public), Services: orEmpty(x.Services),
 			Apps: orEmpty(x.Apps), Policies: []exposedPolicy{}, Countries: orEmpty(x.Countries), Sessions: x.Sessions, Answered: x.Answered, Bytes: x.Sent + x.Rcvd, Srcs: x.Srcs, Attacks: x.Attacks, AttacksPassed: x.AttacksPassed,
-			Signatures: orEmpty(x.Signatures), Group: group, Risk: exposedRisk(x, group), First: ms(x.First), Last: ms(x.Last)}
+			Signatures: orEmpty(x.Signatures), Group: group, Risk: posture.ExposedRisk(x, group), First: ms(x.First), Last: ms(x.Last)}
 		for _, p := range x.Policies {
 			id, name, _ := strings.Cut(p, "|")
 			n, _ := strconv.ParseUint(id, 10, 32)

@@ -164,6 +164,8 @@ const TR_FROM_EN: Record<string, string> = {
   "scan already running": "Tarama zaten sürüyor",
   "anomaly not found": "Anomali bulunamadı",
   "Anomaly engine unavailable": "Anomali motoru kullanılamıyor",
+  "Security score unavailable": "Güvenlik puanı kullanılamıyor",
+  "days must be 30 or 90": "Dönem 30 ya da 90 gün olmalı",
   "Incidents unavailable": "Olaylar kullanılamıyor",
   "incident not found": "Olay bulunamadı",
   "invalid audit filter": "Geçersiz işlem kaydı süzgeci",

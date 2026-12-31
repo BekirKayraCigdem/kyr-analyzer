@@ -28,6 +28,7 @@ import (
 	"kyr-analyzer/backend/internal/incident"
 	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/posture"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/report"
 	"kyr-analyzer/backend/internal/retention"
@@ -149,6 +150,7 @@ type env struct {
 	marks   PolicyMarks
 	reports *report.Service
 	intel   *intel.Service
+	posture *posture.Service
 	h       http.Handler
 	fs      *fakeStore
 	set     *fakeSettings
@@ -232,6 +234,7 @@ func (e *env) rebuild() {
 		SecurityList: e.sec,
 		PolicyMarks:  e.marks,
 		Intel:        e.intel,
+		Posture:      e.posture,
 		Now:          now,
 		QueryTimeout: qt,
 		Ready:        func() bool { return e.ready },

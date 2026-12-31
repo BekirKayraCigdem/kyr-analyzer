@@ -48,8 +48,8 @@ export function AnomaliesPage() {
   const [view, setView] = useState<View>("active");
   const [selected, setSelected] = useState<string | null>(null);
   const [tactic, setTactic] = useState<Tactic | null>(null);
-  const [search, setSearch] = useState("");
   const [params, setParams] = useSearchParams();
+  const [search, setSearch] = useState(params.get("q") ?? "");
   const tab = PAGE_TABS.find((x) => x === params.get("tab")) ?? "findings";
   const setTab = (v: string) =>
     setParams((p) => {

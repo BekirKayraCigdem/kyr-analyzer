@@ -24,6 +24,7 @@ import (
 	"kyr-analyzer/backend/internal/incident"
 	"kyr-analyzer/backend/internal/intel"
 	"kyr-analyzer/backend/internal/model"
+	"kyr-analyzer/backend/internal/posture"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/report"
 	"kyr-analyzer/backend/internal/retention"
@@ -105,6 +106,7 @@ type Options struct {
 	Incidents    *incident.Engine   // nil ise olay uçları 503 verir
 	SecurityList SecurityList       // nil ise izleme listesi ve istisna uçları 503 verir
 	PolicyMarks  PolicyMarks        // nil ise kural işaretleme ucu 503 verir
+	Posture      *posture.Service   // nil ise güvenlik durumu ucu 503 verir
 	Bans         *ban.Engine        // nil ise engelleme uçları 503 verir
 	TZ           string             // giriş saatlerinin dilimi (DEVICE_DEFAULT_TZ); boşsa UTC
 	Directory    *directory.Service // nil ise dizin uçları 503 verir, adlar boş kalır
@@ -208,6 +210,7 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/uploads", hf(s.uploads), authed)
 	route("GET", "/api/uploads/detail", hf(s.uploadDetail), authed)
 	route("GET", "/api/uploads/files", hf(s.uploadFiles), authed)
+	route("GET", "/api/posture", hf(s.postureGet), authed)
 	route("GET", "/api/exposed", hf(s.exposed), authed)
 	route("GET", "/api/policies", hf(s.policies), authed)
 	route("POST", "/api/policies/mark", hf(s.policyMark), adminOnly)

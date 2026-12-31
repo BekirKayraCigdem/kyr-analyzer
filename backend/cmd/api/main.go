@@ -30,6 +30,7 @@ import (
 	"kyr-analyzer/backend/internal/geoip"
 	"kyr-analyzer/backend/internal/incident"
 	"kyr-analyzer/backend/internal/intel"
+	"kyr-analyzer/backend/internal/posture"
 	"kyr-analyzer/backend/internal/report"
 	"kyr-analyzer/backend/internal/retention"
 	"kyr-analyzer/backend/internal/settings"
@@ -229,12 +230,16 @@ func run(log *slog.Logger) error {
 		}}
 	go reports.Run(sigCtx, ready.Load)
 
+	marks := store.NewPolicyMarkStore(wconn)
+	post := &posture.Service{Src: reader, Hist: store.NewPostureStore(wconn), Marks: marks.List, Loc: loc, Now: time.Now, Log: log}
+	go post.Run(sigCtx, ready.Load)
+
 	auditLog := &audit.Log{Store: store.NewAuditStore(wconn, conn), Log: log}
 	go auditLog.Run(sigCtx)
 	handler := api.NewRouter(api.Options{
 		Audit: auditLog, TZ: cfg.ReportTZ,
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
-		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, Incidents: incidents, SecurityList: secList, PolicyMarks: store.NewPolicyMarkStore(wconn), Bans: bans, Directory: dir, Reports: reports, Intel: feeds,
+		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, Incidents: incidents, SecurityList: secList, PolicyMarks: marks, Posture: post, Bans: bans, Directory: dir, Reports: reports, Intel: feeds,
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,
 		QueryTimeout: cfg.QueryTimeout, Ready: ready.Load,
 	})

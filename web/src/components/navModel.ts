@@ -17,6 +17,7 @@ import {
   ScrollText,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Siren,
   Upload,
   UserRoundCheck,
@@ -46,6 +47,7 @@ export const GROUPS: Group[] = [
     items: [
       { key: "overview", to: "/", label: "nav.overview", icon: LayoutDashboard, end: true },
       { key: "board", to: "/panel", label: "nav.board", icon: LayoutGrid },
+      { key: "posture", to: "/posture", label: "nav.posture", icon: ShieldCheck },
       { key: "logs", to: "/logs", label: "nav.logs", icon: ScrollText, subs: LOG_TABS.map((t) => ({ id: t.id, label: `nav.logtab.${t.id}` as TKey })) },
       { key: "threats", to: "/threats", label: "nav.threats", icon: ShieldAlert },
       { key: "incidents", to: "/incidents", label: "nav.incidents", icon: Siren },

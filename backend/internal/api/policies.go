@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"kyr-analyzer/backend/internal/auth"
+	"kyr-analyzer/backend/internal/posture"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
@@ -21,20 +22,7 @@ type PolicyMarks interface {
 
 var _ PolicyMarks = (*store.PolicyMarkStore)(nil)
 
-// Kural bulguları.
-const (
-	policyUnused = "unused" // dönem boyunca hiç kayıt yok
-	policyBroad  = "broad"  // çok sayıda farklı hedefe ve porta izin veriyor
-	policyLow    = "low"    // dönemde çok az kullanılmış
-)
-
-const (
-	day = 24 * time.Hour
-	// Geniş: tek bir servise ait kural bu kadar farklı port görmez.
-	broadPorts, broadDsts = 50, 20
-	lowDays, lowSessions  = 3, 100
-	policyNew             = 14 * day // bundan yeni kural için "az kullanılan" denmez
-)
+const day = 24 * time.Hour
 
 var policyPeriods = []int{30, 60, 90, 180, 365}
 
@@ -67,37 +55,6 @@ type policyDeviceJSON struct {
 	Since int64  `json:"since"`
 	Last  int64  `json:"last"`
 	Days  int64  `json:"days"` // kural kaydı bulunan süre; dönemden kısaysa kullanılmayan kural söylenemez
-}
-
-// span cihazda görülen ilk ve son kural kaydıdır.
-type span struct{ first, last time.Time }
-
-// policySpans süreyi cihaza göre ölçer: susan bir cihazın bütün kuralları kullanılmıyor görünmesin.
-func policySpans(list []store.Policy) map[string]span {
-	out := map[string]span{}
-	for _, p := range list {
-		s, ok := out[p.Devid]
-		if !ok || p.First.Before(s.first) {
-			s.first = p.First
-		}
-		if p.Last.After(s.last) {
-			s.last = p.Last
-		}
-		out[p.Devid] = s
-	}
-	return out
-}
-
-func policyFinding(p store.Policy, dev span, period time.Duration) string {
-	switch {
-	case dev.last.Sub(p.Last) >= period:
-		return policyUnused
-	case p.Sessions > p.Blocked && p.Ports >= broadPorts && p.Dsts >= broadDsts:
-		return policyBroad
-	case p.Sessions > 0 && dev.last.Sub(p.First) >= policyNew && (p.Days <= lowDays || p.Sessions < lowSessions):
-		return policyLow
-	}
-	return ""
 }
 
 // policies kuralları bulgularıyla verir; kullanım sayıları son `days` gün içindir.
@@ -133,22 +90,22 @@ func (s *server) policies(w http.ResponseWriter, r *http.Request) {
 			marks[key{m.Devid, m.VD, m.Key}] = m
 		}
 	}
-	spans := policySpans(list)
+	spans := posture.PolicySpans(list)
 	out := make([]policyJSON, 0, len(list))
 	for _, p := range list {
 		d := spans[p.Devid]
-		j := policyJSON{Devid: p.Devid, VD: p.VD, Key: p.Key, ID: p.ID, Name: p.Name, Finding: policyFinding(p, d, period), Sessions: p.Sessions, Blocked: p.Blocked,
+		j := policyJSON{Devid: p.Devid, VD: p.VD, Key: p.Key, ID: p.ID, Name: p.Name, Finding: posture.PolicyFinding(p, d, period), Sessions: p.Sessions, Blocked: p.Blocked,
 			Bytes: p.Sent + p.Rcvd, Days: p.Days, Srcs: p.Srcs, Dsts: p.Dsts, Ports: p.Ports, Services: orEmpty(p.Services), SrcIfs: orEmpty(p.SrcIfs), DstIfs: orEmpty(p.DstIfs),
-			First: ms(p.First), Last: ms(p.Last), Idle: int64(d.last.Sub(p.Last) / day)}
+			First: ms(p.First), Last: ms(p.Last), Idle: int64(d.Last.Sub(p.Last) / day)}
 		// İşaretten sonra yeniden kullanılıp yine duran kural yeni bir bulgudur.
-		if m, ok := marks[key{p.Devid, p.VD, p.Key}]; ok && j.Finding != "" && m.Finding == j.Finding && (j.Finding != policyUnused || !p.Last.After(m.At)) {
+		if m, ok := marks[key{p.Devid, p.VD, p.Key}]; ok && j.Finding != "" && m.Finding == j.Finding && (j.Finding != posture.PolicyUnused || !p.Last.After(m.At)) {
 			j.Done, j.DoneBy = ms(m.At), m.By
 		}
 		out = append(out, j)
 	}
 	devs := make([]policyDeviceJSON, 0, len(spans))
 	for id, d := range spans {
-		devs = append(devs, policyDeviceJSON{id, ms(d.first), ms(d.last), int64(d.last.Sub(d.first) / day)})
+		devs = append(devs, policyDeviceJSON{id, ms(d.First), ms(d.Last), int64(d.Last.Sub(d.First) / day)})
 	}
 	slices.SortFunc(devs, func(a, b policyDeviceJSON) int { return strings.Compare(a.Devid, b.Devid) })
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"days": days, "devices": devs, "policies": out}})
@@ -177,7 +134,7 @@ func (s *server) policyMark(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if !slices.Contains([]string{policyUnused, policyBroad, policyLow}, body.Finding) {
+	if !slices.Contains([]string{posture.PolicyUnused, posture.PolicyBroad, posture.PolicyLow}, body.Finding) {
 		writeError(w, http.StatusBadRequest, "unknown policy finding")
 		return
 	}
