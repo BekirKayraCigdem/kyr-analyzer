@@ -62,6 +62,8 @@ type Source interface {
 	LoginFails(ctx context.Context, from, to time.Time, min int) ([]store.LoginFail, error)
 	NewAdminSources(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	NewCountries(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
+	LoginTrail(ctx context.Context, from, to time.Time) ([]store.Login, error)
+	LoginHabits(ctx context.Context, users []string, from, to time.Time, tz string) (map[string]store.LoginHabit, error)
 	NewExposed(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	NewThreats(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	Resources(ctx context.Context, from, to time.Time) ([]store.Resource, error)
@@ -101,6 +103,7 @@ func (f Finding) detailsJSON() string {
 
 // Limits duyarlılığa göre eşikler ve taramada kullanılan listelerdir.
 type Limits struct {
+	tz               string // giriş saatlerinin yorumlandığı dilim
 	watch            watchlist
 	intel            *intel.Set
 	skip             func(kind, devid, value string) bool // listedeki değer için istisna var mı
@@ -400,6 +403,7 @@ var detectors = []detector{
 		return scans(HostSweep, s, l.Scan), err
 	}},
 	{[]string{BruteForce}, logins},
+	{[]string{ImpossibleTravel, LoginCountry, OddHour}, accounts},
 	freshDetector(NewAdminSource, func(s Source) func(context.Context, time.Time, time.Time, time.Time) ([]store.Fresh, error) {
 		return s.NewAdminSources
 	},

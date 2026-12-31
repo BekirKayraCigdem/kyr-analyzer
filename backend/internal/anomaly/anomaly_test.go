@@ -18,6 +18,8 @@ type fakeSrc struct {
 	fails      []store.LoginFail
 	countries  []store.Fresh
 	err        error
+	trail      []store.Login
+	habits     map[string]store.LoginHabit
 	sig        map[string][]store.Signal // Compromised, Unblocked, Lateral, DNS, Config, Beacons, Watch
 	intel      []store.IntelContact
 	records    []store.Anomaly
@@ -70,6 +72,12 @@ func (f *fakeSrc) HostSweeps(context.Context, time.Time, time.Time, int) ([]stor
 }
 func (f *fakeSrc) LoginFails(context.Context, time.Time, time.Time, int) ([]store.LoginFail, error) {
 	return f.fails, nil
+}
+func (f *fakeSrc) LoginTrail(context.Context, time.Time, time.Time) ([]store.Login, error) {
+	return f.trail, nil
+}
+func (f *fakeSrc) LoginHabits(context.Context, []string, time.Time, time.Time, string) (map[string]store.LoginHabit, error) {
+	return f.habits, nil
 }
 func (f *fakeSrc) NewExposed(context.Context, time.Time, time.Time, time.Time) ([]store.Fresh, error) {
 	return f.exposed, nil

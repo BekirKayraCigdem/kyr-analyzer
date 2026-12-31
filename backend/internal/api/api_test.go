@@ -40,6 +40,7 @@ type fakeStore struct {
 	anomalies   []store.Anomaly
 	gotIPs      []string
 	webQ        []store.WebQuery
+	loginUser   string
 	exposedFrom time.Time
 	changeQ     store.ChangeQuery
 	totalsF     []query.Filter

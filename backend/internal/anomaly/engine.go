@@ -64,6 +64,7 @@ type Status struct {
 
 // Engine dedektörleri çalıştırır ve sonuçları depoya işler.
 type Engine struct {
+	TZ   string // DEVICE_DEFAULT_TZ; boşsa UTC
 	src  Source
 	st   Store
 	opts func(context.Context) Options
@@ -188,9 +189,10 @@ func (e *Engine) scanAt(ctx context.Context, at time.Time) error {
 		}
 	}
 	l.watch = watchOf(rules)
+	l.tz = e.TZ
+	l.skip = func(kind, devid, value string) bool { return exceptedValue(rules, kind, devid, value) }
 	if e.Intel != nil {
 		l.intel = e.Intel()
-		l.skip = func(kind, devid, value string) bool { return exceptedValue(rules, kind, devid, value) }
 	}
 	var found []Finding
 	failed := map[string]bool{}
@@ -215,7 +217,7 @@ func (e *Engine) scanAt(ctx context.Context, at time.Time) error {
 }
 
 func isFresh(kind string) bool {
-	return kind == NewAdminSource || kind == NewCountry || kind == NewThreat || kind == ConfigChange || kind == NewExposure
+	return kind == NewAdminSource || kind == NewCountry || kind == NewThreat || kind == ConfigChange || kind == NewExposure || kind == ImpossibleTravel || kind == LoginCountry || kind == OddHour
 }
 
 func anomalyKey(a store.Anomaly) string { return a.Kind + "|" + a.Devid + "|" + a.Entity }

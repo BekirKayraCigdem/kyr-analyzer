@@ -49,6 +49,7 @@ Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzg�
 | **Anomali tespiti** | 5 dakikada bir tarama: port taraması, parola denemesi, ağ içinde yayılma, olağan dışı veri gönderimi, düzenli dış bağlantı ve daha fazlası; MITRE ATT&CK ile eşlenir |
 | **Olaylar** | İlişkili bulgular zaman çizelgesi, sorumlu, notlar ve PDF ile tek olayda toplanır; saldırı tek yerden izlenir |
 | **Kural temizliği** | Loglara göre kullanılmayan, fazla geniş ve az kullanılan güvenlik duvarı kuralları; yalnız gösterir, güvenlik duvarını değiştirmez |
+| **Hesap güvenliği** | VPN'e ve güvenlik duvarının yönetimine giren hesaplar, ülkeleri, giriş saatleri ve risk puanları; iki uzak ülkeden, yeni ülkeden ya da alışılmadık saatte girişte uyarı |
 | **Dışa açık servisler** | İnternetten hangi sunucuya, hangi porttan ulaşılabildiği, kimlerin bağlandığı, gelen saldırılar ve yeni servis açılınca uyarı |
 | **Değişiklik geçmişi** | Güvenlik duvarında hangi kuralı, adresi, VPN'i ya da yönetici hesabını kimin değiştirdiği; eski ve yeni değerlerle |
 | **İşlem kaydı** | Kim giriş yaptı, hangi ayarı değiştirdi, neyi engelledi, yedeği kim indirdi; eski ve yeni değerlerle, 2 yıl saklanır |

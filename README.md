@@ -49,6 +49,7 @@ Later updates are installed from the **Update** page. If a new version does not 
 | **Anomaly detection** | A scan every 5 minutes finds port scans, brute force, lateral movement, unusual uploads, beaconing and more, mapped to MITRE ATT&CK |
 | **Incidents** | Related findings are grouped into one incident with a timeline, assignee, notes and a PDF, so an attack is followed in one place |
 | **Rule cleanup** | Firewall rules that are unused, too broad or rarely used, worked out from the logs; read only, nothing is changed on the firewall |
+| **Account security** | Accounts signing in to the VPN and firewall administration, their countries, hours and risk score, with alerts for sign-ins from two distant countries, a new country or an unusual hour |
 | **Exposed services** | Which servers and ports can be reached from the internet, who connects, attacks on them, and an alert when a new one opens |
 | **Change history** | Who changed which rule, address, VPN or admin account on the firewall, with old and new values |
 | **Audit log** | Who signed in, changed a setting, blocked an address or downloaded a backup, with old and new values; kept for 2 years |

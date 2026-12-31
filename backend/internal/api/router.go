@@ -42,6 +42,9 @@ type Store interface {
 	GetLog(ctx context.Context, id string) (map[string]any, bool, error)
 	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
 	Policies(ctx context.Context, from, now time.Time, devids []string) ([]store.Policy, error)
+	Accounts(ctx context.Context, from, now time.Time, devids []string) ([]store.Account, error)
+	AccountLogins(ctx context.Context, user string, from, now time.Time, devids []string, limit int) ([]store.Login, error)
+	LoginHabits(ctx context.Context, users []string, from, to time.Time, tz string) (map[string]store.LoginHabit, error)
 	Exposed(ctx context.Context, from, now time.Time, devids []string) ([]store.ExposedService, map[string]time.Time, error)
 	ConfigHistory(ctx context.Context, q store.ChangeQuery) ([]store.ConfigChange, error)
 	ConfigTotals(ctx context.Context, q store.ChangeQuery) (store.ChangeTotals, error)
@@ -100,6 +103,7 @@ type Options struct {
 	SecurityList SecurityList       // nil ise izleme listesi ve istisna uçları 503 verir
 	PolicyMarks  PolicyMarks        // nil ise kural işaretleme ucu 503 verir
 	Bans         *ban.Engine        // nil ise engelleme uçları 503 verir
+	TZ           string             // giriş saatlerinin dilimi (DEVICE_DEFAULT_TZ); boşsa UTC
 	Directory    *directory.Service // nil ise dizin uçları 503 verir, adlar boş kalır
 	Agent        AgentClient
 	GeoIP        GeoUpdater
@@ -196,6 +200,8 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/vpn/sessions", hf(s.vpnSessions), authed)
 	route("GET", "/api/vpn/fails", hf(s.vpnFails), authed)
 	route("GET", "/api/changes", hf(s.changes), authed)
+	route("GET", "/api/accounts", hf(s.accounts), authed)
+	route("GET", "/api/accounts/logins", hf(s.accountLogins), authed)
 	route("GET", "/api/exposed", hf(s.exposed), authed)
 	route("GET", "/api/policies", hf(s.policies), authed)
 	route("POST", "/api/policies/mark", hf(s.policyMark), adminOnly)

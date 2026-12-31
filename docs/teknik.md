@@ -163,6 +163,8 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/storage` | Depolama özeti (her rol): `groups` (logs, rollups, geo, archive, system, other bayt), `logs`, `rate` (son 7 tam gün), `disk`, `estimate` (veri < 1 gün ise `null`), `archive_failures_24h` (son 24 saatte janitor arşiv hatası sayısı) |
 | `GET /api/vpn/sessions` | VPN oturumları (en çok 1000, açık olanlar önce): kullanıcı, uzak adres ve ülke, iç IP, süre, veri; kullanıcısı boş olan satır siteler arası tüneldir. `tunnel-up/down/stats` olaylarından kurulur; kapanış kaydı hiç gelmeyen oturum `unknown` olur |
 | `GET /api/vpn/fails` | Başarısız VPN girişleri: toplam, zaman serisi, kullanıcı adına, adrese ve ülkeye göre (en çok 50'şer) |
+| `GET /api/accounts` | VPN'e ya da güvenlik duvarının yönetimine giren hesaplar, giriş ve hatalı giriş sayıları, ülkeler, risk puanı ve açık bulgular (`days`: 7, 30 ya da 90; `devid`) |
+| `GET /api/accounts/logins` | Tek hesabın (`user`) saatlik girişleri (en çok 200, yeniden eskiye) ve yerel saate göre giriş yapılan gün sayıları (`hours`) |
 | `GET /api/exposed` | İnternetten ulaşılabilen servisler (`days`: 7, 30 ya da 90; `devid`) |
 | `GET /api/changes` | Güvenlik duvarında yapılan ayar değişiklikleri, yeniden eskiye. Süzgeç: `user`, `category`, `action`, `path`, `obj`, `q`; sayfalama `before` ve `limit` (en çok 1000) ile. İlk sayfada `totals` ve `users` de gelir |
 | `GET /api/policies` | Loglarda görülen güvenlik duvarı kuralları, bulgusu (`unused`, `broad`, `low` ya da boş) ve son `days` (30, 60, 90, 180, 365) günlük kullanımıyla; `devices` cihaz başına kaç günlük kayıt olduğunu verir |
@@ -381,6 +383,9 @@ Güvenlik denetimleri:
 | `config_change` | Yönetici, kural, VPN, arayüz ya da log ayarı değişikliği |
 | `watchlist_hit` | İzleme listesindeki IP, ağ ya da alan adıyla trafik |
 | `intel_contact` | Yerel cihazın tehdit listesindeki bir adrese ya da alan adına bağlantısı (engellense de) |
+| `impossible_travel` | Aynı hesabın, aradaki sürede uçakla da gidilemeyecek (saatte 900 km'den hızlı) ve en az 1000 km uzak iki ülkeden giriş yapması |
+| `new_login_country` | Hesabın son 90 günde hiç kullanmadığı ülkeden giriş; hesabın en az 7 günlük geçmişi ve 3 farklı günde girişi olmalı |
+| `odd_hour_login` | Hesabın son 90 günde (bir saat öncesi ve sonrası dahil) hiç giriş yapmadığı saatte giriş; en az 10 farklı günde girişi olmalı |
 | `new_exposure` | Sunucunun ya da güvenlik duvarının son 30 günde görülmeyen bir porttan internete yanıt vermesi; uzak yönetim, dosya paylaşımı ve veritabanı portlarında yüksek, ötekilerde orta önem. Cihazın en az 3 günlük geçmişi olmalı |
 | `intel_inbound` | Tehdit listesindeki bir adresten gelip engellenmeyen bağlantı; hedef sunucu başına tek kayıt |
 
@@ -468,6 +473,17 @@ Kural temizliği sayfası güvenlik duvarı kurallarını loglardaki kullanımı
 Yalnız logda en az bir kez görülen kurallar bilinir: hiç eşleşmemiş, loglaması kapalı ya da filtre kuralıyla elenen kurallar görünmez. Varsayılan engelleme kuralı (FortiGate 0, Palo Alto `interzone-default`/`intrazone-default`) ve güvenlik duvarının kendisine gelen trafik sayılmaz. Farklı adres ve port sayıları yaklaşıktır.
 
 Günlük özet `policies_1d` tablosundadır (migration 0034); mevcut ham loglardan doldurulur, saklama süresi `retention.hour_days` ayarına uyar. Kuralın kimliği FortiGate'te numarası, Palo Alto'da UUID'sidir (yoksa adı); adı değişen kural aynı kural sayılır. İşaretler `policy_marks` tablosundadır.
+
+## Hesap güvenliği
+
+VPN'e ve güvenlik duvarının yönetimine giren hesapları, giriş alışkanlıklarını ve risk puanlarını gösterir. Saatlik özet `logins_1h` tablosundadır (migration 0037, mevcut loglardan doldurulur, süresi `retention.hour_days` ayarına uyar).
+
+- **Hangi kayıtlar:** SSL ve IPsec kullanıcı VPN'i, GlobalProtect ve yönetici girişleri. Siteler arası tüneller alınmaz. Büyük küçük harf farkı aynı hesap sayılır; tek SSL-VPN girişinin iki kaydı bir giriş sayılır.
+- **Liste:** dönemde en az bir başarılı girişi olan hesaplar. Yalnız denenmiş adlar VPN sayfasındadır.
+- **Risk puanı:** hesabın açık bulguları (iki uzak ülke, yeni ülke, alışılmadık saat, yeni adresten yönetici girişi, ayar değişikliği, denemelerin ardından başarılı giriş) ile hatalı giriş sayısından çıkar. Hatalı girişin payı sınırlıdır.
+- **Uzaklık:** GeoIP verisi yalnız ülkeyi verir. Uzaklık, ülkelerin başlıca şehirleri arasındaki en kısa mesafedir (`backend/internal/anomaly/countries.go`), yaklaşıktır. Aynı ülke içindeki uzak girişler görülmez; başka bir VPN'in ya da mobil hattın çıkış adresi yanlış alarm verebilir.
+- **Saat:** `DEVICE_DEFAULT_TZ` dilimine göredir.
+- İstisnaya hesap adı ya da adres yazılabilir; adres yazılırsa o adresten girişler bu üç uyarıda sayılmaz.
 
 ## Dışa açık servisler
 

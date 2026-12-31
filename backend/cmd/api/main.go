@@ -200,6 +200,7 @@ func run(log *slog.Logger) error {
 		Dir: filepath.Join(cfg.GeoIPDir, "intel"), Now: time.Now, Log: log}
 	go feeds.Run(sigCtx)
 	anom.Intel = feeds.Set
+	anom.TZ = cfg.ReportTZ
 	secList := store.NewSecurityListStore(wconn)
 	anom.Rules = secList.List
 	go anom.Run(sigCtx, ready.Load)
@@ -231,7 +232,7 @@ func run(log *slog.Logger) error {
 	auditLog := &audit.Log{Store: store.NewAuditStore(wconn, conn), Log: log}
 	go auditLog.Run(sigCtx)
 	handler := api.NewRouter(api.Options{
-		Audit: auditLog,
+		Audit: auditLog, TZ: cfg.ReportTZ,
 		Store: store.NewReader(conn), Settings: setStore, GeoIP: geoUpd, Auth: a, Users: users, Devices: store.NewDeviceAdmin(wconn),
 		Prefs: store.NewPrefStore(wconn), Archives: retention.NewCHArchiver(aconn), Alerts: alertStore, AlertSender: alertSender, AlertFeed: ev.Feed, Anomalies: anom, Incidents: incidents, SecurityList: secList, PolicyMarks: store.NewPolicyMarkStore(wconn), Bans: bans, Directory: dir, Reports: reports, Intel: feeds,
 		Agent: &agent.Client{Dir: cfg.AgentDir, Now: time.Now}, Now: time.Now, Log: log,

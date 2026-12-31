@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, DoorOpen, Eye, RotateCcw, ScrollText, ShieldBan, ThumbsDown } from "lucide-react";
+import { Check, DoorOpen, Eye, RotateCcw, ScrollText, ShieldBan, ThumbsDown, UserRoundCheck } from "lucide-react";
 import { Link } from "react-router";
 import { apiPatch, apiPost } from "../../api/client";
 import { SeverityBadge } from "../../components/SeverityBadge";
@@ -13,8 +13,9 @@ import { toast } from "../../components/ui/toaster";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatDateTime, formatInt, formatMax1 } from "../../lib/format";
+import { countryFlag, countryName } from "../ip/country";
 import { IpLink } from "../ip/IpLink";
-import { expectedLabel, formatObserved, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, type Anomaly, type AnomalyStatus } from "./anomaly";
+import { ACCOUNT_KINDS, expectedLabel, formatObserved, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, type Anomaly, type AnomalyStatus } from "./anomaly";
 import { BlockScript } from "./BlockScript";
 import { tacticKey, techniqueOf, techniqueUrl } from "./mitre";
 import { LIST_KEY } from "./SecurityLists";
@@ -83,8 +84,12 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           {exp && <Row label={t(exp)}><span className="num">{formatObserved(item.kind, item.expected)}</span></Row>}
           {!!d.ratio && <Row label={t("anom.ratio")}><span className="num">{t("anom.times", { n: formatMax1(d.ratio) })}</span></Row>}
           {d.target && <Row label={t(item.kind === "host_sweep" ? "anom.targetPort" : "anom.targetIp")}>{item.kind === "host_sweep" ? d.target : <IpLink ip={d.target} />}</Row>}
-          {d.source && <Row label={t("anom.source")}><IpLink ip={d.source} /></Row>}
-          {d.peer && <Row label={t("ent.peer")}><IpLink ip={d.peer} /></Row>}
+          {d.from_cc && <Row label={t("anom.countryFrom")}>{countryFlag(d.from_cc)} {countryName(d.from_cc)}{d.source && <> · <IpLink ip={d.source} /></>}</Row>}
+          {d.cc && <Row label={t("anom.country")}>{countryFlag(d.cc)} {countryName(d.cc)}{d.peer && <> · <IpLink ip={d.peer} /></>}</Row>}
+          {d.known && <Row label={t("anom.knownCountries")}>{d.known.split(", ").map((c) => countryName(c)).join(", ")}</Row>}
+          {!!d.km && <Row label={t("anom.km")}><span className="num">{t("anom.kmValue", { n: formatInt(d.km) })}</span></Row>}
+          {d.source && !d.from_cc && <Row label={t("anom.source")}><IpLink ip={d.source} /></Row>}
+          {d.peer && !d.cc && <Row label={t("ent.peer")}><IpLink ip={d.peer} /></Row>}
           {d.peers && <Row label={t("anom.otherPeers")}><span className="mono break-words text-xs">{d.peers}</span></Row>}
           {d.lists && <Row label={t("intel.list")}>{d.lists}</Row>}
           {d.direction && <Row label={t("anom.direction")}>{t(d.direction === "out" ? "anom.dirOut" : "anom.dirIn")}</Row>}
@@ -112,17 +117,23 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           <h3 className="m-0 mb-1 text-sm font-semibold">{t("anom.doTitle")}</h3>
           <p className="m-0">{kindText(item.kind, "do", t)}</p>
         </div>
-        <Link to={logsUrl(item, Date.now())} className={buttonVariants({ variant: "outline", size: "sm" })}>
+        <Link to={logsUrl(item, Date.now())} className={buttonVariants({ variant: "outline", size: "sm", className: "shrink-0" })}>
           <ScrollText size={14} aria-hidden="true" />
           {t("anom.openLogs")}
         </Link>
+        {ACCOUNT_KINDS.has(item.kind) && (
+          <Link to={`/accounts?q=${encodeURIComponent(item.entity)}`} className={buttonVariants({ variant: "outline", size: "sm", className: "shrink-0" })}>
+            <UserRoundCheck size={14} aria-hidden="true" />
+            {t("anom.openAccount")}
+          </Link>
+        )}
         {item.kind === "new_exposure" && (
-          <Link to={`/exposed?q=${encodeURIComponent(splitHost(item.entity).ip)}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          <Link to={`/exposed?q=${encodeURIComponent(splitHost(item.entity).ip)}`} className={buttonVariants({ variant: "outline", size: "sm", className: "shrink-0" })}>
             <DoorOpen size={14} aria-hidden="true" />
             {t("anom.openExposed")}
           </Link>
         )}
-        {active && item.kind !== "new_exposure" && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.kind.startsWith("intel_") ? (d.peer ?? "") : item.entity} />}
+        {active && item.kind !== "new_exposure" && !ACCOUNT_KINDS.has(item.kind) && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.kind.startsWith("intel_") ? (d.peer ?? "") : item.entity} />}
         {isAdmin && (
           <div className="grid gap-3 border-t border-border pt-3">
             <Field label={t("anom.note")} htmlFor="anom-note" help={t("anom.dismissHint")}>

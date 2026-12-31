@@ -34,6 +34,7 @@ const (
 var stageOf = map[string]string{
 	anomaly.PortScan: Recon, anomaly.HostSweep: Recon,
 	anomaly.ThreatPassed: Attack, anomaly.BruteForce: Attack, anomaly.IntelInbound: Attack, anomaly.WatchlistHit: Attack,
+	anomaly.ImpossibleTravel: Attack, anomaly.LoginCountry: Attack,
 	anomaly.NewAdminSource: Admin, anomaly.ConfigChange: Admin,
 	anomaly.Lateral: Spread, anomaly.UploadSpike: Exfil,
 	anomaly.Compromised: Infection, anomaly.Beacon: Infection, anomaly.DNSTunnel: Infection, anomaly.IntelContact: Infection,
@@ -123,6 +124,11 @@ func keys(a store.Anomaly) (actors, victims []string) {
 	case anomaly.NewExposure:
 		if ip := cleanIP(anomaly.HostPart(a.Entity)); isPrivate(ip) {
 			add(&victims, ip) // yeni açılan sunucu sonradan olağan dışı davranırsa aynı olaya girer
+		}
+	case anomaly.ImpossibleTravel, anomaly.LoginCountry, anomaly.OddHour:
+		users(&actors, a.Entity)
+		if ip := cleanIP(str("peer")); ip != "" && !isPrivate(ip) {
+			add(&actors, ip)
 		}
 	case anomaly.NewAdminSource:
 		add(&actors, cleanIP(a.Entity))

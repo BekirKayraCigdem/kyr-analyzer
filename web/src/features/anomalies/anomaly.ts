@@ -13,7 +13,7 @@ export type Anomaly = {
   score: number;
   observed: number;
   expected: number;
-  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; peers?: string; lists?: string; direction?: string };
+  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; peers?: string; lists?: string; direction?: string; from_cc?: string; cc?: string; known?: string; km?: number; hour?: number };
   note: string;
   updated_by: string;
   first_seen: number;
@@ -31,6 +31,7 @@ export const kindText = (kind: string, part: "why" | "do", t: T): string => {
   const k = `anom.k.${kind}.${part}`;
   return known(k) ? t(k) : "";
 };
+export const ACCOUNT_KINDS = new Set(["impossible_travel", "new_login_country", "odd_hour_login"]);
 export const statusKey = (s: AnomalyStatus): TKey => `anom.st.${s}`;
 
 // Ülke kayıtlarında varlık "src:Brazil" biçimindedir; yalnız ülke adı gösterilir.
@@ -41,11 +42,11 @@ export function subject(kind: string, entity: string): string {
 // Tüm bulgu türleri (istisna formu ve süzgeçler için).
 export const KINDS = [
   "compromised_host", "threat_passed", "intel_contact", "intel_inbound", "watchlist_hit", "beacon", "lateral_movement", "dns_tunnel", "config_change", "brute_force", "port_scan", "host_sweep",
-  "upload_spike", "new_admin_source", "new_exposure", "new_threat", "new_country", "deny_spike", "threat_spike", "log_spike", "log_drop", "resource_high",
+  "upload_spike", "impossible_travel", "new_login_country", "odd_hour_login", "new_admin_source", "new_exposure", "new_threat", "new_country", "deny_spike", "threat_spike", "log_spike", "log_drop", "resource_high",
 ] as const;
 
 // Karşılaştırma değeri olmayan (tek başına anlamlı) türler.
-const NO_BASE = new Set(["new_exposure", "new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound"]);
+const NO_BASE = new Set(["new_exposure", "impossible_travel", "new_login_country", "odd_hour_login", "new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound"]);
 const THRESHOLD = new Set(["port_scan", "host_sweep", "brute_force", "lateral_movement", "dns_tunnel"]);
 
 // Gözlenen değerin yanındaki karşılaştırmanın anlamı türe göre değişir.
@@ -55,6 +56,8 @@ export function expectedLabel(kind: string): TKey | null {
 }
 
 export function formatObserved(kind: string, n: number): string {
+  if (kind === "impossible_travel") return `${formatInt(n)} ${getFormatLang() === "en" ? "min" : "dk"}`;
+  if (kind === "odd_hour_login") return `${String(n).padStart(2, "0")}:00`;
   if (kind === "upload_spike") return formatBytes(n);
   if (kind === "resource_high") return getFormatLang() === "en" ? `${formatMax1(n)}%` : `%${formatMax1(n)}`;
   return formatInt(Math.round(n));
@@ -123,6 +126,9 @@ export function logsUrl(a: Anomaly, now: number): string {
     case "new_exposure":
       p.set("q", splitHost(a.entity).ip); // log dış adresi ya da çevrilen iç adresi taşıyabilir
       break;
+    case "impossible_travel":
+    case "new_login_country":
+    case "odd_hour_login":
     case "brute_force":
     case "new_admin_source":
     case "new_threat":
