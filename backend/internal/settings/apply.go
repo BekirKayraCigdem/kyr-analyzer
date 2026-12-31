@@ -30,7 +30,7 @@ var HourTables = []string{"events_1h", "apps_1h", "countries_1h", "threats_1h", 
 
 // DayTables retention.hour_days'in uygulandığı günlük özet tablolarıdır; zaman
 // kolonu day (Date) olduğundan TTL ifadesi day + INTERVAL N DAY olur.
-var DayTables = []string{"ips_1d", "policies_1d", "config_changes", "exposed_1d"}
+var DayTables = []string{"ips_1d", "policies_1d", "config_changes", "exposed_1d", "uploads_1d"}
 
 // Hook bir ayar anahtarının uygulama kancasıdır. Apply idempotent olmalıdır.
 // Local kancalar süreç içi durumu (ör. pipeline seçenekleri) değiştirir:

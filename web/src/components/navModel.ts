@@ -18,6 +18,7 @@ import {
   Settings,
   ShieldAlert,
   Siren,
+  Upload,
   UserRoundCheck,
 } from "lucide-react";
 import type { TKey } from "../i18n";
@@ -50,6 +51,7 @@ export const GROUPS: Group[] = [
       { key: "incidents", to: "/incidents", label: "nav.incidents", icon: Siren },
       { key: "anomalies", to: "/anomalies", label: "nav.anomalies", icon: Radar },
       { key: "exposed", to: "/exposed", label: "nav.exposed", icon: DoorOpen },
+      { key: "uploads", to: "/uploads", label: "nav.uploads", icon: Upload },
       { key: "web", to: "/web", label: "nav.web", icon: Globe2 },
       { key: "accounts", to: "/accounts", label: "nav.accounts", icon: UserRoundCheck },
       { key: "vpn", to: "/vpn", label: "nav.vpn", icon: KeyRound },

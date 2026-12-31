@@ -18,6 +18,8 @@ type fakeSrc struct {
 	fails      []store.LoginFail
 	countries  []store.Fresh
 	err        error
+	newUps     []store.NewUpload
+	slowUps    []store.SlowUpload
 	trail      []store.Login
 	habits     map[string]store.LoginHabit
 	sig        map[string][]store.Signal // Compromised, Unblocked, Lateral, DNS, Config, Beacons, Watch
@@ -78,6 +80,12 @@ func (f *fakeSrc) LoginTrail(context.Context, time.Time, time.Time) ([]store.Log
 }
 func (f *fakeSrc) LoginHabits(context.Context, []string, time.Time, time.Time, string) (map[string]store.LoginHabit, error) {
 	return f.habits, nil
+}
+func (f *fakeSrc) NewUploads(context.Context, time.Time, time.Time, time.Time, uint64) ([]store.NewUpload, error) {
+	return f.newUps, nil
+}
+func (f *fakeSrc) SlowUploads(context.Context, time.Time, uint64) ([]store.SlowUpload, error) {
+	return f.slowUps, nil
 }
 func (f *fakeSrc) NewExposed(context.Context, time.Time, time.Time, time.Time) ([]store.Fresh, error) {
 	return f.exposed, nil

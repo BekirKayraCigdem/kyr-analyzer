@@ -23,6 +23,8 @@ const MAP: Record<string, Technique> = {
   intel_inbound: { id: "T1190", name: "Exploit Public-Facing Application", tactic: "initial" },
   beacon: { id: "T1071", name: "Application Layer Protocol", tactic: "c2" },
   dns_tunnel: { id: "T1071.004", name: "Application Layer Protocol: DNS", tactic: "c2" },
+  new_upload_dest: { id: "T1567", name: "Exfiltration Over Web Service", tactic: "exfil" },
+  slow_upload: { id: "T1030", name: "Data Transfer Size Limits", tactic: "exfil" },
   upload_spike: { id: "T1048", name: "Exfiltration Over Alternative Protocol", tactic: "exfil" },
 };
 

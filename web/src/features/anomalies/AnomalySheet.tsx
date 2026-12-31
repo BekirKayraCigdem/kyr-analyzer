@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, DoorOpen, Eye, RotateCcw, ScrollText, ShieldBan, ThumbsDown, UserRoundCheck } from "lucide-react";
+import { Check, DoorOpen, Eye, RotateCcw, ScrollText, ShieldBan, ThumbsDown, Upload, UserRoundCheck } from "lucide-react";
 import { Link } from "react-router";
 import { apiPatch, apiPost } from "../../api/client";
 import { SeverityBadge } from "../../components/SeverityBadge";
@@ -15,7 +15,8 @@ import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatDateTime, formatInt, formatMax1 } from "../../lib/format";
 import { countryFlag, countryName } from "../ip/country";
 import { IpLink } from "../ip/IpLink";
-import { ACCOUNT_KINDS, expectedLabel, formatObserved, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, type Anomaly, type AnomalyStatus } from "./anomaly";
+import { ACCOUNT_KINDS, expectedLabel, formatObserved, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, UPLOAD_KINDS, type Anomaly, type AnomalyStatus } from "./anomaly";
+import { channelKey, type Channel } from "../uploads/uploads";
 import { BlockScript } from "./BlockScript";
 import { tacticKey, techniqueOf, techniqueUrl } from "./mitre";
 import { LIST_KEY } from "./SecurityLists";
@@ -90,6 +91,9 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           {!!d.km && <Row label={t("anom.km")}><span className="num">{t("anom.kmValue", { n: formatInt(d.km) })}</span></Row>}
           {d.source && !d.from_cc && <Row label={t("anom.source")}><IpLink ip={d.source} /></Row>}
           {d.peer && !d.cc && <Row label={t("ent.peer")}><IpLink ip={d.peer} /></Row>}
+          {d.org && <Row label={t("anom.org")}>{d.org}</Row>}
+          {d.channel && <Row label={t("anom.channel")}>{t(channelKey(d.channel as Channel))}{d.app && <span className="text-muted"> · {d.app}</span>}</Row>}
+          {item.kind === "new_upload_dest" && (d.targets ?? 0) > 1 && <Row label={t("anom.moreDests")}><span className="num">{d.targets}</span></Row>}
           {d.peers && <Row label={t("anom.otherPeers")}><span className="mono break-words text-xs">{d.peers}</span></Row>}
           {d.lists && <Row label={t("intel.list")}>{d.lists}</Row>}
           {d.direction && <Row label={t("anom.direction")}>{t(d.direction === "out" ? "anom.dirOut" : "anom.dirIn")}</Row>}
@@ -100,7 +104,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           {d.actions && <Row label={t("anom.actions")}>{d.actions}</Row>}
           {d.passed !== undefined && <Row label={t("ent.passed")}><span className="num">{formatInt(d.passed)}</span></Row>}
           {!!d.attempts && <Row label={t("anom.attempts")}><span className="num">{formatInt(d.attempts)}</span></Row>}
-          {d.users && <Row label={t(item.kind === "config_change" ? "anom.changedBy" : "anom.users")}>{d.users}</Row>}
+          {d.users && <Row label={t(item.kind === "config_change" ? "anom.changedBy" : item.kind === "new_upload_dest" ? "uploads.col.users" : "anom.users")}>{d.users}</Row>}
           {d.success && <Row label={t("anom.success")}><Badge variant="danger">{t("anom.successYes")}</Badge></Row>}
           {tech && (
             <Row label="MITRE ATT&CK">
@@ -125,6 +129,12 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           <Link to={`/accounts?q=${encodeURIComponent(item.entity)}`} className={buttonVariants({ variant: "outline", size: "sm", className: "shrink-0" })}>
             <UserRoundCheck size={14} aria-hidden="true" />
             {t("anom.openAccount")}
+          </Link>
+        )}
+        {UPLOAD_KINDS.has(item.kind) && (
+          <Link to={`/uploads?q=${encodeURIComponent(item.entity)}`} className={buttonVariants({ variant: "outline", size: "sm", className: "shrink-0" })}>
+            <Upload size={14} aria-hidden="true" />
+            {t("anom.openUploads")}
           </Link>
         )}
         {item.kind === "new_exposure" && (

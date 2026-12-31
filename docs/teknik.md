@@ -165,6 +165,9 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/vpn/fails` | Başarısız VPN girişleri: toplam, zaman serisi, kullanıcı adına, adrese ve ülkeye göre (en çok 50'şer) |
 | `GET /api/accounts` | VPN'e ya da güvenlik duvarının yönetimine giren hesaplar, giriş ve hatalı giriş sayıları, ülkeler, risk puanı ve açık bulgular (`days`: 7, 30 ya da 90; `devid`) |
 | `GET /api/accounts/logins` | Tek hesabın (`user`) saatlik girişleri (en çok 200, yeniden eskiye) ve yerel saate göre giriş yapılan gün sayıları (`hours`) |
+| `GET /api/uploads` | Yerel ağdan internete gönderilen veri: toplam, günlük, gönderim yolu, cihazlar ve hedef kurumlar (en çok 500'er), önceki eşit dönemle (`days`: 7, 30 ya da 90; `devid`) |
+| `GET /api/uploads/detail` | Tek cihazın (`ip`) günlük gönderimi ve hedefleri (en çok 50) |
+| `GET /api/uploads/files` | Dışarıya gönderilen ya da engellenen dosyaların DLP, dosya süzgeci ve uygulama denetimi kayıtları (en çok 500, yeniden eskiye; isteğe bağlı `ip`) |
 | `GET /api/exposed` | İnternetten ulaşılabilen servisler (`days`: 7, 30 ya da 90; `devid`) |
 | `GET /api/changes` | Güvenlik duvarında yapılan ayar değişiklikleri, yeniden eskiye. Süzgeç: `user`, `category`, `action`, `path`, `obj`, `q`; sayfalama `before` ve `limit` (en çok 1000) ile. İlk sayfada `totals` ve `users` de gelir |
 | `GET /api/policies` | Loglarda görülen güvenlik duvarı kuralları, bulgusu (`unused`, `broad`, `low` ya da boş) ve son `days` (30, 60, 90, 180, 365) günlük kullanımıyla; `devices` cihaz başına kaç günlük kayıt olduğunu verir |
@@ -386,6 +389,8 @@ Güvenlik denetimleri:
 | `impossible_travel` | Aynı hesabın, aradaki sürede uçakla da gidilemeyecek (saatte 900 km'den hızlı) ve en az 1000 km uzak iki ülkeden giriş yapması |
 | `new_login_country` | Hesabın son 90 günde hiç kullanmadığı ülkeden giriş; hesabın en az 7 günlük geçmişi ve 3 farklı günde girişi olmalı |
 | `odd_hour_login` | Hesabın son 90 günde (bir saat öncesi ve sonrası dahil) hiç giriş yapmadığı saatte giriş; en az 10 farklı günde girişi olmalı |
+| `new_upload_dest` | Cihazın son 30 günde veri göndermediği bir kuruma bir saatte 100 MB (orta duyarlılık) ve üzeri gönderim. Cihazın en az 3 gün gönderim geçmişi olmalı. En az 5 başka cihazın veri gönderdiği kurum bildirilmez; bulut depolama, dosya aktarımı, eşler arası, VPN ve uzak masaüstü yolları bunun dışındadır |
+| `slow_upload` | Güne yayılmış gönderim: günlük toplam 500 MB'ı (orta duyarlılık) ve son 30 günün en yüksek gününün 3 katını geçer, ama yarısından çoğu tek saatte değildir. En az 7 günlük geçmiş gerekir |
 | `new_exposure` | Sunucunun ya da güvenlik duvarının son 30 günde görülmeyen bir porttan internete yanıt vermesi; uzak yönetim, dosya paylaşımı ve veritabanı portlarında yüksek, ötekilerde orta önem. Cihazın en az 3 günlük geçmişi olmalı |
 | `intel_inbound` | Tehdit listesindeki bir adresten gelip engellenmeyen bağlantı; hedef sunucu başına tek kayıt |
 
@@ -484,6 +489,19 @@ VPN'e ve güvenlik duvarının yönetimine giren hesapları, giriş alışkanlı
 - **Uzaklık:** GeoIP verisi yalnız ülkeyi verir. Uzaklık, ülkelerin başlıca şehirleri arasındaki en kısa mesafedir (`backend/internal/anomaly/countries.go`), yaklaşıktır. Aynı ülke içindeki uzak girişler görülmez; başka bir VPN'in ya da mobil hattın çıkış adresi yanlış alarm verebilir.
 - **Saat:** `DEVICE_DEFAULT_TZ` dilimine göredir.
 - İstisnaya hesap adı ya da adres yazılabilir; adres yazılırsa o adresten girişler bu üç uyarıda sayılmaz.
+
+## Veri sızıntısı
+
+Yerel ağdan internete hangi cihazın, nereye, hangi yolla, ne kadar veri gönderdiğini gösterir. Günlük özet `uploads_1d` tablosundadır (migration 0038, mevcut loglardan doldurulur, süresi `retention.hour_days` ayarına uyar).
+
+- **Hangi trafik:** kaynağı yerel, hedefi genel adres olan ve engellenmemiş bağlantılarda gönderilen baytlar. Dışarıdan bağlananların yerel sunuculardan indirdiği veri burada değil, dışa açık servislerdedir.
+- **Hedef:** GeoIP'teki kurumdur (ASN); kurumu bilinmeyen adres kendi adıyla yazılır. 64 KB'tan az gönderen oturumların hedefi tutulmaz, toplamda "küçük aktarımlar" olarak görünür. Bulut sağlayıcısının arkasındaki asıl hizmet logdaki uygulama adından anlaşılır.
+- **Yol:** uygulama adı, türü ve porttan belirlenir (`uploadChannel`, `backend/internal/store/uploads.go`).
+- **Yeni hedef:** ilk gönderimi dönem içinde olan kurum; kayıtlar ondan en az 7 gün önce başlamış olmalıdır.
+- **Değişim:** önceki eşit dönemin tamamı kayıtlı değilse gösterilmez. Günler UTC'dir.
+- **Dosyalar:** ham loglardan okunur, o yüzden ham log süresi kadar geriye gider. Güvenlik duvarında DLP, dosya süzgeci ya da uygulama denetimi kaydı yoksa boştur. İçerik incelenmez, yalnız güvenlik duvarının yazdığı ad ve boyut gösterilir.
+- İki güvenlik duvarından da geçen trafik iki kez sayılır; üst çubuktan tek cihaz seçilebilir.
+- İstisnaya cihazın adresi, hedef adres ya da kurumun adı yazılabilir (son ikisi yalnız `new_upload_dest` için).
 
 ## Dışa açık servisler
 

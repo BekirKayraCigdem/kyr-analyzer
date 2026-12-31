@@ -64,6 +64,8 @@ type Source interface {
 	NewCountries(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	LoginTrail(ctx context.Context, from, to time.Time) ([]store.Login, error)
 	LoginHabits(ctx context.Context, users []string, from, to time.Time, tz string) (map[string]store.LoginHabit, error)
+	NewUploads(ctx context.Context, baseFrom, from, to time.Time, minBytes uint64) ([]store.NewUpload, error)
+	SlowUploads(ctx context.Context, day time.Time, minBytes uint64) ([]store.SlowUpload, error)
 	NewExposed(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	NewThreats(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	Resources(ctx context.Context, from, to time.Time) ([]store.Resource, error)
@@ -394,6 +396,8 @@ var detectors = []detector{
 	{[]string{ConfigChange}, configChanges},
 	{[]string{LogSpike, LogDrop, DenySpike, ThreatSpike}, volume},
 	{[]string{UploadSpike}, uploads},
+	{[]string{NewUploadDest}, newUploads},
+	{[]string{SlowUpload}, slowUploads},
 	{[]string{PortScan}, func(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
 		s, err := src.PortScans(ctx, now.Add(-window), now, l.Scan)
 		return scans(PortScan, s, l.Scan), err

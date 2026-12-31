@@ -36,7 +36,7 @@ var stageOf = map[string]string{
 	anomaly.ThreatPassed: Attack, anomaly.BruteForce: Attack, anomaly.IntelInbound: Attack, anomaly.WatchlistHit: Attack,
 	anomaly.ImpossibleTravel: Attack, anomaly.LoginCountry: Attack,
 	anomaly.NewAdminSource: Admin, anomaly.ConfigChange: Admin,
-	anomaly.Lateral: Spread, anomaly.UploadSpike: Exfil,
+	anomaly.Lateral: Spread, anomaly.UploadSpike: Exfil, anomaly.SlowUpload: Exfil, anomaly.NewUploadDest: Exfil,
 	anomaly.Compromised: Infection, anomaly.Beacon: Infection, anomaly.DNSTunnel: Infection, anomaly.IntelContact: Infection,
 }
 
@@ -96,7 +96,7 @@ func keys(a store.Anomaly) (actors, victims []string) {
 		}
 	}
 	switch a.Kind {
-	case anomaly.PortScan, anomaly.HostSweep, anomaly.UploadSpike, anomaly.Lateral, anomaly.Compromised, anomaly.DNSTunnel:
+	case anomaly.PortScan, anomaly.HostSweep, anomaly.UploadSpike, anomaly.SlowUpload, anomaly.NewUploadDest, anomaly.Lateral, anomaly.Compromised, anomaly.DNSTunnel:
 		add(&actors, cleanIP(a.Entity))
 	case anomaly.Beacon:
 		add(&actors, cleanIP(a.Entity))

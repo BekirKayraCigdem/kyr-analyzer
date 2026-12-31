@@ -28,6 +28,7 @@ const PoliciesPage = lazy(() => import("../features/policies/PoliciesPage").then
 const ChangesPage = lazy(() => import("../features/changes/ChangesPage").then((m) => ({ default: m.ChangesPage })));
 const ExposedPage = lazy(() => import("../features/exposed/ExposedPage").then((m) => ({ default: m.ExposedPage })));
 const AccountsPage = lazy(() => import("../features/accounts/AccountsPage").then((m) => ({ default: m.AccountsPage })));
+const UploadsPage = lazy(() => import("../features/uploads/UploadsPage").then((m) => ({ default: m.UploadsPage })));
 const SettingsPage = lazy(() => import("../features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const SecurityPage = lazy(() => import("../features/account/SecurityPage").then((m) => ({ default: m.SecurityPage })));
 const UpdatePage = lazy(() => import("../features/update/UpdatePage").then((m) => ({ default: m.UpdatePage })));
@@ -89,6 +90,7 @@ export function AppRoutes() {
             <Route path="changes" element={page(<ChangesPage />)} />
             <Route path="exposed" element={page(<ExposedPage />)} />
             <Route path="accounts" element={page(<AccountsPage />)} />
+            <Route path="uploads" element={page(<UploadsPage />)} />
             <Route path="settings" element={page(<SettingsPage />)} />
             <Route path="account/security" element={page(<SecurityPage />)} />
             <Route path="update" element={page(<UpdatePage />)} />

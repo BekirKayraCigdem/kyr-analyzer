@@ -217,7 +217,7 @@ func (e *Engine) scanAt(ctx context.Context, at time.Time) error {
 }
 
 func isFresh(kind string) bool {
-	return kind == NewAdminSource || kind == NewCountry || kind == NewThreat || kind == ConfigChange || kind == NewExposure || kind == ImpossibleTravel || kind == LoginCountry || kind == OddHour
+	return kind == NewAdminSource || kind == NewCountry || kind == NewThreat || kind == ConfigChange || kind == NewExposure || kind == ImpossibleTravel || kind == LoginCountry || kind == OddHour || kind == NewUploadDest || kind == SlowUpload
 }
 
 func anomalyKey(a store.Anomaly) string { return a.Kind + "|" + a.Devid + "|" + a.Entity }

@@ -191,6 +191,8 @@ var texts = map[string][2]string{
 	"k.impossible_travel": {"İki uzak ülkeden giriş", "Sign-ins from two distant countries"},
 	"k.new_login_country": {"Hesaba yeni ülkeden giriş", "Account sign-in from a new country"},
 	"k.odd_hour_login":    {"Alışılmadık saatte giriş", "Sign-in at an unusual hour"},
+	"k.new_upload_dest":   {"Yeni bir kuruma büyük gönderim", "Large upload to a new destination"},
+	"k.slow_upload":       {"Güne yayılmış veri gönderimi", "Upload spread over the day"},
 	"k.new_exposure":      {"İnternete yeni açılan servis", "Service newly open to the internet"},
 	"k.compromised_host":  {"Ele geçirilmiş olabilecek cihaz", "Possibly compromised host"},
 	"k.threat_passed":     {"Engellenmeyen tehdit", "Threat not blocked"},
@@ -312,7 +314,9 @@ func (l lang) date(t time.Time) string {
 // observed anomalinin gözlenen/beklenen değerini türüne uygun birimle yazar.
 func (l lang) observed(kind string, obs, exp float64) string {
 	switch kind {
-	case "upload_spike":
+	case "new_upload_dest":
+		return l.bytes(obs) + " / 0"
+	case "upload_spike", "slow_upload":
 		return l.bytes(obs) + " / " + l.bytes(exp)
 	case "resource_high":
 		return l.pct(obs/100) + " / " + l.pct(exp/100)

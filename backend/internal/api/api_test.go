@@ -41,6 +41,7 @@ type fakeStore struct {
 	gotIPs      []string
 	webQ        []store.WebQuery
 	loginUser   string
+	uploadSrc   string
 	exposedFrom time.Time
 	changeQ     store.ChangeQuery
 	totalsF     []query.Filter
