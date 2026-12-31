@@ -102,6 +102,11 @@ const PREFIX: [string, string][] = [
 const TR_FROM_EN: Record<string, string> = {
   "Ban list unavailable": "Engel listesi kullanılamıyor",
   "Directory unavailable": "Dizin hizmeti kullanılamıyor",
+  "this dimension needs a shorter range or a field filter": "Bu kırılım daha kısa bir aralık ya da alan süzgeci ister",
+  "policy not found": "Kural bulunamadı",
+  "Policy marks unavailable": "Kural işaretleri kullanılamıyor",
+  "unknown policy finding": "Bilinmeyen kural bulgusu",
+  "days must be 30, 60, 90, 180 or 365": "Dönem 30, 60, 90, 180 ya da 365 gün olmalı",
   "ban not found": "Engel kaydı bulunamadı",
   "ban list is full": "Engel listesi dolu",
   "send 1-200 addresses": "1-200 adres girin",

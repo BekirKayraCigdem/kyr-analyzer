@@ -151,6 +151,7 @@ var topDims = map[string]struct {
 	"srccountry": {"countries_1h", "", false}, "dstcountry": {"countries_1h", "", false},
 	"action": {"events_1h", "", false}, "type": {"events_1h", "", false}, "subtype": {"events_1h", "", false},
 	"devid": {"events_1h", "", false}, "vd": {"events_1h", "", false},
+	"service": {"", "", false}, // özeti yok, yalnız ham loglardan
 }
 
 // topMetrics metrik → ORDER BY ifadesi (kolon takma adları).
@@ -180,6 +181,8 @@ func (r *Reader) Top(ctx context.Context, f query.Filter, src query.Source, dim,
 	table, col, side := "logs", dim, ""
 	switch {
 	case src == query.Raw:
+	case d.side == "" && d.table == "":
+		return nil, &query.Error{Msg: "this dimension needs a shorter range or a field filter"}
 	case d.side != "":
 		table, col, side = "ips_1h", "ip", " AND side = '"+d.side+"'"
 		if src == query.Day {

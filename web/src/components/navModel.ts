@@ -7,6 +7,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LayoutGrid,
+  ListChecks,
   type LucideIcon,
   Radar,
   RefreshCw,
@@ -57,6 +58,7 @@ export const GROUPS: Group[] = [
     items: [
       { key: "devices", to: "/devices", label: "nav.devices", icon: Router },
       { key: "health", to: "/health", label: "nav.health", icon: Activity },
+      { key: "policies", to: "/policies", label: "nav.policies", icon: ListChecks },
       { key: "ip", label: "nav.ip", icon: Globe, action: "ip" },
     ],
   },

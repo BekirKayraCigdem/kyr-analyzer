@@ -41,6 +41,7 @@ type Store interface {
 	CountLogs(ctx context.Context, f query.Filter) (uint64, bool, error)
 	GetLog(ctx context.Context, id string) (map[string]any, bool, error)
 	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
+	Policies(ctx context.Context, from, now time.Time, devids []string) ([]store.Policy, error)
 	VPNEvents(ctx context.Context, from, now time.Time, devids []string) ([]store.VPNEvent, bool, error)
 	VPNFails(ctx context.Context, f query.Filter, dim string, limit int) ([]store.VPNFail, error)
 	VPNFailTotals(ctx context.Context, f query.Filter, step time.Duration) (store.VPNFailTotals, error)
@@ -94,6 +95,7 @@ type Options struct {
 	Anomalies    AnomalyEngine      // nil ise anomali yazma uçları 503 verir
 	Incidents    *incident.Engine   // nil ise olay uçları 503 verir
 	SecurityList SecurityList       // nil ise izleme listesi ve istisna uçları 503 verir
+	PolicyMarks  PolicyMarks        // nil ise kural işaretleme ucu 503 verir
 	Bans         *ban.Engine        // nil ise engelleme uçları 503 verir
 	Directory    *directory.Service // nil ise dizin uçları 503 verir, adlar boş kalır
 	Agent        AgentClient
@@ -190,6 +192,8 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/devices/unknown", hf(s.devicesUnknown), authed)
 	route("GET", "/api/vpn/sessions", hf(s.vpnSessions), authed)
 	route("GET", "/api/vpn/fails", hf(s.vpnFails), authed)
+	route("GET", "/api/policies", hf(s.policies), authed)
+	route("POST", "/api/policies/mark", hf(s.policyMark), adminOnly)
 	route("GET", "/api/device-health", hf(s.devicesHealth), authed)
 	route("GET", "/api/device-perf", hf(s.devicesPerf), authed)
 	route("POST", "/api/devices", hf(s.devicesCreate), adminOnly)

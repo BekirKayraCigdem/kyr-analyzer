@@ -142,6 +142,7 @@ type env struct {
 	anom    AnomalyEngine
 	inc     *incident.Engine
 	sec     SecurityList
+	marks   PolicyMarks
 	reports *report.Service
 	intel   *intel.Service
 	h       http.Handler
@@ -225,6 +226,7 @@ func (e *env) rebuild() {
 		Incidents:    e.inc,
 		Reports:      e.reports,
 		SecurityList: e.sec,
+		PolicyMarks:  e.marks,
 		Intel:        e.intel,
 		Now:          now,
 		QueryTimeout: qt,

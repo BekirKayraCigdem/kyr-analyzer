@@ -163,6 +163,8 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/storage` | Depolama özeti (her rol): `groups` (logs, rollups, geo, archive, system, other bayt), `logs`, `rate` (son 7 tam gün), `disk`, `estimate` (veri < 1 gün ise `null`), `archive_failures_24h` (son 24 saatte janitor arşiv hatası sayısı) |
 | `GET /api/vpn/sessions` | VPN oturumları (en çok 1000, açık olanlar önce): kullanıcı, uzak adres ve ülke, iç IP, süre, veri; kullanıcısı boş olan satır siteler arası tüneldir. `tunnel-up/down/stats` olaylarından kurulur; kapanış kaydı hiç gelmeyen oturum `unknown` olur |
 | `GET /api/vpn/fails` | Başarısız VPN girişleri: toplam, zaman serisi, kullanıcı adına, adrese ve ülkeye göre (en çok 50'şer) |
+| `GET /api/policies` | Loglarda görülen güvenlik duvarı kuralları, bulgusu (`unused`, `broad`, `low` ya da boş) ve son `days` (30, 60, 90, 180, 365) günlük kullanımıyla; `devices` cihaz başına kaç günlük kayıt olduğunu verir |
+| `POST /api/policies/mark` | Bir bulguyu incelendi diye işaretler ya da işareti kaldırır (`devid`, `vd`, `key`, `finding`, `done`). `yonetici` |
 | `GET /api/device-health` | Cihaz sağlığı: seçilen aralıkta cihaz başına log akışı, sessiz dönemler (en az 10 dk; 7 günden uzun aralıkta 1 saat) ve hata düzeyindeki sistem olayı sayısı |
 | `GET /api/device-perf` | Cihaz başına işlemci, bellek, oturum ve son açılış zamanı. FortiGate `perf-stats` kayıtlarından okunur; Palo Alto bu bilgiyi syslog ile göndermez |
 | `GET /api/devices/unknown` | Kayıtsız (reddedilen) göndericiler (herkes): `source_ip`, `devid`, `devname`, `count`, `first_seen`, `last_seen`, `sample` |
@@ -240,7 +242,7 @@ Aşağıdaki parametreler `backend/internal/query` ve `backend/internal/api` kod
 | `limit` | `logs`: 1-500 (varsayılan 100); `stats/top`, `threats/top`: 1-100, `dim=devid` için 1-1000 (varsayılan 10) | Satır sayısı |
 | `columns` | `logs` | Virgülle ayrılmış sütun listesi; boşsa varsayılan sütunlar. DB-IP sanal sütunları: `src_cc`, `dst_cc`, `src_asn`, `dst_asn`, `src_org`, `dst_org` (`*_org` yalnız sütundur, süzgeç değildir) |
 | `cursor` | `logs` | Sayfalama imleci: önceki yanıttaki `next` değeri (son satırın id'si); sonuç `limit`'ten azsa `next` boştur |
-| `dim` | `stats/top`: `srcip dstip app appcat srccountry dstcountry action type subtype devid vd`; `threats/top`: `signature srcip dstip severity subtype` | Gruplama boyutu |
+| `dim` | `stats/top`: `srcip dstip app appcat srccountry dstcountry action type subtype devid vd` ve yalnız ham loglardan `service`; `threats/top`: `signature srcip dstip severity subtype` | Gruplama boyutu |
 | `metric` | `stats/top` | `logs` (varsayılan), `sessions`, `bytes` |
 | `group` | `stats/timeseries` | Seriyi böler: `action`, `type` veya `devid` (boşsa tek seri) |
 
@@ -450,6 +452,19 @@ Uygulama FortiGate'e bağlanmaz ve yönetici yetkisi istemez. Üç düz metin li
 - Elle kaldırılan adres 24 saat boyunca otomatik engellenmez. Denetim dakikada bir çalışır, bir seferde en çok 200 yeni engel ekler.
 
 Kurallar uyarı dizinindeki `bans.json`, engeller `bans` tablosunda durur. Liste parolası yalnız üretildiğinde gösterilir, dosyada özeti saklanır.
+
+## Kural temizliği
+
+Kural temizliği sayfası güvenlik duvarı kurallarını loglardaki kullanımına göre ayırır. Güvenlik duvarına bağlanmaz, hiçbir şey değiştirmez.
+
+- **Kullanılmayan:** önceden görülmüş, seçilen dönem boyunca hiç kaydı gelmeyen kural. Süre cihazın son kaydına göre ölçülür; susan bir cihazın kuralları bu yüzden listeye girmez.
+- **Fazla geniş:** dönemde en az 20 farklı hedefe ve 50 farklı porta izin veren kural.
+- **Az kullanılan:** dönemde en çok 3 gün ya da 100'den az oturumla kullanılan kural. İlk kez 14 günden kısa süre önce görülenler sayılmaz.
+- **İncelendi işareti** yalnız verildiği bulgu için geçerlidir; işaretten sonra yeniden kullanılıp yine duran kural listeye döner.
+
+Yalnız logda en az bir kez görülen kurallar bilinir: hiç eşleşmemiş, loglaması kapalı ya da filtre kuralıyla elenen kurallar görünmez. Varsayılan engelleme kuralı (FortiGate 0, Palo Alto `interzone-default`/`intrazone-default`) ve güvenlik duvarının kendisine gelen trafik sayılmaz. Farklı adres ve port sayıları yaklaşıktır.
+
+Günlük özet `policies_1d` tablosundadır (migration 0034); mevcut ham loglardan doldurulur, saklama süresi `retention.hour_days` ayarına uyar. Kuralın kimliği FortiGate'te numarası, Palo Alto'da UUID'sidir (yoksa adı); adı değişen kural aynı kural sayılır. İşaretler `policy_marks` tablosundadır.
 
 ## AD ve DNS
 

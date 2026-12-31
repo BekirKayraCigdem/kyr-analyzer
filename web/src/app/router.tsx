@@ -24,6 +24,7 @@ const BansPage = lazy(() => import("../features/bans/BansPage").then((m) => ({ d
 const ReportsPage = lazy(() => import("../features/reports/ReportsPage").then((m) => ({ default: m.ReportsPage })));
 const DevicesPage = lazy(() => import("../features/devices/DevicesPage").then((m) => ({ default: m.DevicesPage })));
 const HealthPage = lazy(() => import("../features/health/HealthPage").then((m) => ({ default: m.HealthPage })));
+const PoliciesPage = lazy(() => import("../features/policies/PoliciesPage").then((m) => ({ default: m.PoliciesPage })));
 const SettingsPage = lazy(() => import("../features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const SecurityPage = lazy(() => import("../features/account/SecurityPage").then((m) => ({ default: m.SecurityPage })));
 const UpdatePage = lazy(() => import("../features/update/UpdatePage").then((m) => ({ default: m.UpdatePage })));
@@ -81,6 +82,7 @@ export function AppRoutes() {
             <Route path="reports" element={page(<ReportsPage />)} />
             <Route path="devices" element={page(<DevicesPage />)} />
             <Route path="health" element={page(<HealthPage />)} />
+            <Route path="policies" element={page(<PoliciesPage />)} />
             <Route path="settings" element={page(<SettingsPage />)} />
             <Route path="account/security" element={page(<SecurityPage />)} />
             <Route path="update" element={page(<UpdatePage />)} />

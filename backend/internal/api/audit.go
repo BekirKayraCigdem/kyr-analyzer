@@ -59,6 +59,7 @@ var auditActions = map[string]string{
 	"POST /api/anomalies/scan":              "security.anomaly_scan",
 	"PATCH /api/anomalies/{id}":             "security.anomaly_update",
 	"PATCH /api/incidents/{id}":             "security.incident_update",
+	"POST /api/policies/mark":               "security.policy_mark",
 	"GET /api/reports/pdf":                  "report.pdf",
 	"GET /api/incidents/{id}/pdf":           "report.incident_pdf",
 	"POST /api/reports/schedules":           "report.schedule_create",
