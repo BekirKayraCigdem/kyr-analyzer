@@ -10,6 +10,7 @@ const MAP: Record<string, Technique> = {
   new_threat: { id: "T1190", name: "Exploit Public-Facing Application", tactic: "initial" },
   new_admin_source: { id: "T1078", name: "Valid Accounts", tactic: "initial" },
   config_change: { id: "T1562.004", name: "Disable or Modify System Firewall", tactic: "evasion" },
+  new_exposure: { id: "T1133", name: "External Remote Services", tactic: "initial" },
   brute_force: { id: "T1110", name: "Brute Force", tactic: "credential" },
   port_scan: { id: "T1046", name: "Network Service Discovery", tactic: "discovery" },
   host_sweep: { id: "T1018", name: "Remote System Discovery", tactic: "discovery" },

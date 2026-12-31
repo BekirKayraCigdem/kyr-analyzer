@@ -108,15 +108,19 @@ func watchOf(items []store.SecurityItem) (w watchlist) {
 
 // excepted bulgunun bir istisnaya uyup uymadığını söyler.
 func excepted(items []store.SecurityItem, kind, devid, entity string) bool {
+	host := entity
+	if kind == NewExposure { // sunucunun adresi yazılmış istisna bütün portlarını kapsar
+		host = HostPart(entity)
+	}
 	for _, i := range items {
 		if i.Type != Exception || i.Kind != "" && i.Kind != kind || i.Devid != "" && i.Devid != devid {
 			continue
 		}
-		if i.Value == "" || strings.EqualFold(i.Value, entity) {
+		if i.Value == "" || strings.EqualFold(i.Value, entity) || strings.EqualFold(i.Value, host) {
 			return true
 		}
 		if p, ok := parseNet(i.Value); ok {
-			if a, err := netip.ParseAddr(entity); err == nil && p.Contains(a.Unmap()) {
+			if a, err := netip.ParseAddr(host); err == nil && p.Contains(a.Unmap()) {
 				return true
 			}
 		}

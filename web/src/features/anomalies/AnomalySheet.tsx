@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Eye, RotateCcw, ScrollText, ShieldBan, ThumbsDown } from "lucide-react";
+import { Check, DoorOpen, Eye, RotateCcw, ScrollText, ShieldBan, ThumbsDown } from "lucide-react";
 import { Link } from "react-router";
 import { apiPatch, apiPost } from "../../api/client";
 import { SeverityBadge } from "../../components/SeverityBadge";
@@ -14,7 +14,7 @@ import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatDateTime, formatInt, formatMax1 } from "../../lib/format";
 import { IpLink } from "../ip/IpLink";
-import { expectedLabel, formatObserved, kindText, kindTitle, logsUrl, statusKey, subject, type Anomaly, type AnomalyStatus } from "./anomaly";
+import { expectedLabel, formatObserved, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, type Anomaly, type AnomalyStatus } from "./anomaly";
 import { BlockScript } from "./BlockScript";
 import { tacticKey, techniqueOf, techniqueUrl } from "./mitre";
 import { LIST_KEY } from "./SecurityLists";
@@ -77,7 +77,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
         <SheetTitle>{kindTitle(item.kind, t)}</SheetTitle>
         <SheetDescription>{kindText(item.kind, "why", t)}</SheetDescription>
         <dl className="m-0">
-          {on && <Row label={t("anom.subject")}><IpLink ip={on} /></Row>}
+          {on && <Row label={t("anom.subject")}><IpLink ip={splitHost(on).ip} />{splitHost(on).port && <span className="num">:{splitHost(on).port}</span>}</Row>}
           <Row label={t("anom.device")}>{device}</Row>
           <Row label={t("anom.observed")}><strong className="num">{formatObserved(item.kind, item.observed)}</strong></Row>
           {exp && <Row label={t(exp)}><span className="num">{formatObserved(item.kind, item.expected)}</span></Row>}
@@ -116,7 +116,13 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           <ScrollText size={14} aria-hidden="true" />
           {t("anom.openLogs")}
         </Link>
-        {active && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.kind.startsWith("intel_") ? (d.peer ?? "") : item.entity} />}
+        {item.kind === "new_exposure" && (
+          <Link to={`/exposed?q=${encodeURIComponent(splitHost(item.entity).ip)}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <DoorOpen size={14} aria-hidden="true" />
+            {t("anom.openExposed")}
+          </Link>
+        )}
+        {active && item.kind !== "new_exposure" && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.kind.startsWith("intel_") ? (d.peer ?? "") : item.entity} />}
         {isAdmin && (
           <div className="grid gap-3 border-t border-border pt-3">
             <Field label={t("anom.note")} htmlFor="anom-note" help={t("anom.dismissHint")}>

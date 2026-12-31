@@ -3,6 +3,7 @@ package anomaly
 import (
 	"context"
 	"math"
+	"net"
 	"net/netip"
 	"slices"
 	"sort"
@@ -25,6 +26,7 @@ const (
 	WatchlistHit  = "watchlist_hit"
 	IntelContact  = "intel_contact" // yerel cihaz tehdit listesindeki bir adrese bağlandı
 	IntelInbound  = "intel_inbound" // tehdit listesindeki bir adres içeri ulaştı
+	NewExposure   = "new_exposure"  // sunucu ya da güvenlik duvarı internetten yeni bir portta yanıt verdi
 	beaconWindow  = 3 * time.Hour
 	beaconHistory = 72 * time.Hour
 )
@@ -253,6 +255,14 @@ func intelHits(ctx context.Context, src Source, now time.Time, l Limits) ([]Find
 		out = append(out, g.f)
 	}
 	return out, nil
+}
+
+// HostPart "adres:port" biçimindeki konunun adresidir; port yoksa konunun kendisi.
+func HostPart(entity string) string {
+	if h, _, err := net.SplitHostPort(strings.TrimSuffix(entity, "/udp")); err == nil {
+		return h
+	}
+	return entity
 }
 
 // collapse aynı olayı iki kez anlatan bulgulardan daha açıklayıcı olanı bırakır.

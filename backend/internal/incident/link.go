@@ -120,6 +120,10 @@ func keys(a store.Anomaly) (actors, victims []string) {
 		if ok, _ := d["success"].(bool); ok {
 			users(&victims, str("users"))
 		}
+	case anomaly.NewExposure:
+		if ip := cleanIP(anomaly.HostPart(a.Entity)); isPrivate(ip) {
+			add(&victims, ip) // yeni açılan sunucu sonradan olağan dışı davranırsa aynı olaya girer
+		}
 	case anomaly.NewAdminSource:
 		add(&actors, cleanIP(a.Entity))
 		users(&actors, str("extra"))

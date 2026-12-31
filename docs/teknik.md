@@ -163,6 +163,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/storage` | Depolama özeti (her rol): `groups` (logs, rollups, geo, archive, system, other bayt), `logs`, `rate` (son 7 tam gün), `disk`, `estimate` (veri < 1 gün ise `null`), `archive_failures_24h` (son 24 saatte janitor arşiv hatası sayısı) |
 | `GET /api/vpn/sessions` | VPN oturumları (en çok 1000, açık olanlar önce): kullanıcı, uzak adres ve ülke, iç IP, süre, veri; kullanıcısı boş olan satır siteler arası tüneldir. `tunnel-up/down/stats` olaylarından kurulur; kapanış kaydı hiç gelmeyen oturum `unknown` olur |
 | `GET /api/vpn/fails` | Başarısız VPN girişleri: toplam, zaman serisi, kullanıcı adına, adrese ve ülkeye göre (en çok 50'şer) |
+| `GET /api/exposed` | İnternetten ulaşılabilen servisler (`days`: 7, 30 ya da 90; `devid`) |
 | `GET /api/changes` | Güvenlik duvarında yapılan ayar değişiklikleri, yeniden eskiye. Süzgeç: `user`, `category`, `action`, `path`, `obj`, `q`; sayfalama `before` ve `limit` (en çok 1000) ile. İlk sayfada `totals` ve `users` de gelir |
 | `GET /api/policies` | Loglarda görülen güvenlik duvarı kuralları, bulgusu (`unused`, `broad`, `low` ya da boş) ve son `days` (30, 60, 90, 180, 365) günlük kullanımıyla; `devices` cihaz başına kaç günlük kayıt olduğunu verir |
 | `POST /api/policies/mark` | Bir bulguyu incelendi diye işaretler ya da işareti kaldırır (`devid`, `vd`, `key`, `finding`, `done`). `yonetici` |
@@ -380,6 +381,7 @@ Güvenlik denetimleri:
 | `config_change` | Yönetici, kural, VPN, arayüz ya da log ayarı değişikliği |
 | `watchlist_hit` | İzleme listesindeki IP, ağ ya da alan adıyla trafik |
 | `intel_contact` | Yerel cihazın tehdit listesindeki bir adrese ya da alan adına bağlantısı (engellense de) |
+| `new_exposure` | Sunucunun ya da güvenlik duvarının son 30 günde görülmeyen bir porttan internete yanıt vermesi; uzak yönetim, dosya paylaşımı ve veritabanı portlarında yüksek, ötekilerde orta önem. Cihazın en az 3 günlük geçmişi olmalı |
 | `intel_inbound` | Tehdit listesindeki bir adresten gelip engellenmeyen bağlantı; hedef sunucu başına tek kayıt |
 
 Bu denetimler FortiGate'in gönderdiği loglara dayanır: ilgili güvenlik profili ya da log türü kapalıysa bulgu çıkmaz. Bulgular MITRE ATT&CK tekniklerine eşlenir (`web/src/features/anomalies/mitre.ts`).
@@ -466,6 +468,17 @@ Kural temizliği sayfası güvenlik duvarı kurallarını loglardaki kullanımı
 Yalnız logda en az bir kez görülen kurallar bilinir: hiç eşleşmemiş, loglaması kapalı ya da filtre kuralıyla elenen kurallar görünmez. Varsayılan engelleme kuralı (FortiGate 0, Palo Alto `interzone-default`/`intrazone-default`) ve güvenlik duvarının kendisine gelen trafik sayılmaz. Farklı adres ve port sayıları yaklaşıktır.
 
 Günlük özet `policies_1d` tablosundadır (migration 0034); mevcut ham loglardan doldurulur, saklama süresi `retention.hour_days` ayarına uyar. Kuralın kimliği FortiGate'te numarası, Palo Alto'da UUID'sidir (yoksa adı); adı değişen kural aynı kural sayılır. İşaretler `policy_marks` tablosundadır.
+
+## Dışa açık servisler
+
+Güvenlik duvarının internetten içeri geçirdiği TCP/UDP bağlantılarından, hangi sunucuya hangi porttan ulaşılabildiğini çıkarır. Dışarıdan tarama yapmaz. Günlük özet `exposed_1d` tablosundadır (migration 0036, mevcut loglardan doldurulur, süresi `retention.hour_days` ayarına uyar).
+
+- **Hangi trafik:** kaynağı genel adres olan, engellenmemiş bağlantılar. Hedef yerel adres (hedef NAT varsa çevrilen adres) olmalıdır. Genel adresli sunucular yalnız FortiGate'te gelen arayüzün rolü `wan`, gidenin rolü başka bir şeyse sayılır; rol yazılmamışsa ve Palo Alto'da bu sunucular görünmez.
+- **Güvenlik duvarının kendisi:** FortiGate'in `local` trafiği (yönetim sayfası, VPN).
+- **Yanıt yok:** bağlantı geçirilmiş ama karşılık gelmemiş (TCP'de 200 bayt ve altı). Bir sunucunun 10'dan çok yanıtsız portu varsa tek satırda toplanır; bu satırdaki kaynak sayısı en az değerdir.
+- **Risk:** yanıt veren uzak yönetim, dosya paylaşımı ya da veritabanı portu veya engellenmeyen saldırı yüksektir. Engellenen saldırı ya da yanıt vermeyen hassas port ortadır. Portlar `riskPorts` listesindedir (`backend/internal/store/exposed.go`); yönlendirmede arkadaki port esas alınır.
+- **Yeni:** son 14 günde ilk kez görülen servis. Cihazın kaydı servisten en az 7 gün önce başlamış olmalıdır.
+- İstisna olarak yalnız sunucunun adresi yazılırsa bütün portları için uyarı susar.
 
 ## Değişiklik geçmişi
 

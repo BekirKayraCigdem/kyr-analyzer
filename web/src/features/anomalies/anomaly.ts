@@ -41,11 +41,11 @@ export function subject(kind: string, entity: string): string {
 // Tüm bulgu türleri (istisna formu ve süzgeçler için).
 export const KINDS = [
   "compromised_host", "threat_passed", "intel_contact", "intel_inbound", "watchlist_hit", "beacon", "lateral_movement", "dns_tunnel", "config_change", "brute_force", "port_scan", "host_sweep",
-  "upload_spike", "new_admin_source", "new_threat", "new_country", "deny_spike", "threat_spike", "log_spike", "log_drop", "resource_high",
+  "upload_spike", "new_admin_source", "new_exposure", "new_threat", "new_country", "deny_spike", "threat_spike", "log_spike", "log_drop", "resource_high",
 ] as const;
 
 // Karşılaştırma değeri olmayan (tek başına anlamlı) türler.
-const NO_BASE = new Set(["new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound"]);
+const NO_BASE = new Set(["new_exposure", "new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound"]);
 const THRESHOLD = new Set(["port_scan", "host_sweep", "brute_force", "lateral_movement", "dns_tunnel"]);
 
 // Gözlenen değerin yanındaki karşılaştırmanın anlamı türe göre değişir.
@@ -61,6 +61,12 @@ export function formatObserved(kind: string, n: number): string {
 }
 
 const HOUR = 3_600_000;
+
+// "adres:port" ya da "adres:port/udp" konusunu ayırır; port yoksa konu yalnız adrestir.
+export function splitHost(entity: string): { ip: string; port: string } {
+  const m = /^(?:\[(.+)\]|([^:]+)):(\d+)(?:\/udp)?$/.exec(entity);
+  return m ? { ip: m[1] ?? m[2], port: m[3] } : { ip: entity, port: "" };
+}
 
 // Anomaliyi doğuran logları açan Loglar adresi: olayın saatleri, cihazı ve konusu süzülür.
 export function logsUrl(a: Anomaly, now: number): string {
@@ -113,6 +119,9 @@ export function logsUrl(a: Anomaly, now: number): string {
     }
     case "new_country":
       eq(a.entity.startsWith("src:") ? "srccountry" : "dstcountry", subject(a.kind, a.entity));
+      break;
+    case "new_exposure":
+      p.set("q", splitHost(a.entity).ip); // log dış adresi ya da çevrilen iç adresi taşıyabilir
       break;
     case "brute_force":
     case "new_admin_source":

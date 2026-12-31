@@ -14,6 +14,7 @@ type fakeSrc struct {
 	hours, win []store.DeviceHour
 	ups        []store.Upload
 	ports      []store.Scan
+	exposed    []store.Fresh
 	fails      []store.LoginFail
 	countries  []store.Fresh
 	err        error
@@ -69,6 +70,9 @@ func (f *fakeSrc) HostSweeps(context.Context, time.Time, time.Time, int) ([]stor
 }
 func (f *fakeSrc) LoginFails(context.Context, time.Time, time.Time, int) ([]store.LoginFail, error) {
 	return f.fails, nil
+}
+func (f *fakeSrc) NewExposed(context.Context, time.Time, time.Time, time.Time) ([]store.Fresh, error) {
+	return f.exposed, nil
 }
 func (f *fakeSrc) NewAdminSources(context.Context, time.Time, time.Time, time.Time) ([]store.Fresh, error) {
 	return nil, nil

@@ -277,6 +277,9 @@ func panSession(l *model.Log, f panRow) {
 	}
 	if dnat {
 		put(l, "tranip", dst.String())
+		if n := f.port(27); n != 0 {
+			put(l, "tranport", strconv.Itoa(int(n)))
+		}
 	}
 	put(l, "pan_action", f.at(30))
 }

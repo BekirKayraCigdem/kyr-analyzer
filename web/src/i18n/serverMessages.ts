@@ -103,6 +103,7 @@ const TR_FROM_EN: Record<string, string> = {
   "Ban list unavailable": "Engel listesi kullanılamıyor",
   "Directory unavailable": "Dizin hizmeti kullanılamıyor",
   "this dimension needs a shorter range or a field filter": "Bu kırılım daha kısa bir aralık ya da alan süzgeci ister",
+  "days must be 7, 30 or 90": "Dönem 7, 30 ya da 90 gün olmalı",
   "invalid change filter": "Geçersiz değişiklik süzgeci",
   "policy not found": "Kural bulunamadı",
   "Policy marks unavailable": "Kural işaretleri kullanılamıyor",

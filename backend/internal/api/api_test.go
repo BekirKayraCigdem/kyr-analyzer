@@ -37,14 +37,15 @@ import (
 var fixedNow = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 
 type fakeStore struct {
-	anomalies []store.Anomaly
-	gotIPs    []string
-	webQ      []store.WebQuery
-	changeQ   store.ChangeQuery
-	totalsF   []query.Filter
-	pingErr   error
-	err       error
-	block     bool
+	anomalies   []store.Anomaly
+	gotIPs      []string
+	webQ        []store.WebQuery
+	exposedFrom time.Time
+	changeQ     store.ChangeQuery
+	totalsF     []query.Filter
+	pingErr     error
+	err         error
+	block       bool
 
 	gotSrc    query.Source
 	gotF      query.Filter

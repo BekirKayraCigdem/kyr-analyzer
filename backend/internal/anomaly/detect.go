@@ -62,6 +62,7 @@ type Source interface {
 	LoginFails(ctx context.Context, from, to time.Time, min int) ([]store.LoginFail, error)
 	NewAdminSources(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	NewCountries(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
+	NewExposed(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	NewThreats(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	Resources(ctx context.Context, from, to time.Time) ([]store.Resource, error)
 	Compromised(ctx context.Context, from, to time.Time) ([]store.Signal, error)
@@ -425,6 +426,15 @@ var detectors = []detector{
 				return Critical
 			}
 			return High
+		}),
+	freshDetector(NewExposure, func(s Source) func(context.Context, time.Time, time.Time, time.Time) ([]store.Fresh, error) {
+		return s.NewExposed
+	},
+		func(f store.Fresh) string {
+			if f.Extra != "" { // uzak yönetim, dosya paylaşımı ya da veritabanı
+				return High
+			}
+			return Medium
 		}),
 	{[]string{ResourceHigh}, func(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
 		list, err := src.Resources(ctx, now.Add(-window), now)

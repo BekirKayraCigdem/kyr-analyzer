@@ -188,6 +188,7 @@ var texts = map[string][2]string{
 	"k.new_admin_source": {"Yeni adresten yönetici girişi", "Admin sign-in from a new address"},
 	"k.new_country":      {"İlk kez görülen ülke", "Country seen for the first time"},
 	"k.new_threat":       {"İlk kez görülen tehdit", "Threat seen for the first time"},
+	"k.new_exposure":     {"İnternete yeni açılan servis", "Service newly open to the internet"},
 	"k.compromised_host": {"Ele geçirilmiş olabilecek cihaz", "Possibly compromised host"},
 	"k.threat_passed":    {"Engellenmeyen tehdit", "Threat not blocked"},
 	"k.beacon":           {"Düzenli dış bağlantı", "Regular outbound connection"},
@@ -312,7 +313,7 @@ func (l lang) observed(kind string, obs, exp float64) string {
 		return l.bytes(obs) + " / " + l.bytes(exp)
 	case "resource_high":
 		return l.pct(obs/100) + " / " + l.pct(exp/100)
-	case "new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound":
+	case "new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound", "new_exposure":
 		return l.num(obs) + " / 0"
 	}
 	return l.num(obs) + " / " + l.num(exp)
