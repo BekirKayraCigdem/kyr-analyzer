@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"kyr-analyzer/backend/internal/model"
 )
@@ -590,6 +591,20 @@ var panPaths = []struct{ part, path string }{
 
 var panCommands = map[string]string{"set": "Edit", "edit": "Edit", "move": "Edit", "rename": "Edit", "override": "Edit", "add": "Add", "clone": "Add", "delete": "Delete"}
 
+// panDetailMax önceki/sonraki değerin saklanan en uzun boyudur; tamamı ham mesajdadır.
+const panDetailMax = 4000
+
+// clip metni en çok n bayta, karakter bölmeden kısaltır.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
+}
+
 func panConfig(l *model.Log, f panRow) {
 	if len(f) < 14 {
 		l.Type = "unparsed"
@@ -604,6 +619,8 @@ func panConfig(l *model.Log, f panRow) {
 	// Özel biçim araya önceki/sonraki değer sütunlarını ekler.
 	if l.DevName = f.at(21); f.at(14) == "" || strings.Trim(f.at(14), "0123456789") != "" {
 		l.DevName = f.at(23)
+		put(l, "pan_before", clip(f.at(14), panDetailMax))
+		put(l, "pan_after", clip(f.at(15), panDetailMax))
 	}
 	put(l, "ui", f.at(11))
 	put(l, "pan_result", result)

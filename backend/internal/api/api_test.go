@@ -40,6 +40,7 @@ type fakeStore struct {
 	anomalies []store.Anomaly
 	gotIPs    []string
 	webQ      []store.WebQuery
+	changeQ   store.ChangeQuery
 	totalsF   []query.Filter
 	pingErr   error
 	err       error

@@ -163,6 +163,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/storage` | Depolama özeti (her rol): `groups` (logs, rollups, geo, archive, system, other bayt), `logs`, `rate` (son 7 tam gün), `disk`, `estimate` (veri < 1 gün ise `null`), `archive_failures_24h` (son 24 saatte janitor arşiv hatası sayısı) |
 | `GET /api/vpn/sessions` | VPN oturumları (en çok 1000, açık olanlar önce): kullanıcı, uzak adres ve ülke, iç IP, süre, veri; kullanıcısı boş olan satır siteler arası tüneldir. `tunnel-up/down/stats` olaylarından kurulur; kapanış kaydı hiç gelmeyen oturum `unknown` olur |
 | `GET /api/vpn/fails` | Başarısız VPN girişleri: toplam, zaman serisi, kullanıcı adına, adrese ve ülkeye göre (en çok 50'şer) |
+| `GET /api/changes` | Güvenlik duvarında yapılan ayar değişiklikleri, yeniden eskiye. Süzgeç: `user`, `category`, `action`, `path`, `obj`, `q`; sayfalama `before` ve `limit` (en çok 1000) ile. İlk sayfada `totals` ve `users` de gelir |
 | `GET /api/policies` | Loglarda görülen güvenlik duvarı kuralları, bulgusu (`unused`, `broad`, `low` ya da boş) ve son `days` (30, 60, 90, 180, 365) günlük kullanımıyla; `devices` cihaz başına kaç günlük kayıt olduğunu verir |
 | `POST /api/policies/mark` | Bir bulguyu incelendi diye işaretler ya da işareti kaldırır (`devid`, `vd`, `key`, `finding`, `done`). `yonetici` |
 | `GET /api/device-health` | Cihaz sağlığı: seçilen aralıkta cihaz başına log akışı, sessiz dönemler (en az 10 dk; 7 günden uzun aralıkta 1 saat) ve hata düzeyindeki sistem olayı sayısı |
@@ -465,6 +466,15 @@ Kural temizliği sayfası güvenlik duvarı kurallarını loglardaki kullanımı
 Yalnız logda en az bir kez görülen kurallar bilinir: hiç eşleşmemiş, loglaması kapalı ya da filtre kuralıyla elenen kurallar görünmez. Varsayılan engelleme kuralı (FortiGate 0, Palo Alto `interzone-default`/`intrazone-default`) ve güvenlik duvarının kendisine gelen trafik sayılmaz. Farklı adres ve port sayıları yaklaşıktır.
 
 Günlük özet `policies_1d` tablosundadır (migration 0034); mevcut ham loglardan doldurulur, saklama süresi `retention.hour_days` ayarına uyar. Kuralın kimliği FortiGate'te numarası, Palo Alto'da UUID'sidir (yoksa adı); adı değişen kural aynı kural sayılır. İşaretler `policy_marks` tablosundadır.
+
+## Değişiklik geçmişi
+
+Güvenlik duvarında kimin, ne zaman, nereden, neyi değiştirdiğini gösterir. Veri cihazların yapılandırma loglarından gelir ve ham loglar silindikten sonra da kalması için ayrı tutulur: `config_changes` (migration 0035, mevcut loglardan doldurulur, süresi `retention.hour_days` ayarına uyar).
+
+- **FortiGate:** `cfgpath`, `cfgobj` ve `cfgattr` alanları; eski ve yeni değer `alan[eski->yeni]` metninden ayrıştırılır.
+- **Palo Alto:** yol ve işlem her zaman gelir. Önceki ve sonraki değer yalnız cihaz bunları ayrı sütunlarda gönderen özel log biçimiyle ayarlandıysa görünür. Reddedilen işlemler listelenmez; commit ayrı satırdır.
+- Parola, anahtar ve benzeri alanların değeri yanıtta gizlenir. Ham loglardaki metin değişmez.
+- Ekran tercihleri (`gui-dashboard` gibi) yalnız türü seçilince listelenir.
 
 ## AD ve DNS
 

@@ -165,6 +165,10 @@ func TestPANEvents(t *testing.T) {
 	cfg = Parse(msgOf(panLine("CONFIG", "0", 28, map[int]string{9: "delete", 10: "admin", 12: "Unauthorized", 13: "mgt-config users x", 14: "önce", 16: "123", 23: "PA-MERKEZ"})), time.UTC)
 	check(t, "reddedilen ayar değişiklik değil", cfg.Extra["cfgpath"]+"|"+cfg.DevName, "|PA-MERKEZ")
 
+	cfg = Parse(msgOf(panLine("CONFIG", "0", 28, map[int]string{9: "edit", 10: "admin", 12: "Succeeded", 13: "shared address A", 14: "10.0.0.1", 15: strings.Repeat("ş", 3000), 16: "123", 23: "PA-MERKEZ"})), time.UTC)
+	check(t, "önceki değer", cfg.Extra["pan_before"], "10.0.0.1")
+	check(t, "sonraki değer kısalır", cfg.Extra["pan_after"], strings.Repeat("ş", 2000)+"…")
+
 	gp := func(event, status string) model.Log {
 		return Parse(msgOf(panLine("GLOBALPROTECT", "0", 50, map[int]string{7: "vsys1", 8: event, 12: "ayse", 15: "203.0.113.9", 16: "0.0.0.0", 17: "10.9.0.4", 28: status, 47: "PA-MERKEZ"})), time.UTC)
 	}

@@ -19,10 +19,11 @@ import { translateServerMessage } from "../../i18n/serverMessages";
 import { downloadText, toCsv } from "../../lib/csv";
 import { formatBytes, formatDateTime, formatInt } from "../../lib/format";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
+import { useNow } from "../../lib/useNow";
 import { deviceName } from "../dashboard/deviceStatus";
 import { useDevices } from "../devices/useDevices";
 import { IpLink } from "../ip/IpLink";
-import { inTab, matches, PERIODS, policyTitle, sortFor, TABS, usageParams, why, type Finding, type Policies, type Policy, type Tab } from "./policies";
+import { changesParams, inTab, matches, PERIODS, policyTitle, sortFor, TABS, usageParams, why, type Finding, type Policies, type Policy, type Tab } from "./policies";
 
 const NO_DEVICES: Device[] = [];
 const NO_POLICIES: Policy[] = [];
@@ -63,6 +64,7 @@ function UseList({ p, dim, title }: { p: Policy; dim: (typeof DIMS)[number][0]; 
 
 function Detail({ p }: { p: Policy }) {
   const { t } = useT();
+  const now = useNow(60_000);
   const logs = usageParams(p);
   const facts: [TKey, string][] = [
     ["policies.f.if", p.srcifs.length || p.dstifs.length ? `${p.srcifs.join(", ") || "–"} → ${p.dstifs.join(", ") || "–"}` : ""],
@@ -85,6 +87,8 @@ function Detail({ p }: { p: Policy }) {
       </div>
       <p className="m-0 text-xs text-muted">
         {t("policies.use.note")} <Link to={`/logs?${logs.toString()}`}>{t("policies.use.logs")}</Link>
+        {" · "}
+        <Link to={`/changes?${changesParams(p, now).toString()}`}>{t("policies.changes")}</Link>
       </p>
     </div>
   );

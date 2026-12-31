@@ -1,5 +1,6 @@
 import {
   Activity,
+  FileDiff,
   FileText,
   Ban,
   Globe,
@@ -59,6 +60,7 @@ export const GROUPS: Group[] = [
       { key: "devices", to: "/devices", label: "nav.devices", icon: Router },
       { key: "health", to: "/health", label: "nav.health", icon: Activity },
       { key: "policies", to: "/policies", label: "nav.policies", icon: ListChecks },
+      { key: "changes", to: "/changes", label: "nav.changes", icon: FileDiff },
       { key: "ip", label: "nav.ip", icon: Globe, action: "ip" },
     ],
   },

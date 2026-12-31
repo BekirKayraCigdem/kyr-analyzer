@@ -48,6 +48,17 @@ export function why(p: Policy, t: T): string {
   return p.blocked === p.sessions ? t("policies.why.blocks") : "";
 }
 
+// Kuralın son bir yıldaki değişiklikleri. Palo Alto'da nesne adı yolun içindedir, metin olarak aranır.
+export function changesParams(p: Policy, now: number): URLSearchParams {
+  const q = new URLSearchParams({ from: String(now - 365 * DAY), to: String(now), devid: p.devid });
+  if (!p.id) q.set("q", p.name);
+  else {
+    q.set("path", p.key.includes(":") ? `firewall.${p.key.split(":")[0]}` : "firewall.policy");
+    q.set("obj", String(p.id));
+  }
+  return q;
+}
+
 // Kuralın son kullanıldığı haftanın ham logları. Palo Alto'da numara yoktur, ad süzülür.
 export function usageParams(p: Policy): URLSearchParams {
   const q = new URLSearchParams({ from: String(p.last - USAGE_DAYS * DAY), to: String(p.last + 1000), devid: p.devid });

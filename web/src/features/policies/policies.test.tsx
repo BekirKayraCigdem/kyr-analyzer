@@ -62,6 +62,7 @@ describe("Kural temizliği", () => {
     expect(top[0].getAll("f")).toEqual(["policyid:7", "type:traffic", "subtype:forward"]);
     expect(Number(top[0].get("to")) - Number(top[0].get("from"))).toBe(7 * D + 1000);
     expect(within(box).getByRole("link", { name: "Loglarda göster" }).getAttribute("href")).toContain("policyid%3A7");
+    expect(within(box).getByRole("link", { name: "Bu kuralın değişiklikleri" }).getAttribute("href")).toMatch(/^\/changes\?.*path=firewall\.policy&obj=7$/);
   });
 
   it("işaretler ve geri alır; izleyicide düğme yoktur", async () => {
