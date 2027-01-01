@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"kyr-analyzer/backend/internal/query"
@@ -23,8 +24,11 @@ func (r *Reader) DeniedPorts(ctx context.Context, f query.Filter, limit int) ([]
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.conn.Query(ctx, "SELECT dstport, toString(topK(1)(service)[1]), "+ipText("topK(1)(srcip)[1]")+", count() AS n, uniqExact(srcip) FROM logs WHERE "+w+
-		" AND action IN "+blockedActions+" AND dstport != 0 GROUP BY dstport ORDER BY n DESC, dstport LIMIT ?", append(args, limit)...)
+	// Port taramaları on binlerce portu doldurur; kaynaklar hepsi için tutulursa bellek sınırı aşılır. Önce portlar seçilir.
+	w = "FROM logs WHERE " + w + " AND action IN " + blockedActions + " AND dstport != 0"
+	args = append(slices.Concat(args, args), limit)
+	rows, err := r.conn.Query(ctx, "SELECT dstport, toString(topK(1)(service)[1]), "+ipText("topK(1)(srcip)[1]")+", count() AS n, uniqExact(srcip) "+w+
+		" AND dstport IN (SELECT dstport "+w+" GROUP BY dstport ORDER BY count() DESC, dstport LIMIT ?) GROUP BY dstport ORDER BY n DESC, dstport", args...)
 	if err != nil {
 		return nil, fmt.Errorf("engellenen portlar: %w", err)
 	}

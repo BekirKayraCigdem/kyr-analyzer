@@ -235,6 +235,28 @@ func TestSecuritySections(t *testing.T) {
 	}
 }
 
+func TestUploadDays(t *testing.T) {
+	at := func(s string) time.Time { x, _ := time.ParseInLocation("2006-01-02 15:04", s, ist); return x }
+	for _, c := range []struct {
+		from, to, start string
+		n               int
+	}{
+		{"2026-12-15 00:00", "2026-12-22 00:00", "2026-12-15", 7},
+		{"2026-12-15 15:54", "2026-12-22 15:54", "2026-12-16", 7}, // son 7 gün
+		{"2026-12-21 15:54", "2026-12-22 15:54", "2026-12-21", 2}, // son 24 saat
+		{"2026-12-21 00:00", "2026-12-22 00:00", "2026-12-21", 1},
+		{"2026-12-22 09:00", "2026-12-22 10:00", "2026-12-22", 1},
+	} {
+		start, end, n := uploadDays(query.Filter{From: at(c.from), To: at(c.to)}, ist)
+		if start.Format(time.DateOnly) != c.start || n != c.n || int(end.Sub(start)/(24*time.Hour)) != n-1 {
+			t.Errorf("%+v: %s %s %d", c, start, end, n)
+		}
+	}
+	if l := langOf("tr"); l.delta(300, 200) != "+%50" || l.delta(3100, 100) != "×31" || l.delta(1, 2) != "−%50" || l.delta(5, 0) != "—" {
+		t.Error(l.delta(3100, 100))
+	}
+}
+
 // Puana giren her nedenin ve alanın rapor metni olmalı.
 func TestPostureTexts(t *testing.T) {
 	keys := []string{"k." + posture.ExposedHigh, "k." + posture.ExposedMedium, "k." + posture.RuleBroad, "k." + posture.RuleUnused, "k." + posture.DeviceSilent,

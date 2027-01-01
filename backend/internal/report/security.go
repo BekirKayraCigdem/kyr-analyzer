@@ -143,14 +143,19 @@ func (d *Data) collectSecurity(ctx context.Context, src Source, ex Extra) error 
 	return nil
 }
 
-// uploadDays dönemin takvim günleridir. Gönderim özeti günlüktür: başlangıç günü start, bitiş gününün öğleni end, gün sayısı n.
+// uploadDays dönemin takvim günleridir: başlangıç günü start, bitiş gününün öğleni end, gün sayısı n. Gönderim özeti
+// günlüktür; "son 7 gün" paneldeki gibi bugünle biten 7 gündür. Bir günden kısa dönem değdiği bütün günleri alır.
 func uploadDays(f query.Filter, loc *time.Location) (start, end time.Time, n int) {
 	date := func(t time.Time) time.Time {
 		y, m, d := t.In(loc).Date()
 		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	}
 	start, last := date(f.From), date(f.To.Add(-time.Millisecond))
-	return start, last.Add(12 * time.Hour), int(last.Sub(start)/day) + 1
+	n = int(last.Sub(start)/day) + 1
+	if span := f.To.Sub(f.From); span > day+time.Hour { // yaz saati geçişinde gün 25 saattir
+		n = min(n, int(math.Round(float64(span)/float64(day))))
+	}
+	return last.AddDate(0, 0, 1-n), last.Add(12 * time.Hour), n
 }
 
 func (d *Data) collectPosture(ctx context.Context, ex Extra) error {
@@ -230,6 +235,9 @@ func (l lang) delta(cur, prev uint64) string {
 	c := float64(cur)/float64(prev) - 1
 	if c < 0 {
 		return "−" + l.pct(-c)
+	}
+	if c >= 10 {
+		return "×" + l.num(c+1)
 	}
 	return "+" + l.pct(c)
 }
@@ -459,7 +467,7 @@ func (p *pdf) exposed() {
 	}
 	p.stats([4][2]string{{l.t("exp.total"), l.num(float64(len(d.Exposed)))}, {l.t("exp.high"), l.num(float64(high))}, {l.t("exp.new"), l.num(float64(fresh))}, {l.t("exp.passedall"), l.num(float64(passed))}})
 	n := min(len(d.Exposed), exposedRows)
-	p.table([]column{{l.t("col.risk"), 18}, {l.t("exp.public"), 33}, {l.t("exp.server"), 40}, {l.t("col.reason"), 50}, {l.t("exp.srcs"), 14}, {l.t("col.first"), 23}}, n, 7, func(i, c int) (string, rgb, bool) {
+	p.table([]column{{l.t("col.risk"), 18}, {l.t("exp.public"), 31}, {l.t("exp.server"), 44}, {l.t("col.reason"), 47}, {l.t("exp.srcs"), 14}, {l.t("col.first"), 24}}, n, 7, func(i, c int) (string, rgb, bool) {
 		x := d.Exposed[i]
 		switch c {
 		case 0:
