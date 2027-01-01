@@ -449,7 +449,7 @@ func TestAnomalyRule(t *testing.T) {
 	e := NewEvaluator(src, func() Config { return cfg }, func(Config) []Notifier { return nil }, func() time.Time { return now }, nil)
 	e.Tick(context.Background())
 	f := e.Feed()
-	if len(f.Active) != 1 || f.Active[0].Key != "anomaly:port_scan:a1" || f.Active[0].Rule != RuleAnomaly || f.Active[0].Title != "Anomaly port_scan: 1.2.3.4" {
+	if len(f.Active) != 1 || f.Active[0].Key != "anomaly:port_scan:1.2.3.4" || f.Active[0].Rule != RuleAnomaly || f.Active[0].Title != "Anomaly port_scan: 1.2.3.4" {
 		t.Fatalf("akış: %+v", f)
 	}
 	src.anomalies = nil

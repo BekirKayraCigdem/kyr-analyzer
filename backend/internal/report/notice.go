@@ -3,6 +3,7 @@ package report
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -10,6 +11,8 @@ import (
 	"kyr-analyzer/backend/internal/incident"
 	"kyr-analyzer/backend/internal/store"
 )
+
+var sevOrder = map[string]int{"low": 1, "medium": 2, "high": 3, "critical": 4}
 
 // oneLine loglardan gelen adlardaki satır sonlarını ve denetim karakterlerini atar.
 func oneLine(s string) string {
@@ -69,14 +72,32 @@ func (s *Service) IncidentNotice(ctx context.Context, x store.Incident, lng stri
 	return title, strings.Join(rows, "\n")
 }
 
-// AnomalyNotice tek bulgunun bildirimini yazar.
-func (s *Service) AnomalyNotice(ctx context.Context, a store.Anomaly, lng string) (title, detail string) {
+// AnomalyNotice bulgunun bildirimini yazar. Birkaç cihazda görüldüyse en ağırı anlatılır, cihazlar sıralanır.
+func (s *Service) AnomalyNotice(ctx context.Context, list []store.Anomaly, lng string) (title, detail string) {
 	d, l := s.notice(ctx), langOf(lng)
-	dev := oneLine(first(d.names[a.Devid], a.Devid))
-	on := dev
+	a, since := list[0], list[0].FirstSeen
+	var devs []string
+	for _, x := range list {
+		if sevOrder[x.Severity] > sevOrder[a.Severity] || x.Severity == a.Severity && x.Observed > a.Observed {
+			a = x
+		}
+		if x.FirstSeen.Before(since) {
+			since = x.FirstSeen
+		}
+		if n := first(d.names[x.Devid], x.Devid); n != "" && !slices.Contains(devs, n) {
+			devs = append(devs, n)
+		}
+	}
+	slices.Sort(devs)
+	where := first(some(devs, 5, func(v string) string { return v }), "–")
+	on := where
 	if a.Entity != "" {
 		on = oneLine(d.named(l.entity(a.Kind, a.Entity)))
 	}
-	return l.t("k."+a.Kind) + ": " + on, fmt.Sprintf("%s: %s\n%s: %s\n%s: %s\n%s: %s", l.t("col.sev"), l.t("sev."+a.Severity), l.t("col.obs"), l.observed(a.Kind, a.Observed, a.Expected),
-		l.t("col.device"), first(dev, "–"), l.t("inc.first"), s.stamp(l, a.FirstSeen))
+	device := "col.device"
+	if len(devs) > 1 {
+		device = "inc.devices"
+	}
+	return l.t("k."+a.Kind) + ": " + on, fmt.Sprintf("%s: %s\n%s: %s\n%s: %s\n%s: %s", l.t("col.sev"), l.t("sev."+a.Severity),
+		l.t("col.obs"), l.observed(a.Kind, a.Observed, a.Expected), l.t(device), where, l.t("inc.first"), s.stamp(l, since))
 }

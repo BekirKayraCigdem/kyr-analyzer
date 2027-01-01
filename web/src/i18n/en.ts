@@ -939,6 +939,7 @@ export const en: Record<TKey, string> = {
   "alerts.rule.incident.desc": "Notifies once when an incident opens, gets worse or is reopened.",
   "alerts.sevMin": "{s} and above",
   "alerts.onlyCritical": "Critical only",
+  "alerts.noChannel": "Telegram and email are off: alerts only appear in the panel and no messages are sent.",
   "alerts.messages": "Messages",
   "alerts.lang": "Message language",
   "alerts.panelUrl": "Panel address",

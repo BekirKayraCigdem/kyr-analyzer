@@ -28,8 +28,9 @@ func TestNotices(t *testing.T) {
 	if !strings.HasPrefix(body, "Subject: a  b\n") {
 		t.Errorf("%q", body)
 	}
-	title, body = s.AnomalyNotice(context.Background(), store.Anomaly{Kind: "port_scan", Entity: "10.0.0.5", Severity: "high", Observed: 120, Expected: 4, FirstSeen: now}, "tr")
-	if !strings.HasSuffix(title, ": 10.0.0.5 (PC-ALI)") || !strings.Contains(body, "Önem: Yüksek\nGözlenen / beklenen: 120 / 4\n") {
+	title, body = s.AnomalyNotice(context.Background(), []store.Anomaly{{Kind: "port_scan", Devid: "X2", Entity: "10.0.0.5", Severity: "medium", Observed: 900, FirstSeen: now.Add(-time.Hour)},
+		{Kind: "port_scan", Devid: "X1", Entity: "10.0.0.5", Severity: "high", Observed: 120, Expected: 4, FirstSeen: now}}, "tr")
+	if !strings.HasSuffix(title, ": 10.0.0.5 (PC-ALI)") || !strings.Contains(body, "Önem: Yüksek\nGözlenen / beklenen: 120 / 4\nCihazlar: X1, X2\n") {
 		t.Errorf("%s\n%s", title, body)
 	}
 }

@@ -116,6 +116,9 @@ describe("AlertsTab", () => {
     stub("yonetici", calls);
     wrap(<AlertsTab />);
     fireEvent.change(await screen.findByLabelText("Güvenlik olayı — eşik"), { target: { value: "4" } });
+    expect(screen.getByRole("note")).toHaveTextContent("mesaj gönderilmez"); // iki kanal da kapalı
+    fireEvent.click(screen.getAllByRole("switch", { name: "Etkin" })[0]);
+    expect(screen.queryByRole("note")).toBeNull();
     fireEvent.change(screen.getByLabelText("Mesaj dili"), { target: { value: "tr" } });
     fireEvent.click(screen.getByRole("button", { name: "Bu adresi kullan" }));
     expect(screen.queryByRole("button", { name: "Bu adresi kullan" })).toBeNull();

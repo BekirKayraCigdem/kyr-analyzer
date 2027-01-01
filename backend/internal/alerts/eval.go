@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strconv"
@@ -323,6 +324,15 @@ func ruleOf(key string) string {
 	return ""
 }
 
+// anomalySubject bildirimi birleştiren konudur: aynı dış adresin birkaç cihazdaki aynı bulgusu tek
+// uyarıdır. İç adresler şubelerde tekrar edebildiği için her cihazda ayrı kalır.
+func anomalySubject(a store.Anomaly) string {
+	if ip, err := netip.ParseAddr(a.Entity); err == nil && ip.IsGlobalUnicast() && !ip.IsPrivate() {
+		return ip.String()
+	}
+	return a.ID
+}
+
 // system bir Tick içinde System sorgusunu bir kez çalıştırır.
 func (e *Evaluator) system(ctx context.Context, now time.Time) (store.SystemInfo, error) {
 	if e.sys == nil {
@@ -386,25 +396,37 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 		if err != nil {
 			return nil, err
 		}
+		groups := map[string][]store.Anomaly{}
 		for _, a := range list {
+			key := id + ":" + a.Kind + ":" + anomalySubject(a)
 			if e.covered[a.ID] {
-				e.forget(id + ":" + a.Kind + ":" + a.ID)
+				if _, ok := groups[key]; !ok {
+					groups[key] = nil
+				}
 				continue
 			}
+			groups[key] = append(groups[key], a)
+		}
+		for key, g := range groups {
+			if len(g) == 0 { // hepsi bildirilen bir olayda: "düzeldi" denmeden bırakılır
+				e.forget(key)
+				continue
+			}
+			a := g[0]
 			on := a.Entity
 			if on == "" {
 				on = a.Devid
 			}
-			// Panel anahtardaki türü çevirir: anomaly:<tür>:<kimlik>.
+			// Panel anahtardaki türü çevirir: anomaly:<tür>:<konu>.
 			c := active{
 				title:  fmt.Sprintf("Anomaly %s: %s", a.Kind, on),
 				detail: fmt.Sprintf("Severity %s, observed %.0f, expected %.0f, device %s, since %s UTC.", a.Severity, a.Observed, a.Expected, a.Devid, a.FirstSeen.UTC().Format("2006-01-02 15:04")),
 			}
 			c.msg = c.title
 			if e.Incidents != nil {
-				c.text = func() (string, string) { return e.Incidents.Text.AnomalyNotice(ctx, a, e.lang) }
+				c.text = func() (string, string) { return e.Incidents.Text.AnomalyNotice(ctx, g, e.lang) }
 			}
-			out[id+":"+a.Kind+":"+a.ID] = c
+			out[key] = c
 		}
 	case RuleThreatSpike:
 		n, err := e.src.ThreatCount(ctx, now.Add(-threatWindow))

@@ -937,6 +937,7 @@ export const tr = {
   "alerts.rule.incident.desc": "Yeni bir olay açılınca, olay ağırlaşınca ya da yeniden açılınca bir kez bildirir.",
   "alerts.sevMin": "{s} ve üstü",
   "alerts.onlyCritical": "Yalnız kritik",
+  "alerts.noChannel": "Telegram ve e-posta kapalı: uyarılar yalnız panelde görünür, mesaj gönderilmez.",
   "alerts.messages": "Mesajlar",
   "alerts.lang": "Mesaj dili",
   "alerts.panelUrl": "Panel adresi",

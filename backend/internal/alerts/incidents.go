@@ -22,7 +22,8 @@ const (
 // Texts olay ve anomali mesajlarının metnini kurar (report.Service uygular). Başlık tek satırdır.
 type Texts interface {
 	IncidentNotice(ctx context.Context, x store.Incident, lang string) (title, body string)
-	AnomalyNotice(ctx context.Context, a store.Anomaly, lang string) (title, detail string)
+	// AnomalyNotice aynı konunun bir ya da birkaç cihazdaki bulgusunu anlatır; list boş değildir.
+	AnomalyNotice(ctx context.Context, list []store.Anomaly, lang string) (title, detail string)
 }
 
 // Notified hangi olayın hangi önemde bildirildiğidir. Dosyada durur: yeniden başlatma aynı olayı bir

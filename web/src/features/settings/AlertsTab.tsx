@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from "../../api/client";
 import type { SearchRule } from "../../api/types";
-import { Bell, ExternalLink, Mail, Save, Send, Trash2 } from "lucide-react";
+import { Bell, BellOff, ExternalLink, Mail, Save, Send, Trash2 } from "lucide-react";
 import { toast } from "../../components/ui/toaster";
 import { windowLabel } from "../logs/SearchAlertDialog";
 import { LOG_TABS } from "../logs/tabs";
@@ -306,6 +306,12 @@ export function AlertsTab() {
 
   return (
     <div className="alerts grid gap-4">
+      {!form.tgEnabled && !form.emEnabled && (
+        <p role="note" className="m-0 flex items-center gap-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          <BellOff size={16} aria-hidden="true" className="shrink-0" />
+          {t("alerts.noChannel")}
+        </p>
+      )}
       <Panel title={t("nav.sub.alerts")} testId="alerts-rules" bodyClassName="p-0 pt-3">
         <Table>
           <TableHeader>

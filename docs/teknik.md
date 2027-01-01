@@ -374,6 +374,7 @@ Mesajlar `🔴 FIRING` ve `🟢 RESOLVED` biçimindedir (Türkçede `🔴 UYARI`
 - Bildirilenler `alerts/notified.json` dosyasında durur, yeniden başlatma mesajı yinelemez. Dosya ilk kez oluşurken ve kural kapalıyken var olan olaylar yalnız işaretlenir; eski olaylar topluca gönderilmez.
 - Tek denetimde 3'ten çok olay varsa tek mesajda listelenir (en çok 10 satır).
 - Bildirim eşiğini geçen açık bir olaya giren anomali, Anomali kuralından ayrıca gönderilmez.
+- Aynı dış adresin birkaç cihazdaki aynı anomalisi tek uyarıdır; mesajda cihazlar sıralanır. İç adresler her cihazda ayrı kalır.
 - Mesajda olayın türü, konusu, bulguları, etkilenenler, cihazlar ve başlangıç yazar. **Panel adresi** (`panel_url`) doluysa olayın bağlantısı da eklenir.
 - Uyarı akışında ve zilde "yeni" durumdaki olaylar etkin sayılır; biri incelemeye alınca ya da olay kapanınca satır düşer.
 

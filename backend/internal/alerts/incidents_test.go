@@ -19,9 +19,13 @@ type fakeTexts struct{ anomalies int }
 func (f *fakeTexts) IncidentNotice(_ context.Context, x store.Incident, lang string) (string, string) {
 	return "#" + x.ID + " " + x.Severity + " " + lang, "body"
 }
-func (f *fakeTexts) AnomalyNotice(_ context.Context, a store.Anomaly, lang string) (string, string) {
+func (f *fakeTexts) AnomalyNotice(_ context.Context, list []store.Anomaly, lang string) (string, string) {
 	f.anomalies++
-	return "bulgu " + a.ID + " " + lang, "detay"
+	ids := ""
+	for _, a := range list {
+		ids += a.ID
+	}
+	return "bulgu " + ids + " " + lang, "detay"
 }
 
 func incHarness(t *testing.T, list *[]store.Incident, path string) *harness {
@@ -161,4 +165,32 @@ func TestPanelURLAndLang(t *testing.T) {
 	if g, err := s.Load(); err != nil || g.Lang != "tr" || g.PanelURL != "http://x" {
 		t.Fatal(g, err)
 	}
+}
+
+func TestAnomalyNoticesMergeOutsideAddress(t *testing.T) {
+	list := []store.Incident{}
+	h := incHarness(t, &list, filepath.Join(t.TempDir(), "n.json"))
+	h.only(RuleAnomaly)
+	h.cfg.Rules[RuleIncident] = Rule{Enabled: true, Threshold: 3}
+	an := func(id, ent string) store.Anomaly {
+		return store.Anomaly{ID: id, Kind: "port_scan", Entity: ent, Severity: "high"}
+	}
+	h.src.anomalies = []store.Anomaly{an("a", "79.124.49.90"), an("b", "79.124.49.90"), an("c", "79.124.49.90")}
+	h.tick()
+	h.expect(t, "üç cihazdaki aynı dış adres", "🔴 UYARI · bulgu abc tr")
+	if n := len(h.ev.Feed().Active); n != 1 {
+		t.Fatal(n)
+	}
+	h.src.anomalies = h.src.anomalies[1:] // bir cihazda bitti
+	h.tick()
+	h.expect(t, "kalan cihazlar sürüyor")
+	h.src.anomalies = []store.Anomaly{an("d", "192.168.1.5"), an("e", "192.168.1.5")}
+	h.tick()
+	if len(h.n.msgs) != 3 { // iki ayrı iç adres + düzeldi
+		t.Fatalf("%q", h.n.msgs)
+	}
+	h.n.msgs = nil
+	list = []store.Incident{{ID: "x", Severity: "high", Status: "new", Anomalies: []string{"d", "e"}}}
+	h.tick()
+	h.expect(t, "olaya girince yalnız olay", "🚨 Yeni olay #x")
 }
