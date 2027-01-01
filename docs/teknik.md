@@ -150,6 +150,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/web/bytes` | Site başına yaklaşık trafik (en çok 24 saat); ham loglardan hesaplandığı için ayrı istenir, aynı süzgeçler |
 | `GET /api/web/urls` | En çok açılan tam adresler (en çok 31 gün, `?` sonrası atılır); aynı süzgeçler |
 | `GET /api/bans` | Etkin ve biten engeller, karar bekleyen adresler, kurallar, listelerin son okunuşu |
+| `GET /api/ban-effects` | Etkin engellerin etkisi: engel kimliğine göre `blocked`, `passed` ve geçiren cihazlar (`devids`) |
 | `POST /api/bans` | `{"ips":[…],"hours":24,"note":"…"}` elle engeller (`0` kalıcı); korunan adreste `409`. Yalnız `yonetici` |
 | `DELETE /api/bans/{id}` | Engeli kaldırır. Yalnız `yonetici` |
 | `PUT /api/ban-settings`, `POST /api/ban-settings/token` | Engelleme kuralları; FortiGate liste parolasını üretir (bir kez gösterilir). Yalnız `yonetici` |
@@ -214,7 +215,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `DELETE /api/alerts/search-rules/{id}` | Arama kuralını siler (açık uyarısı için RESOLVED bildirimi gönderilmez); `204`, kural yoksa `404`, ayar dosyası okunamazsa `500`. Yalnız `yonetici` |
 | `GET /api/alerts/feed` | Etkin uyarılar ve son 100 uyarı olayı (`{"data":{"active":[...],"events":[...]}}`, en yeni önce). Bellekte tutulur, gizli bilgi içermez. Oturum açmış herkes |
 | `GET /api/anomalies` | Seçili aralıkla kesişen anomaliler, 0-100 risk puanı ve motorun durumu (`{"data":{"items","risk","enabled","last_scan","failed"}}`, en çok 500 kayıt). Herkes |
-| `GET /api/anomalies/suggestions` | Normal işini yaptığı anlaşılan sunucular için istisna önerileri. Yalnız `yonetici` |
+| `GET /api/anomalies/suggestions` | Normal işini yaptığı anlaşılan sunucular ve 30 günde en az iki kez yanlış alarm sayılan aynı uyarılar (`role=repeat`) için istisna önerileri. Yalnız `yonetici` |
 | `POST /api/anomalies/scan` | Taramayı şimdi çalıştırır; `204`, tarama sürüyorsa `409`. Yalnız `yonetici` |
 | `PATCH /api/anomalies/{id}` | `{"status":"open"\|"ack"\|"dismissed"\|"resolved","note":"..."}`; `200`, yoksa `404`. `dismissed` aynı durumu 7 gün susturur. Yalnız `yonetici` |
 | `GET /api/incidents` | Kapanmamış olayların tümü ve seçili aralıkla kesişen kapanmış olaylar; `devid` süzgeci geçerlidir. Herkes |
@@ -231,7 +232,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/intel/contacts` | Listeli adreslere bağlanan yerel cihazlar (en çok 200), servis ve oturum sayısı; en çok son 7 gün (`clipped`). Herkes |
 | `POST /api/intel/update` | Listeleri şimdi yeniler, son bir saatte denenenleri atlar; `202`, sürüyorsa `409`. Yalnız `yonetici` |
 | `POST /api/intel/lists`; `DELETE /api/intel/lists/{id}` | Özel liste ekler (`{"name","url"}`) ya da kaldırır; `204`. Yalnız `yonetici` |
-| `GET /api/reports/pdf` | Süzgece uyan loglardan PDF raporu. Log süzgeçlerine ek olarak `sections` (`summary,posture,advice,trend,heatmap,breakdown,devices,talkers,apps,web,urls,users,threats,ports,exposed,accounts,uploads,anomalies,bans,admin,logs`; `who` varsa ayrıca `profile`), `rows` (1-1000), `lang` (`tr`/`en`), `title` (en çok 80 karakter), `download=1`. Aynı anda en çok 2 rapor, fazlasına `429`. Herkes |
+| `GET /api/reports/pdf` | Süzgece uyan loglardan PDF raporu. Log süzgeçlerine ek olarak `sections` (`summary,posture,advice,trend,heatmap,breakdown,devices,talkers,apps,web,urls,users,threats,ports,hosts,exposed,accounts,uploads,anomalies,bans,admin,logs`; `who` varsa ayrıca `profile`), `rows` (1-1000), `lang` (`tr`/`en`), `title` (en çok 80 karakter), `download=1`. Aynı anda en çok 2 rapor, fazlasına `429`. Herkes |
 | `GET`, `POST /api/reports/schedules`; `PUT`, `DELETE /api/reports/schedules/{id}` | Zamanlanmış raporlar (en çok 10): `{"name","every":"daily"\|"weekly"\|"monthly","hour","weekday","day","query","to","enabled"}`. Yalnız `yonetici` |
 | `POST /api/reports/schedules/{id}/send` | Raporu şimdi e-postayla gönderir; `204`, e-posta ayarsızsa `400`, posta sunucusu reddederse `502`. Yalnız `yonetici` |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
@@ -284,14 +285,14 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 
 ## Panel
 
-`web` servisi 6 sayfalık bir arayüz sunar (oturum açılır, her sayfada zaman aralığı seçilir) ve sayfalar sol menüde gruplanır:
+`web` servisi arayüzü sunar (oturum açılır, her sayfada zaman aralığı seçilir) ve sayfalar sol menüde konularına göre gruplanır:
 
 - **Dil / Language:** arayüz Türkçe ve İngilizce kullanılabilir. Üst çubuktaki ve giriş sayfasındaki `TR | EN` düğmesiyle değiştirilir; seçim tarayıcıda saklanır. Sunucunun Türkçe hata mesajları İngilizce arayüzde çevrilerek gösterilir. Yeni sunucu metinleri İngilizce yazılır.
-- **Sol menü:** üç açılır-kapanır grup vardır: **İzleme** (Genel bakış, Loglar ve log sekmeleri, Tehditler), **Ağ** (Cihazlar, IP sorgula) ve **Yönetim** (Ayarlar: Genel / Kullanıcılar / Yedekler, Güncelleme). Menü yalnız ikonlara daraltılabilir; 900 px'den dar ekranda ☰ düğmesiyle açılır. İkonlar [Lucide](https://lucide.dev) (ISC lisansı) setindendir.
+- **Sol menü:** altı açılır-kapanır grup vardır: **Genel** (Genel bakış, Özel panel, Raporlar), **Tehditler** (Olaylar, Anomaliler, Güvenlik olayları, Saldırganlar, Engelleme), **Risk** (Güvenlik durumu, Riskli iç cihazlar, Dışa açık servisler, Veri sızıntısı, Hesap güvenliği), **Trafik** (Loglar, Web kullanımı, VPN, IP sorgula), **Güvenlik duvarı** (Cihazlar, Cihaz sağlığı, Kural temizliği, Değişiklik geçmişi) ve **Yönetim** (Ayarlar, Güncelleme). İlk ikisi ile bulunulan sayfanın grubu açık gelir, seçim tarayıcıda saklanır. Menü yalnız ikonlara daraltılabilir; 900 px'den dar ekranda ☰ düğmesiyle açılır. İkonlar [Lucide](https://lucide.dev) (ISC lisansı) setindendir.
 
 
 - **Genel Bakış**: varsayılan olarak özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri; her kullanıcı widget'larla kendi düzenini kurabilir (bkz. [Genel Bakış](#genel-bakış)).
-- **Log Gezgini**: sekmeler (bkz. [Log sekmeleri](#log-sekmeleri)), filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama. Üst çubuktaki "IP sorgula" kutusu ve tablolardaki IP'ler IP bilgi kartını açar (bkz. [IP bilgisi](#ip-bilgisi)).
+- **Loglar**: sekmeler (bkz. [Log sekmeleri](#log-sekmeleri)), filtre, serbest arama ve sütun seçimi ile ham loglar, satır detayı, imleçli sayfalama. Üst çubuktaki "IP sorgula" kutusu ve tablolardaki IP'ler IP bilgi kartını açar (bkz. [IP bilgisi](#ip-bilgisi)).
 - **Tehditler**: `type='utm'` kayıtlarından (izin verilen web, DNS ve uygulama kayıtları hariç) imza, kaynak/hedef IP ve önem derecesine göre top-N.
 - **Web kullanımı**: en çok gidilen siteler ve adresler, kullanıcı bazında ziyaret ve trafik (bkz. [Web kullanımı](#web-kullanımı)).
 - **Engelleme**: FortiGate'in okuduğu engel listeleri, süreli ve kademeli engel (bkz. [Engelleme](#engelleme)).
@@ -307,6 +308,8 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 
 Arayüz, güvenlik ürünlerinden (Elastic Security / Kibana Discover, Wazuh, FortiView, CrowdStrike Falcon) alınan desenlerle koyu tema ağırlıklı tasarlanmıştır. Tüm sayfalarda aynı düzen kullanılır: başlık ve tek satırlık canlı özet, istatistik kartları, araç çubuğu kartı, tablo kartı ve alt bilgi.
 
+- **Kısa yazı:** sayfa ve kart açıklamalarının yalnız ilk cümlesi görünür, kalanı ⓘ düğmesiyle açılır (`components/ui/info-text.tsx`). Uyarının ne yapılacağını anlatan uzun metni de açılır satırdadır.
+- **Gösterge kartları:** renkli simge durumu (iyi, dikkat, kötü) söyler; karta tıklamak listeyi o duruma süzer. Liste sayfalarında dağılımı gösteren renkli şerit bulunur (`components/ui/viz/Distribution.tsx`).
 - **Önem derecesi ölçeği:** kritik, yüksek, orta, düşük ve bilgi. Her yerde aynı renkle gösterilir, rozette nokta ve yazı da bulunur, yani renk tek işaret değildir.
 - **Loglar:** kategori kartları (sayı, değişim, sparkline), fareyle aralık seçilen histogram ve sol alan paneli. Alan panelinde bir değere tıklamak filtreye ekler, Alt+tık hariç tutar. Detay paneli yandan açılır (Tablo / JSON). Sayfalama Önceki/Sonraki ve sayfa numarasıyla yapılır, sayfa başına 25/50/100 satır gösterilir. Toplam yalnızca son 24 saatte ve filtresizken gösterilir. "Dışa Aktar" mevcut filtreyle en çok 10.000 satırı CSV indirir ve iptal edilebilir.
 - **Tehditler:** saldırı özeti (önceki döneme göre değişim), engellenmeyen saldırılar, kaynak → hedef eşleşmeleri, önem derecesi kartları, kaynak ve hedef ülke haritası (GeoIP; dış kaynak yoksa hedef ülkeler gösterilir, ülkeye tıklamak loglara gider), önem derecesine göre zaman çizelgesi (en çok 7 gün; daha uzun aralıkta aksiyon kırılımı) en çok tehdit kaydı olan kullanıcılar (kullanıcı adı loglarda yoksa cihaz adı ya da adresi) ve sıralı listeler.
@@ -319,6 +322,7 @@ API notu: `GET /api/stats/timeseries?group=severity`, `type` parametresi ister, 
 
 Ana sayfa (`/`) koyu tema ağırlıklı bir izleme panosudur:
 
+- **Bugün ne yapmalıyım?** Sayfanın başındaki iş listesi. Sırasıyla: açık yüksek ve kritik olaylar, engellenmesi onay bekleyen iç cihazlar, güvenlik duvarına bağlı olmayan engel listesi ya da trafiği hâlâ geçen engeller, log göndermeyen cihazlar, olayı olmayan yüksek riskli cihazlar ve yüksek riskli açık servisler. İlk 5 iş görünür. Yönetici iç cihazı aynı satırdan engelleyebilir. Liste tarayıcıda, öbür sayfaların API yanıtlarından derlenir (`web/src/features/today`).
 - **Özet kartlar:** toplam log (önceki eşit döneme göre değişimle), engellenen, tehdit ve aktif cihaz. Hepsi üst çubuktaki zaman aralığını izler.
 - **Trafik grafiği:** izin verilen, engellenen (`deny`, `block`, `blocked`, `drop`, `dropped`, `reset`, `reject`) ve tehdit (`threats=1`) serileri. Grafiğin kendi `24s / 7g / 30g` seçimi vardır ve adreste `?chart=` olarak saklanır.
 - **Canlı uyarı akışı:** önce etkin uyarılar, sonra son 50 olay (`GET /api/alerts/feed`). Akış 30 saniyede bir yenilenir. Kanal ayarlı olmasa da uyarılar akışta görünür. Olaylar bellekte tutulur, API yeniden başlarsa akış boşalır.
@@ -453,7 +457,8 @@ Her anomali taramasından sonra ilişkili bulgular tek olayda toplanır (`backen
 - **Bağ:** aynı adresin bulguları arasında en çok 72 saat, aynı kullanıcı adının bulguları arasında en çok 24 saat varsa birleşir. Engellenmeyen bir saldırının iç hedefi sonradan kendisi olağan dışı davranırsa o da aynı olaya girer. Aynı cihaza sonradan saldıran ilgisiz adresler eklenmez. Yalnız hedef alınan adres bağ sayılmaz; yoksa aynı sunucuya saldıran herkes tek olayda toplanırdı.
 - **Açılma:** tek başına kritik bir bulgu ya da en az biri orta önemde iki farklı tür bulgu olay açar. Adresi ya da kullanıcısı olmayan bulgular (log artışı, kaynak kullanımı) olaya girmez.
 - **Önem:** en ağır bulgunun önemi; saldırı üç ya da daha çok aşamaya yayıldıysa bir derece yükselir.
-- **Kapanış:** "Gereği yapıldı" sonucunda süren bulgular `ack` olur ve yeni olay açmaz; durum ağırlaşırsa olay yeniden açılır. "Yanlış alarm" sonucunda açık bulgular `dismissed` olur. Bütün bulguları tek tek yanlış alarm sayılan olay kendiliğinden kapanır.
+- **Kapanış:** "Gereği yapıldı" sonucunda süren bulgular `ack` olur ve yeni olay açmaz; durum ağırlaşırsa olay yeniden açılır. "Yanlış alarm" sonucunda açık bulgular `dismissed` olur. İstenirse olaydaki her uyarı türü aynı adres ya da kullanıcı için kalıcı istisnaya eklenir (parola saldırısı hariç). Bütün bulguları tek tek yanlış alarm sayılan olay kendiliğinden kapanır.
+- **Tek bulguda yanlış alarm:** 7 gün susturmak ile bir daha hiç bildirmemek (istisna) arasında seçim sorulur.
 
 Ayarlar: `anomaly.enabled`, `anomaly.sensitivity`. Yüksek ve kritik bulgular `anomaly` uyarı kuralıyla bildirim kanallarına gider.
 
@@ -479,6 +484,10 @@ Uygulama FortiGate'e bağlanmaz ve yönetici yetkisi istemez. Üç düz metin li
 
 - **Dış adresler:** otomatik engel açık gelir (en az orta önem).
 - **Yerel adresler:** otomatik engel kapalı gelir; adresler "karar bekleyen" olarak listelenir.
+- **Olaylar:** açık, yüksek ya da kritik bir olayın son 2 saatte görülen dış saldırganı engellenir. Saldırgan olduğu kesin olmayan dış adres (örneğin veri gönderilen kurum) ve olaydaki iç cihaz engellenmez, onayınıza sunulur. Kurallar sayfasından kapatılabilir (`incidents`).
+- **Yinelenen ağır saldırı:** 2 saatte en az 3 yüksek ya da kritik IPS, WAF veya virüs kaydı üreten dış adres engellenir (`attacks`). Her iki kural da "Dış adresler" otomatik engeli açıkken çalışır ve açık gelir.
+- **Engelin etkisi:** her etkin engel için engelden sonra durdurulan ve yine de geçen kayıtlar sayılır. İlk 5 dakika sayılmaz; bir günden eski engelde ilk saatin kalanı da sayılmaz. Trafiği geçen engelde kaydı geçiren güvenlik duvarı gösterilir. Ağ (CIDR) engelleri ölçülmez.
+- **Engelle düğmesi** IP kartında, anomali ayrıntısında, olayda, Saldırganlar ve Riskli iç cihazlar sayfalarında da vardır.
 - **Süre:** 1 saat, tekrarında 24 saat, 7 gün, sonra kalıcı (son 90 gündeki engeller sayılır). Basamaklar değiştirilebilir.
 - **Korunanlar:** izin listesi, FortiGate adresleri, bu sunucu, AD/DNS sunucuları, sunucu işletim sistemli cihazlar ve yönetici girişi yapılan adresler hiç engellenmez.
 - **Dağıtık parola saldırısı:** dış adres kurallarında seçilirse (kapalı gelir) saldırıya katılıp en az 3 gerçek olmayan ad denemiş adresler engellenir. Her adresin kendi son denemesine bakılır; denemeyi bırakan adres, saldırı sürse de yeniden engellenmez. Son 30 günde (son 24 saat hariç) başarılı giriş yapılmış adres engellenmez, "karar bekleyen" olarak listelenir.

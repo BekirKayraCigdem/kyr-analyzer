@@ -3,6 +3,16 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { SparkArea } from "./viz/SparkArea";
 
+export type StatTone = "accent" | "danger" | "warning" | "success" | "neutral";
+
+const TILE: Record<StatTone, string> = {
+  accent: "bg-accent/15 text-accent-text",
+  danger: "bg-danger/15 text-danger-text",
+  warning: "bg-warning/15 text-warning-text",
+  success: "bg-success/15 text-success-text",
+  neutral: "bg-surface-2 text-muted",
+};
+
 export type StatDelta = { text: string; tone: "up" | "down" | "flat" };
 
 const DELTA: Record<StatDelta["tone"], { pill: string; dot: string }> = {
@@ -14,6 +24,7 @@ const DELTA: Record<StatDelta["tone"], { pill: string; dot: string }> = {
 type Props = {
   id?: string;
   icon?: LucideIcon;
+  tone?: StatTone;
   label: string;
   value: ReactNode;
   delta?: StatDelta;
@@ -23,6 +34,8 @@ type Props = {
   // Verilirse kart bir sekmedir (role=tab); yoksa salt okunur KPI kartıdır.
   selected?: boolean;
   onSelect?: (id: string) => void;
+  // Verilirse kart, sayfadaki ilgili listeyi açan bir düğmedir.
+  onClick?: () => void;
   ariaLabel?: string;
   // Sekmenin yönettiği panelin kimliği (aria-controls).
   controls?: string;
@@ -30,13 +43,17 @@ type Props = {
 } & { [K in `data-${string}`]?: string };
 
 // KPI / sekme kartı: simge, etiket, delta hapı, büyük tabular-nums sayı ve sparkline.
-export function StatCard({ id = "", icon: Icon, label, value, delta, deltaLabel, spark, sparkColor, selected, onSelect, ariaLabel, controls, className, ...rest }: Props) {
+export function StatCard({ id = "", icon: Icon, tone = "accent", label, value, delta, deltaLabel, spark, sparkColor, selected, onSelect, onClick, ariaLabel, controls, className, ...rest }: Props) {
   const body = (
     <>
       <span className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2 text-sm text-muted">
-          {Icon && <Icon size={16} aria-hidden="true" className="shrink-0" />}
-          <span className="truncate">{label}</span>
+          {Icon && (
+            <span aria-hidden="true" className={cn("grid size-8 shrink-0 place-items-center rounded-control", TILE[tone])}>
+              <Icon size={17} />
+            </span>
+          )}
+          <span className="line-clamp-2">{label}</span>
         </span>
         {delta && (
           <span
@@ -59,7 +76,13 @@ export function StatCard({ id = "", icon: Icon, label, value, delta, deltaLabel,
       </span>
     </>
   );
-  const base = "@container flex min-w-0 flex-col gap-3 rounded-card border bg-surface p-4 text-left text-fg transition-colors duration-150 ease-out";
+  const base = "@container flex min-w-0 flex-col gap-3 rounded-card border bg-surface p-4 text-left text-fg shadow-[var(--shadow-card)] transition-colors duration-150 ease-out";
+  if (onClick)
+    return (
+      <button {...rest} type="button" aria-label={ariaLabel} onClick={onClick} className={cn(base, "w-full cursor-pointer border-border hover:border-accent hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", className)}>
+        {body}
+      </button>
+    );
   if (selected === undefined) return <div {...rest} className={cn(base, "border-border", className)}>{body}</div>;
   return (
     <button

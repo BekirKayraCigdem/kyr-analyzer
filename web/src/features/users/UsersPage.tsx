@@ -229,7 +229,7 @@ export function UsersPage() {
         <button
           type="button"
           onClick={col.getToggleSortingHandler()}
-          className="inline-flex items-center gap-1 rounded border-0 bg-transparent p-0 text-[0.6875rem] font-semibold uppercase tracking-wider text-inherit shadow-none hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="inline-flex items-center gap-1 rounded border-0 bg-transparent p-0 text-xs font-medium text-inherit shadow-none hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {label}
           <Icon size={12} aria-hidden="true" className={dir ? "text-fg" : "text-muted/70"} />

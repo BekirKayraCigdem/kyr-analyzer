@@ -23,6 +23,8 @@ type mem struct {
 	admin []string
 	known map[string]bool
 	watch []store.SecurityItem
+	inc   []store.Incident
+	hits  []store.AttackSource
 	err   error
 }
 
@@ -53,6 +55,17 @@ func (m *mem) Devices(context.Context, time.Time) ([]store.DeviceRow, error) {
 	return []store.DeviceRow{{SourceIP: "10.0.0.1"}}, nil
 }
 
+func (m *mem) AttackSources(context.Context, time.Time, int, int) ([]store.AttackSource, error) {
+	return m.hits, nil
+}
+func (m *mem) BanEffects(_ context.Context, since map[string]time.Time, _ time.Time) (map[string]store.BanEffect, error) {
+	out := map[string]store.BanEffect{}
+	if _, ok := since["5.5.5.5"]; ok {
+		out["5.5.5.5"] = store.BanEffect{Blocked: uint64(len(since))}
+	}
+	return out, nil
+}
+
 type fixture struct {
 	*mem
 	e   *Engine
@@ -62,8 +75,9 @@ type fixture struct {
 func setup(t *testing.T) *fixture {
 	f := &fixture{mem: &mem{}, now: time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)}
 	f.e = &Engine{Cfg: &conffile.File[Config]{Path: filepath.Join(t.TempDir(), "bans.json"), Default: Defaults}, Store: f, Src: f,
-		Watch: func(context.Context) ([]store.SecurityItem, error) { return f.watch, nil },
-		Now:   func() time.Time { return f.now }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		Watch:     func(context.Context) ([]store.SecurityItem, error) { return f.watch, nil },
+		Incidents: func(context.Context) ([]store.Incident, error) { return f.inc, nil },
+		Now:       func() time.Time { return f.now }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	return f
 }
 
@@ -270,5 +284,81 @@ func TestNormalize(t *testing.T) {
 	c := Defaults()
 	if err := c.Normalize(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestIncidentsAndAttacks(t *testing.T) {
+	f := setup(t)
+	f.known = map[string]bool{"9.0.0.3": true}
+	f.talks = map[string]bool{"9.0.0.4": true}
+	add := func(id, kind, sev, ip, details string) {
+		f.see(kind, sev, ip, details)
+		f.anom[len(f.anom)-1].ID = id
+	}
+	f.config(t, func(c *Config) { c.Public.Kinds = nil }) // yalnız olay ve saldırı kuralları
+	add("a1", anomaly.BruteForce, anomaly.High, "9.0.0.1", "{}")
+	add("a2", anomaly.LoginCountry, anomaly.High, "ayse", `{"peer":"9.0.0.2"}`) // gezgin çalışan olabilir
+	add("a3", anomaly.BruteForce, anomaly.High, "9.0.0.3", "{}")
+	add("a4", anomaly.PortScan, anomaly.High, "9.0.0.5", "{}")
+	add("a5", anomaly.PortScan, anomaly.High, "9.0.0.6", "{}")
+	f.inc = []store.Incident{
+		{ID: "x1", Severity: anomaly.High, Status: "new", Anomalies: []string{"a1", "a2", "a3"}, Actors: []string{"9.0.0.1", "9.9.9.1", "10.0.0.7", "user:ayse", "10.0.0.1"}, LastSeen: f.now.Add(-48 * time.Hour)},
+		{ID: "x2", Severity: anomaly.Critical, Status: "closed", Anomalies: []string{"a4"}, Actors: []string{"10.0.0.8"}},
+		{ID: "x3", Severity: anomaly.Medium, Status: "new", Anomalies: []string{"a5"}, Actors: []string{"10.0.0.9"}},
+	}
+	f.hits = []store.AttackSource{{IP: "9.0.0.9", Severity: anomaly.Critical, Events: 5, Last: f.now}, {IP: "9.0.0.4", Severity: anomaly.High, Events: 3, Last: f.now}}
+	f.apply(t, 2)
+	got := map[string]store.Ban{}
+	for _, b := range f.bans {
+		got[b.IP] = b
+	}
+	if b := got["9.0.0.1"]; b.Kind != ByIncident || b.Incident != "x1" {
+		t.Errorf("olay engeli: %+v", b)
+	}
+	if got["9.0.0.9"].Kind != ByAttacks {
+		t.Errorf("saldırı engeli: %+v", got)
+	}
+	why := func() map[string]string {
+		t.Helper()
+		_, wait, err := f.e.State(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, c := range wait {
+			out[c.IP] = c.Why
+		}
+		return out
+	}
+	w := why()
+	for ip, want := range map[string]string{"10.0.0.7": WhyAsk, "9.0.0.2": WhyAsk, "9.0.0.4": WhyContacted, "10.0.0.1": WhyProtected, "9.0.0.5": WhyKind, "10.0.0.8": "", "10.0.0.9": "", "9.9.9.1": ""} {
+		if w[ip] != want {
+			t.Errorf("%s: %q, beklenen %q", ip, w[ip], want)
+		}
+	}
+	// Engellenip kaldırılan iç cihaz aynı olay için hemen yeniden sorulmaz.
+	if _, err := f.e.Add(context.Background(), []string{"10.0.0.7"}, 1, "", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.Release(context.Background(), f.bans[len(f.bans)-1].ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if w := why(); w["10.0.0.7"] != "" {
+		t.Errorf("yeniden soruldu: %v", w)
+	}
+	f.config(t, func(c *Config) { c.Incidents, c.Attacks = false, false })
+	if w := why(); w["9.0.0.2"] != "" || w["9.0.0.4"] != "" {
+		t.Errorf("kapalı kurallar: %v", w)
+	}
+}
+
+func TestEffects(t *testing.T) {
+	f := setup(t)
+	if _, err := f.e.Add(context.Background(), []string{"5.5.5.5", "6.6.6.6", "7.7.7.0/24"}, 1, "", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.e.Effects(context.Background())
+	if err != nil || len(got) != 2 || got[f.bans[0].ID].Blocked != 2 || got[f.bans[1].ID].Blocked != 0 {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

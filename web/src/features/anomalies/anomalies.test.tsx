@@ -98,6 +98,8 @@ describe("Anomaliler", () => {
     expect(within(sheet).getByRole("link", { name: "İlgili logları aç" }).getAttribute("href")).toContain("f=action%3Adeny");
     fireEvent.change(within(sheet).getByLabelText("Not"), { target: { value: "bakıldı" } });
     fireEvent.click(within(sheet).getByRole("button", { name: "Yanlış alarm" }));
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false); // önce bir daha bildirilip bildirilmeyeceği sorulur
+    fireEvent.click(within(sheet).getByRole("button", { name: "7 gün bildirme" }));
     await waitFor(() => expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ url: "/api/anomalies/a1", body: { status: "dismissed", note: "bakıldı" } }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -138,6 +140,7 @@ describe("anomaly yardımcıları", () => {
     expect(feedTitle(f, t(tr))).toBe("Port taraması · 10.0.0.9");
     expect(feedTitle({ key: "anomaly:new_country:x", title: "Anomaly new_country: src:Brazil" }, t(en))).toBe("Country seen for the first time · Brazil");
     expect(feedTitle({ key: "incident:x", title: "Incident", incident: { id: "x", number: 12, type: "exfil", severity: "high", subject: "user:ali" } }, (k, v) => t(tr)(k).replace("{n}", String(v?.n)))).toBe("Olay #12 · Veri sızdırma şüphesi · ali");
+    expect(feedTitle({ key: "device_silent:B", title: "Device FG-B silent for 12 min" }, (k, v) => t(tr)(k).replace("{a}", String(v?.a)).replace("{b}", String(v?.b)))).toBe("FG-B 12 dakikadır log göndermiyor");
     expect(feedTitle({ key: "disk_low", title: "Disk low" }, t(tr))).toBe("Disk low");
   });
   it("log bağlantısı türe göre süzülür ve geleceğe taşmaz", () => {

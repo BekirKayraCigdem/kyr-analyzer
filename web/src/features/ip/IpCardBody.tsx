@@ -11,6 +11,7 @@ import { LoadingState } from "../../components/ui/states";
 import { BarList } from "../../components/ui/viz/BarList";
 import { WorldMap } from "../../components/ui/viz/WorldMap";
 import { formatAgo, formatBytes, formatDateTime, formatInt } from "../../lib/format";
+import { BanButton } from "../bans/BanButton";
 import { countryFlag, countryName } from "./country";
 import { useHostName } from "./HostNames";
 import { useIpCard } from "./useIpCard";
@@ -101,7 +102,7 @@ export function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void })
               <p className="m-0 text-sm text-muted">{t("ip.noRecords")}</p>
             ) : (
               <section className="grid gap-1 text-sm">
-                <h3 className="m-0 text-xs font-semibold uppercase tracking-wide text-muted">{t("ip.ours")}</h3>
+                <h3 className="m-0 text-sm font-medium text-muted">{t("ip.ours")}</h3>
                 <p className="m-0">
                   {t("ip.seenLine", {
                     first: s.first ? formatDateTime(s.first) : "—",
@@ -119,7 +120,7 @@ export function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void })
 
             {d.top_ports.length > 0 && (
               <section className="grid gap-2">
-                <h3 className="m-0 text-xs font-semibold uppercase tracking-wide text-muted">{t("ip.topPorts")}</h3>
+                <h3 className="m-0 text-sm font-medium text-muted">{t("ip.topPorts")}</h3>
                 <BarList
                   aria-label={t("ip.topPorts")}
                   valueFormatter={formatInt}
@@ -129,7 +130,7 @@ export function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void })
             )}
             {d.top_peers.length > 0 && (
               <section className="grid gap-2">
-                <h3 className="m-0 text-xs font-semibold uppercase tracking-wide text-muted">{t("ip.topPeers")}</h3>
+                <h3 className="m-0 text-sm font-medium text-muted">{t("ip.topPeers")}</h3>
                 <BarList
                   aria-label={t("ip.topPeers")}
                   valueFormatter={formatInt}
@@ -138,7 +139,8 @@ export function IpCardBody({ ip, onClose }: { ip: string; onClose: () => void })
               </section>
             )}
 
-            <div className="ip-actions flex flex-wrap gap-2 text-sm">
+            <div className="ip-actions flex flex-wrap items-center gap-3 text-sm">
+              {d.scope !== "reserved" && <BanButton ips={[ip]} />}
               <Link to={logsHref("srcip", ip)}>{t("ip.asSrc")}</Link>
               <Link to={logsHref("dstip", ip)}>{t("ip.asDst")}</Link>
               {d.scope === "public" && (

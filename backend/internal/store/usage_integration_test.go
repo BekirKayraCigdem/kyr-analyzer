@@ -338,7 +338,7 @@ func TestBanStore(t *testing.T) {
 	s := NewBanStore(conn)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	list := []Ban{
-		{ID: "a", IP: "1.1.1.9", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Level: 1},
+		{ID: "a", IP: "1.1.1.9", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Level: 1, Incident: "x1"},
 		{ID: "b", IP: "1.1.1.8", CreatedAt: now.Add(-400 * 24 * time.Hour)},                                            // eski ama kalıcı
 		{ID: "c", IP: "1.1.1.7", CreatedAt: now.Add(-400 * 24 * time.Hour), ExpiresAt: now.Add(-399 * 24 * time.Hour)}, // çoktan bitti
 	}
@@ -375,6 +375,39 @@ func TestBanStore(t *testing.T) {
 	}
 	if l, err := r.LocalSources(ctx, now.Add(-time.Hour), 1); err != nil || fmt.Sprint(l) != "[10.0.0.5]" {
 		t.Fatalf("yerel=%v %v", l, err)
+	}
+}
+
+func TestBanEffects(t *testing.T) {
+	conn, ctx := migrated(t)
+	now := time.Now().UTC().Truncate(time.Hour).Add(30 * time.Minute)
+	add := func(at time.Time, typ, sub, act, src, dst string) model.Log {
+		l := model.Log{Ts: at, ReceivedAt: now, DevID: "FG1", Type: typ, Subtype: sub, Action: act, SrcIP: netip.MustParseAddr(src), DstIP: netip.MustParseAddr(dst), Severity: "critical"}
+		if act == "close" {
+			l.DevID = "FG2"
+		}
+		return l
+	}
+	start := now.Add(-3 * time.Hour) // saatin ortası
+	if err := NewWriter(conn).InsertLogs(ctx, []model.Log{
+		add(start.Add(-time.Minute), "traffic", "forward", "deny", "5.5.5.5", "192.0.2.1"),    // engelden önce
+		add(start.Add(time.Minute), "traffic", "forward", "close", "5.5.5.5", "192.0.2.1"),    // liste alınmadan
+		add(start.Add(10*time.Minute), "traffic", "forward", "deny", "5.5.5.5", "192.0.2.1"),  // ham kayıttan
+		add(start.Add(90*time.Minute), "traffic", "forward", "deny", "10.0.0.5", "5.5.5.5"),   // özetten, çıkış yönü
+		add(start.Add(100*time.Minute), "traffic", "forward", "close", "5.5.5.5", "10.0.0.5"), // geçti
+		add(now, "utm", "ips", "dropped", "5.5.5.5", "10.0.0.5"), add(now, "utm", "ips", "dropped", "5.5.5.5", "10.0.0.5"), add(now, "utm", "ips", "dropped", "6.6.6.6", "10.0.0.5"),
+		add(now, "utm", "ips", "dropped", "10.0.0.5", "6.6.6.6"), add(now, "utm", "ips", "dropped", "10.0.0.5", "6.6.6.6"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(conn)
+	got, err := r.BanEffects(ctx, map[string]time.Time{"5.5.5.5": start, "7.7.7.7": start}, now)
+	if e := got["5.5.5.5"]; err != nil || len(got) != 1 || e.Blocked != 4 || e.Passed != 1 || fmt.Sprint(e.Devids) != "[FG2]" {
+		t.Fatalf("etki=%+v %v", got, err)
+	}
+	src, err := r.AttackSources(ctx, now.Add(-time.Hour), 2, 10)
+	if err != nil || len(src) != 1 || src[0].IP != "5.5.5.5" || src[0].Events != 2 || src[0].Severity != "critical" || src[0].Devid != "FG1" {
+		t.Fatalf("saldıran=%+v %v", src, err)
 	}
 }
 

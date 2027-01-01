@@ -33,7 +33,7 @@ const SECTIONS: { id: string; label: TKey; icon: LucideIcon; adminOnly?: boolean
 ];
 
 const TAB_CLS =
-  "-mb-px h-9 rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 py-0 text-sm font-medium text-muted shadow-none transition-colors hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-selected:border-accent aria-selected:text-fg";
+  "h-8 shrink-0 whitespace-nowrap rounded-control border-0 bg-transparent px-3 py-0 text-sm font-medium text-muted shadow-none transition-colors hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-[var(--shadow-card)]";
 
 function SubNav({ visible }: { visible: typeof SECTIONS }) {
   const { t } = useT();
@@ -53,9 +53,9 @@ function SubNav({ visible }: { visible: typeof SECTIONS }) {
             <button
               type="button"
               onClick={() => go(x.id)}
-              className="flex h-8 w-full items-center gap-2 rounded-control border-0 bg-transparent px-2.5 text-left text-sm text-muted shadow-none transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+              className="flex h-auto min-h-9 w-full items-center gap-2 rounded-control border-0 bg-transparent px-2.5 py-1.5 text-left text-sm leading-snug text-muted shadow-none transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
             >
-              <x.icon size={14} aria-hidden="true" />
+              <x.icon size={14} aria-hidden="true" className="shrink-0" />
               {t(x.label)}
             </button>
           </li>
@@ -111,7 +111,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: Tab }) {
   return (
     <section className="page settings grid gap-4">
       <PageHeader icon={Settings} title={t("nav.settings")} summary={t("settings.summary")} />
-      <div role="tablist" className="flex flex-wrap gap-1 border-b border-border">
+      <div role="tablist" className="flex max-w-full gap-1 justify-self-start overflow-x-auto rounded-control bg-surface-2 p-1">
         {tabBtn("general", "nav.sub.general")}
         {tabBtn("storage", "nav.sub.storage")}
         <AdminOnly>

@@ -11,6 +11,7 @@ import { AlertFeed } from "./AlertFeed";
 import { DevicesTable } from "./DevicesTable";
 import { KpiRow } from "./KpiRow";
 import { MainChart } from "./MainChart";
+import { TodayPanel } from "../today/TodayPanel";
 
 export function DashboardPage() {
   const { t } = useT();
@@ -26,6 +27,7 @@ export function DashboardPage() {
     <TooltipProvider delayDuration={200}>
       <section className="page min-w-0">
         <PageHeader icon={LayoutDashboard} title={t("nav.overview")} summary={logs === undefined ? undefined : t("dash.summary", { n: formatInt(logs) })} />
+        <TodayPanel />
         <KpiRow />
         {/* 1280 px ve üstü: grafik + sağda akış; daha dar: akış grafiğin altına iner. */}
         <div className="grid min-w-0 grid-cols-1 gap-4 min-[1280px]:grid-cols-[minmax(0,1fr)_360px]">

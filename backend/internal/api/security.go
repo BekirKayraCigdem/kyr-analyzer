@@ -229,12 +229,14 @@ func (s *server) securityAdd(w http.ResponseWriter, r *http.Request) {
 	case anomaly.NoSuggest:
 		body.Kind, body.Devid = "", ""
 		for i, v := range body.Values {
-			a, err := netip.ParseAddr(strings.TrimSpace(v))
-			if err != nil {
-				bad("value must be an IP address")
+			v = strings.TrimSpace(v)
+			if a, err := netip.ParseAddr(v); err == nil {
+				v = a.Unmap().String()
+			} else if _, err := netip.ParsePrefix(v); err == nil || v == "" || utf8.RuneCountInString(v) > 200 {
+				bad("value must be an address or a name")
 				return
 			}
-			body.Values[i] = a.Unmap().String()
+			body.Values[i] = v
 		}
 	default:
 		bad("type must be watch, exception or no_suggest")

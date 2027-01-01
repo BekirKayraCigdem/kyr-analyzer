@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"kyr-analyzer/backend/internal/anomaly"
+	"kyr-analyzer/backend/internal/hostrisk"
+	"kyr-analyzer/backend/internal/incident"
 	"kyr-analyzer/backend/internal/posture"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
@@ -30,6 +32,8 @@ const (
 	scoreMaxDays = 90
 	reasonRows   = 12
 	exposedRows  = 25
+	hostRows     = 20
+	hostReasons  = 3 // satırda yazılan en çok neden
 	accountRows  = 20
 	uploadRows   = 15
 	findingLimit = 5000
@@ -37,7 +41,7 @@ const (
 
 // panelSections log süzgecinden etkilenmeyen, yalnız cihaz ve döneme bakan bölümlerdir; tek kişiyi anlatmadıkları için
 // kullanıcı raporuna girmezler.
-var panelSections = []string{SecPosture, SecExposed, SecAccounts, SecUploads}
+var panelSections = []string{SecPosture, SecHosts, SecExposed, SecAccounts, SecUploads}
 
 type namedScore struct {
 	name  string
@@ -77,12 +81,16 @@ func (d *Data) collectSecurity(ctx context.Context, src Source, ex Extra) error 
 			return err
 		}
 	}
-	if sp.has(SecExposed) {
-		list, since, err := src.Exposed(ctx, f.From, to, f.Devids)
-		if err != nil {
+	var open []store.ExposedService
+	var since map[string]time.Time
+	if sp.has(SecExposed) || sp.has(SecHosts) {
+		var err error
+		if open, since, err = src.Exposed(ctx, f.From, to, f.Devids); err != nil {
 			return err
 		}
-		for _, x := range list {
+	}
+	if sp.has(SecExposed) {
+		for _, x := range open {
 			if len(f.VDs) > 0 && !slices.Contains(f.VDs, x.VD) {
 				continue
 			}
@@ -94,12 +102,32 @@ func (d *Data) collectSecurity(ctx context.Context, src Source, ex Extra) error 
 			return cmp.Or(rank[b.risk]-rank[a.risk], cmp.Compare(b.AttacksPassed, a.AttacksPassed), cmp.Compare(b.Attacks, a.Attacks), cmp.Compare(b.Answered, a.Answered))
 		})
 	}
-	if !sp.has(SecAccounts) && !sp.has(SecUploads) {
+	if !sp.has(SecAccounts) && !sp.has(SecUploads) && !sp.has(SecHosts) {
 		return nil
 	}
 	found, err := src.Anomalies(ctx, f.From, f.To, f.Devids, findingLimit)
 	if err != nil {
 		return err
+	}
+	if sp.has(SecHosts) {
+		in := hostrisk.Input{Anomalies: found, Services: open}
+		tf := query.Filter{From: f.From, To: f.To, Devids: f.Devids}
+		ts := query.ChooseTop(tf, d.Now, false)
+		if in.Threats, err = src.ThreatIPs(ctx, query.Snap(tf, ts), ts, findingLimit); err != nil {
+			return err
+		}
+		if ex.Incidents != nil {
+			list, err := ex.Incidents(ctx, f.From)
+			if err != nil {
+				return err
+			}
+			for _, x := range list {
+				if x.FirstSeen.Before(f.To) && (len(f.Devids) == 0 || slices.ContainsFunc(x.Devids, func(v string) bool { return slices.Contains(f.Devids, v) })) {
+					in.Incidents = append(in.Incidents, x)
+				}
+			}
+		}
+		d.Hosts = hostrisk.Build(in)
 	}
 	if sp.has(SecAccounts) {
 		list, err := src.Accounts(ctx, f.From, to, f.Devids)
@@ -449,6 +477,74 @@ func (l lang) exposedWhy(x exposedRow) string {
 		return strings.Join(x.Services, ", ")
 	}
 	return strings.Join(s, ", ")
+}
+
+// hostWhy cihazın puanının bir nedenidir.
+func (l lang) hostWhy(r hostrisk.Reason, h hostrisk.Host) string {
+	n := l.num(float64(r.Count))
+	switch r.Type {
+	case hostrisk.ByIncident:
+		for _, x := range h.Incidents {
+			if x.ID == r.Key {
+				return l.t("host.incident", x.Number, l.t("inc.t."+incident.Type(x.Kinds)))
+			}
+		}
+	case hostrisk.ByAnomaly:
+		if r.Count > 1 {
+			return l.t("k."+r.Key) + " (" + n + ")"
+		}
+		return l.t("k." + r.Key)
+	case hostrisk.ByExposed:
+		return l.t("host.exposed", n)
+	}
+	if r.Key == "src" {
+		return l.t("host.out", n)
+	}
+	return l.t("host.passed", n)
+}
+
+func (p *pdf) hosts() {
+	d, l := p.d, p.l
+	p.section(l.t("host"), l.t("host.sub"), 50)
+	if len(d.Hosts) == 0 {
+		p.note(l.t("host.none"))
+		return
+	}
+	var high, medium, open, exposed int
+	for _, h := range d.Hosts {
+		switch hostrisk.Level(h.Score) {
+		case anomaly.High:
+			high++
+		case anomaly.Medium:
+			medium++
+		}
+		if len(h.Incidents) > 0 {
+			open++
+		}
+		if len(h.Services) > 0 {
+			exposed++
+		}
+	}
+	p.stats([4][2]string{{l.t("host.high"), l.num(float64(high))}, {l.t("host.medium"), l.num(float64(medium))}, {l.t("host.open"), l.num(float64(open))}, {l.t("host.internet"), l.num(float64(exposed))}})
+	n := min(len(d.Hosts), hostRows)
+	p.table([]column{{l.t("col.risk"), 24}, {l.t("col.device"), 46}, {l.t("col.reason"), 84}, {l.t("inc.last"), 24}}, n, 7, func(i, c int) (string, rgb, bool) {
+		h := d.Hosts[i]
+		switch c {
+		case 0:
+			k := hostrisk.Level(h.Score)
+			return l.t("sev."+k) + " · " + fmt.Sprint(h.Score), sevColor[k], true
+		case 1:
+			return d.named(h.IP), ink, false
+		case 2:
+			var s []string
+			for _, r := range h.Reasons[:min(len(h.Reasons), hostReasons)] {
+				s = append(s, l.hostWhy(r, h))
+			}
+			return strings.Join(s, ", "), muted, false
+		}
+		return h.Last.In(d.Loc).Format("02.01.2006"), muted, false
+	})
+	p.more(len(d.Hosts) - n)
 }
 
 func (p *pdf) exposed() {

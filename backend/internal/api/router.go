@@ -286,6 +286,7 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/web/urls", hf(s.webURLs), authed)
 	route("GET", "/api/web/bytes", hf(s.webBytes), authed)
 	route("GET", "/api/bans", hf(s.bansGet), authed)
+	route("GET", "/api/ban-effects", hf(s.banEffects), authed)
 	route("POST", "/api/bans", hf(s.bansAdd), adminOnly)
 	route("DELETE", "/api/bans/{id}", hf(s.bansRelease), adminOnly)
 	route("PUT", "/api/ban-settings", hf(s.banSettings), adminOnly)

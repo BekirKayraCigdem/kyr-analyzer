@@ -186,10 +186,10 @@ export function VpnPage() {
     <section className="page grid content-start gap-4">
       <PageHeader icon={KeyRound} title={t("nav.vpn")} summary={t("vpn.summary")} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={MonitorCheck} label={t("vpn.kpi.active")} value={d ? formatInt(d.active) : "–"} />
-        <StatCard icon={History} label={t("vpn.kpi.sessions")} value={d ? formatCount(d.count) : "–"} />
-        <StatCard icon={Users} label={t("vpn.kpi.users")} value={d ? formatCount(d.users) : "–"} />
-        <StatCard icon={ShieldX} label={t("vpn.kpi.fails")} value={f ? formatCount(f.count) : "–"} spark={series} sparkColor="var(--danger)" />
+        <StatCard icon={MonitorCheck} tone="success" onClick={() => setTab("active")} label={t("vpn.kpi.active")} value={d ? formatInt(d.active) : "–"} />
+        <StatCard icon={History} onClick={() => setTab("history")} label={t("vpn.kpi.sessions")} value={d ? formatCount(d.count) : "–"} />
+        <StatCard icon={Users} tone="neutral" label={t("vpn.kpi.users")} value={d ? formatCount(d.users) : "–"} />
+        <StatCard icon={ShieldX} tone={f?.count ? "danger" : "success"} onClick={() => setTab("fails")} label={t("vpn.kpi.fails")} value={f ? formatCount(f.count) : "–"} spark={series} sparkColor="var(--danger)" />
       </div>
       {d?.truncated && <p role="status" className="m-0 rounded-control border border-border bg-surface-2 px-3 py-2 text-sm text-muted">{t("vpn.truncated")}</p>}
       <Tabs value={tab} onValueChange={setTab}>

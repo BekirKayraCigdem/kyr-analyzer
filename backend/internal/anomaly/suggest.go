@@ -15,6 +15,7 @@ const (
 	RoleDC      = "dc"      // etki alanı sunucusu: cihazlar ona Kerberos ve LDAP ile bağlanır
 	RoleScanner = "scanner" // envanter ya da izleme sunucusu: her gün çok sayıda cihazı yoklar
 	RoleDNS     = "dns"     // DNS sunucusu: dışarıda çok sayıda DNS sunucusuna sorar
+	RoleRepeat  = "repeat"  // rol değil: yönetici aynı bulguyu tekrar tekrar yanlış alarm saydı
 )
 
 const (
@@ -26,6 +27,9 @@ const (
 	scannerDays    = 5  // 7 günün en az bu kadarında
 	dcTargets      = 5
 	dcDays         = 3
+
+	repeatSpan  = 30 * 24 * time.Hour
+	repeatLeast = 2 // bu kadar kez yanlış alarm sayılan bulgu için istisna önerilir
 )
 
 // blockers varken öneri yapılmaz: ele geçirilmiş bir sunucu da her gün tarama yapabilir.
@@ -168,7 +172,34 @@ func (e *Engine) Suggest(ctx context.Context) ([]Suggestion, error) {
 			out = append(out, s)
 		}
 	}
-	return out, nil
+	again, err := e.repeats(ctx, rules, now)
+	return append(out, again...), err
+}
+
+// repeats aynı konuda aynı türden bulguyu birkaç kez yanlış alarm sayan yöneticiye kalıcı istisna önerir.
+func (e *Engine) repeats(ctx context.Context, rules []store.SecurityItem, now time.Time) ([]Suggestion, error) {
+	list, err := e.src.Anomalies(ctx, now.Add(-repeatSpan), now.Add(time.Minute), nil, 5000)
+	if err != nil {
+		return nil, err
+	}
+	out := []Suggestion{}
+	for _, a := range list {
+		// Parola saldırısının konusu giriş noktasıdır: istisnası bütün saldırıları gizlerdi.
+		if a.Status != Dismissed || a.Entity == "" || a.Kind == PasswordSpray || excepted(rules, a.Kind, a.Devid, a.Entity) ||
+			slices.ContainsFunc(rules, func(r store.SecurityItem) bool { return r.Type == NoSuggest && r.Value == a.Entity }) {
+			continue
+		}
+		i := slices.IndexFunc(out, func(s Suggestion) bool { return s.Entity == a.Entity && s.Kinds[0].Kind == a.Kind })
+		if i < 0 {
+			out = append(out, Suggestion{Entity: a.Entity, Role: RoleRepeat, Kinds: []SuggestKind{{Kind: a.Kind}}})
+			i = len(out) - 1
+		}
+		out[i].Kinds[0].Count++
+		if a.LastSeen.After(out[i].Last) {
+			out[i].Last = a.LastSeen
+		}
+	}
+	return slices.DeleteFunc(out, func(s Suggestion) bool { return s.Kinds[0].Count < repeatLeast }), nil
 }
 
 // traitsOf günlük davranışı okur. Ham log taraması pahalıdır, sonuç adres başına bir saat saklanır.

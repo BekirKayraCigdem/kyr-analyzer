@@ -152,7 +152,7 @@ describe("Log Gezgini", () => {
   it("400 hata mesajı filtre çubuğunda görünür", async () => {
     setup((u) => (u.startsWith("/api/logs?") ? bad(400, "geçersiz alan: x") : empty()));
     expect(await screen.findByRole("alert")).toHaveTextContent("geçersiz alan: x");
-    expect(screen.getByText("Log Gezgini")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Loglar" })).toBeInTheDocument();
   });
 
   it("sonuç yoksa boş durum metni görünür", async () => {
@@ -163,7 +163,7 @@ describe("Log Gezgini", () => {
   it("sütun seçimi URL'ye yazılır, varsayılana dönüş siler", async () => {
     setup(() => ok({ rows: mk(["1-a"]), next: "" }));
     await screen.findByText("ip-1-a");
-    fireEvent.click(screen.getByLabelText("duration"));
+    fireEvent.click(screen.getByLabelText("Süre"));
     expect(screen.getByTestId("loc").textContent).toContain("cols=");
     expect(screen.getByTestId("loc").textContent).toContain("duration");
     fireEvent.click(screen.getByRole("button", { name: "Varsayılana dön" }));
@@ -400,7 +400,7 @@ describe("Log sekmeleri", () => {
     setup(withCounts(), "/logs?range=24h&tab=traffic");
     await screen.findByText("ip-1-a");
     expect(screen.getByText("Kaynak ülke (DB-IP)", { selector: "th" })).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText("duration"));
+    fireEvent.click(screen.getByLabelText("Süre"));
     expect(screen.getByTestId("loc").textContent).toContain("cols=");
     fireEvent.click(screen.getByRole("button", { name: "Varsayılana dön" }));
     expect(screen.getByTestId("loc").textContent).not.toContain("cols=");
@@ -411,7 +411,7 @@ describe("Log sekmeleri", () => {
   it("sütun seçimi mevcut sırayı korur: ekleme sona, çıkarma yerinde", async () => {
     setup(withCounts(), "/logs?range=24h&cols=ts,srcip,dstip");
     await screen.findByText("ip-1-a");
-    fireEvent.click(screen.getByLabelText("devname"));
+    fireEvent.click(screen.getByLabelText("Cihaz"));
     expect(decodeURIComponent(screen.getByTestId("loc").textContent!)).toContain("cols=ts,srcip,dstip,devname");
     fireEvent.click(screen.getByLabelText("Kaynak IP"));
     expect(decodeURIComponent(screen.getByTestId("loc").textContent!)).toContain("cols=ts,dstip,devname");

@@ -59,7 +59,7 @@ function StatusCards({ rows, counts, loading }: { rows: Device[]; counts: Record
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <StatCard icon={Router} label={t("nav.devices")} value={n(rows.length)} />
       {SUMMARY.map((s) => (
-        <StatCard key={s.status} data-status={s.status} icon={SUMMARY_ICON[s.status]} label={t(s.label)} value={n(counts[s.status])} />
+        <StatCard key={s.status} data-status={s.status} icon={SUMMARY_ICON[s.status]} tone={s.status === "online" ? "success" : counts[s.status] > 0 ? "warning" : "neutral"} label={t(s.label)} value={n(counts[s.status])} />
       ))}
     </div>
   );

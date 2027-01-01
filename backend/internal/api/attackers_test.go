@@ -37,6 +37,16 @@ func (f *fakeStore) Contacted(_ context.Context, ips []string, _ time.Time) (map
 func (f *fakeStore) LoginSources(context.Context, []string, time.Time, time.Time) (map[string]bool, error) {
 	return map[string]bool{"198.51.100.3": true}, nil
 }
+func (f *fakeStore) AttackSources(context.Context, time.Time, int, int) ([]store.AttackSource, error) {
+	return nil, nil
+}
+func (f *fakeStore) BanEffects(_ context.Context, since map[string]time.Time, _ time.Time) (map[string]store.BanEffect, error) {
+	out := map[string]store.BanEffect{}
+	for ip := range since {
+		out[ip] = store.BanEffect{Blocked: 7, Passed: 1, Devids: []string{"FG1"}}
+	}
+	return out, nil
+}
 
 func TestAttackersAPI(t *testing.T) {
 	e := newEnv(t)

@@ -12,7 +12,7 @@ import { toast } from "../../components/ui/toaster";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatInt } from "../../lib/format";
-import { BANS_KEY, HOURS } from "./bans";
+import { BANS_KEY, EFFECT_KEY, HOURS } from "./bans";
 
 type T = ReturnType<typeof useT>["t"];
 
@@ -34,7 +34,7 @@ export function BanForm({ ips, onClose }: { ips: string; onClose: () => void }) 
       toast.success(t("bans.added", { n: formatInt(r.data.added) }));
       onClose();
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: BANS_KEY }),
+    onSettled: () => Promise.all([BANS_KEY, EFFECT_KEY].map((queryKey) => qc.invalidateQueries({ queryKey }))),
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();

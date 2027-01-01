@@ -9,18 +9,18 @@ export const Table = forwardRef<HTMLTableElement, HTMLAttributes<HTMLTableElemen
   );
 });
 export const TableHeader = ({ className, ...p }: HTMLAttributes<HTMLTableSectionElement>) => (
-  <thead className={cn("sticky top-0 bg-surface-2", className)} {...p} />
+  <thead className={cn("sticky top-0 bg-surface", className)} {...p} />
 );
 export const TableBody = (p: HTMLAttributes<HTMLTableSectionElement>) => <tbody {...p} />;
 export const TableRow = ({ className, ...p }: HTMLAttributes<HTMLTableRowElement>) => (
-  <tr className={cn("border-b border-border transition-colors hover:bg-accent-soft data-[state=selected]:bg-accent-soft", className)} {...p} />
+  <tr className={cn("border-b border-border transition-colors last:border-b-0 hover:bg-surface-2 data-[state=selected]:bg-accent-soft", className)} {...p} />
 );
 export const TableHead = ({ className, ...p }: ThHTMLAttributes<HTMLTableCellElement>) => (
   <th
-    className={cn("h-8 whitespace-nowrap border-b border-border px-3 text-left text-xs font-semibold uppercase tracking-wide text-muted", className)}
+    className={cn("h-10 whitespace-nowrap border-b border-border px-4 text-left text-xs font-medium text-muted", className)}
     {...p}
   />
 );
 export const TableCell = ({ className, ...p }: TdHTMLAttributes<HTMLTableCellElement>) => (
-  <td className={cn("px-3 py-1.5 align-middle", className)} {...p} />
+  <td className={cn("px-4 py-2.5 align-middle", className)} {...p} />
 );

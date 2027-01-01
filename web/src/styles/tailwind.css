@@ -34,18 +34,23 @@
   --color-sev-medium: var(--sev-medium);
   --color-sev-low: var(--sev-low);
   --color-sev-info: var(--sev-info);
-  --radius-control: 8px;
-  --radius-card: 12px;
+  --radius-control: 10px;
+  --radius-card: 16px;
+  /* Okunurluk: küçük yazı 13 px, tablo ve gövde yazısı 15 px. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
   --font-sans: var(--font);
   --font-mono: var(--mono);
 }
 
-/* Duyarlı yerleşim belirteçleri: içerik üst sınırı ve akışkan yazı boyutları (gövde metni 14 px sabit kalır;
+/* Duyarlı yerleşim belirteçleri: içerik üst sınırı ve akışkan yazı boyutları (gövde metni 15 px sabit kalır;
    yalnız başlık ve KPI sayısı clamp ile akar, rem içerdiğinden %200 yakınlaştırmada bozulmaz). */
 :root {
   --content-max: 1920px;
   --fs-h1: clamp(1.25rem, 1rem + 0.8vw, 1.75rem);
-  --fs-kpi: clamp(1.25rem, 0.9rem + 1.2cqi, 2rem);
+  --fs-kpi: clamp(1.5rem, 1.1rem + 2cqi, 2.25rem);
 }
 
 /* Not: theme.css katmansızdır ve --radius-lg, --shadow-sm, --shadow-md adlarını Tailwind'in varsayılan

@@ -2,7 +2,7 @@ import type { SystemInfo } from "../../api/types";
 import { ProgressCircle } from "../../components/ui/viz/ProgressCircle";
 import { useT } from "../../i18n";
 import { cn } from "../../lib/cn";
-import { formatBytes, formatDateTime, formatFixed1, formatGB, formatMax1 } from "../../lib/format";
+import { formatBytes, formatDateTime, formatFixed1, formatGB, formatInt, formatMax1 } from "../../lib/format";
 
 const WARN_DAYS = 7;
 
@@ -44,7 +44,7 @@ export function DiskStatus({ sys }: { sys: SystemInfo }) {
           {sys.disk_cap > 0 && <p className={cn("m-0", capPct >= 100 && "danger font-semibold text-danger-text")}>{t("disk.usage", { v: pct })}</p>}
           {sys.daily_growth > 0 && (
             <p className={cn("m-0", sys.days_left < WARN_DAYS && "danger font-semibold text-danger-text")}>
-              {t("disk.daysLeft", { n: formatMax1(left) })}
+              {sys.days_left > 3650 ? t("disk.daysPlenty") : t("disk.daysLeft", { n: left >= 30 ? formatInt(Math.floor(left)) : formatMax1(left) })}
             </p>
           )}
         </div>

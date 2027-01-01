@@ -10,6 +10,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { NativeSelect } from "../../components/ui/native-select";
 import { PageHeader } from "../../components/ui/page-header";
+import { Distribution, RISK_BG } from "../../components/ui/viz/Distribution";
 import { StatCard } from "../../components/ui/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
@@ -168,11 +169,12 @@ export function ExposedPage() {
         }
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={DoorOpen} label={t("exposed.kpi.services")} value={kpi(all.reduce((n, s) => n + s.ports, 0))} />
-        <StatCard icon={Server} label={t("exposed.kpi.servers")} value={kpi(new Set(all.filter((s) => !s.local).map((s) => s.ip)).size)} />
-        <StatCard icon={ShieldAlert} label={t("exposed.kpi.risky")} value={kpi(count("risky"))} />
-        <StatCard icon={Sparkles} label={t("exposed.kpi.new")} value={kpi(count("new"))} />
+        <StatCard icon={DoorOpen} onClick={() => put("tab", "all", "all")} label={t("exposed.kpi.services")} value={kpi(all.reduce((n, s) => n + s.ports, 0))} />
+        <StatCard icon={Server} tone="neutral" label={t("exposed.kpi.servers")} value={kpi(new Set(all.filter((s) => !s.local).map((s) => s.ip)).size)} />
+        <StatCard icon={ShieldAlert} tone={count("risky") ? "danger" : "success"} onClick={() => put("tab", "risky", "all")} label={t("exposed.kpi.risky")} value={kpi(count("risky"))} />
+        <StatCard icon={Sparkles} tone={count("new") ? "warning" : "neutral"} onClick={() => put("tab", "new", "all")} label={t("exposed.kpi.new")} value={kpi(count("new"))} />
       </div>
+      <Distribution title={t("risk.split")} items={(["high", "medium", "low"] as const).map((r) => ({ label: t(`exposed.risk.${r}`), value: all.filter((s) => s.risk === r).reduce((n, s) => n + s.ports, 0), color: RISK_BG[r], onClick: r === "high" ? () => put("tab", "risky", "all") : undefined }))} />
       <p className="m-0 rounded-control border border-border bg-surface-2 px-3 py-2 text-sm text-muted">{t("exposed.limits")}</p>
       <Tabs value={tab} onValueChange={(v) => put("tab", v, "all")}>
         <div className="flex flex-wrap items-center justify-between gap-2">

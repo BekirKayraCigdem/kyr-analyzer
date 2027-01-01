@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,13 +8,13 @@ import { tr } from "../../i18n/tr";
 import { DirectoryTab } from "../settings/DirectoryTab";
 
 const NOW = Date.now();
-const ban = { id: "b1", ip: "5.5.5.5", host: "", scope: "public" as const, source: "auto" as const, kind: "port_scan", severity: "high", devid: "FG1", note: "", level: 2, active: true, created_by: "", created_at: NOW, expires_at: 0, released_by: "", released_at: 0 };
+const ban = { id: "b1", ip: "5.5.5.5", host: "", scope: "public" as const, source: "auto" as const, kind: "port_scan", severity: "high", devid: "FG1", note: "", level: 2, active: true, created_by: "", created_at: NOW - 3_600_000, expires_at: 0, released_by: "", released_at: 0, incident: "", incident_number: 0 };
 const STATE: BanState = {
   active: [ban, { ...ban, id: "b2", ip: "10.0.0.9", scope: "local", host: "pc9", source: "manual", expires_at: NOW + 3_600_000 }],
   history: [{ ...ban, id: "b3", ip: "4.4.4.4", active: false, released_by: "ali", released_at: NOW }],
-  candidates: [{ ip: "8.8.8.8", host: "", scope: "public", kind: "port_scan", severity: "medium", devid: "FG1", why: "contacted", last: NOW }, { ip: "10.0.0.2", host: "dc1", scope: "public", kind: "port_scan", severity: "high", devid: "FG1", why: "protected", last: NOW }],
+  candidates: [{ ip: "8.8.8.8", host: "", scope: "public", kind: "port_scan", severity: "medium", devid: "FG1", why: "contacted", last: NOW, incident: "i7", incident_number: 7 }, { ip: "10.0.0.2", host: "dc1", scope: "public", kind: "port_scan", severity: "high", devid: "FG1", why: "protected", last: NOW, incident: "", incident_number: 0 }],
   kinds: { public: ["port_scan", "brute_force"], local: ["lateral_movement"] },
-  config: { public: { enabled: true, min_severity: "medium", kinds: ["port_scan"] }, local: { enabled: false, min_severity: "high", kinds: [] }, steps: [1, 24, 0], allow: [], include_watch: false },
+  config: { public: { enabled: true, min_severity: "medium", kinds: ["port_scan"] }, local: { enabled: false, min_severity: "high", kinds: [] }, steps: [1, 24, 0], allow: [], include_watch: false, incidents: true, attacks: true },
   feed: { user: "fortigate", ready: false, pulls: {} },
 };
 const DIR = { config: { enabled: true, domain: "corp.local", servers: [], tls: "ldaps", skip_verify: false, ca: "", base_dn: "", user: "kyr", password: "", dns_enabled: false, dns_servers: [], hours: 6, password_set: true }, status: { running: false, last_try: 0, last_sync: 0, error: "", users: 0, hosts: 0 } };
@@ -31,6 +31,8 @@ function setup(el: React.ReactNode, url = "/", role = "yonetici") {
     if (u.startsWith("/api/directory")) return env(DIR);
     if (method === "POST") return env({ added: 1 }, 201);
     if (method === "DELETE") return new Response(null, { status: 204 });
+    if (u === "/api/ban-effects") return env({ b1: { blocked: 12, passed: 0, devids: [] }, b2: { blocked: 1, passed: 4, devids: ["FG1"] } });
+    if (u === "/api/devices") return env([{ devid: "FG1", devname: "Merkez-FG" }]);
     return env(STATE);
   }));
   render(
@@ -84,6 +86,28 @@ describe("Engelleme", () => {
     await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ local: { enabled: true, kinds: ["lateral_movement"] }, steps: [1, 24, 0], allow: ["192.0.2.1", "10.0.0.0/24"] }));
   });
 
+  it("engelin etkisini, olayını ve geçiren güvenlik duvarını gösterir", async () => {
+    setup(<BansPage />);
+    const pub = await screen.findByTestId("bans-public");
+    expect(await within(pub).findByText("12 deneme durduruldu")).toBeInTheDocument();
+    const eff = screen.getByTestId("bans-effect");
+    expect(eff).toHaveTextContent("Durduruyor1");
+    expect(eff).toHaveTextContent("Trafik hâlâ geçiyor1");
+    expect(within(screen.getByTestId("cand-public")).getByRole("link", { name: "Olay #7" })).toHaveAttribute("href", "/incidents/i7");
+    cleanup();
+    setup(<BansPage />, "/?tab=local");
+    const loc = await screen.findByTestId("bans-local");
+    expect(await within(loc).findByText("4 kayıt yine de geçti")).toBeInTheDocument();
+    await waitFor(() => expect(loc).toHaveTextContent("Geçiren: Merkez-FG"));
+  });
+
+  it("olay ve saldırı kuralları kapatılabilir", async () => {
+    const calls = setup(<BansPage />, "/?tab=settings");
+    fireEvent.click(within(await screen.findByTestId("ban-rule-more")).getAllByRole("switch")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ incidents: false, attacks: true }));
+  });
+
   it("bağlantı adımları üretilen parolayı komuta yazar", async () => {
     setup(<BansPage />, "/?tab=connect");
     const feed = await screen.findByTestId("con-feed");
@@ -94,7 +118,7 @@ describe("Engelleme", () => {
   });
 
   it("her nedenin metni var", () => {
-    for (const w of ["off", "kind", "severity", "protected", "contacted", "known", "released", "limit"]) expect(tr).toHaveProperty([`bans.why.${w}`]);
+    for (const w of ["off", "kind", "severity", "protected", "contacted", "known", "released", "limit", "ask"]) expect(tr).toHaveProperty([`bans.why.${w}`]);
   });
 });
 

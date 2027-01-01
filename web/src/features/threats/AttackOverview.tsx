@@ -96,6 +96,7 @@ export function AttackOverview() {
             key={k}
             data-testid={`atk-${k}`}
             icon={icon}
+            tone={k === "passed" ? (cur?.passed ? "danger" : "success") : k === "events" ? "warning" : "neutral"}
             label={t(`atk.${k}`)}
             value={<span className={k === "passed" && cur?.passed ? "text-danger" : undefined}>{cur ? formatCount(cur[k]) : "–"}</span>}
             delta={cur && prev ? trend(cur[k], prev[k], lang) : undefined}

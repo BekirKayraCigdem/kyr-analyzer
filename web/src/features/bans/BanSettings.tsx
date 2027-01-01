@@ -64,6 +64,14 @@ export function BanSettings({ config, kinds }: { config: BanConfig; kinds: Recor
     <form onSubmit={submit} className="grid gap-4">
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {(["public", "local"] as const).map((s) => <ScopeBox key={s} scope={s} rule={c[s]} kinds={kinds[s]} onChange={(r) => setC({ ...c, [s]: r })} />)}
+        <Panel title={t("bans.more")} description={t("bans.more.desc")} testId="ban-rule-more" bodyClassName="grid content-start gap-4 p-4">
+          {(["incidents", "attacks"] as const).map((k) => (
+            <label key={k} className="flex items-start gap-3 text-sm">
+              <Switch className="mt-0.5" checked={c[k]} onCheckedChange={(v) => setC({ ...c, [k]: v })} />
+              <span><span className="block font-medium">{t(`bans.rule.${k}`)}</span><span className="text-xs text-muted">{t(`bans.rule.${k}.help`)}</span></span>
+            </label>
+          ))}
+        </Panel>
         <Panel title={t("bans.steps")} description={t("bans.steps.desc")} bodyClassName="grid content-start gap-3 p-4">
           {c.steps.map((h, i) => (
             <div key={i} className="flex items-end gap-2">

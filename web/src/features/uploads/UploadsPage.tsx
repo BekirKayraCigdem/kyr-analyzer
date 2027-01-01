@@ -243,9 +243,9 @@ export function UploadsPage() {
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard icon={Upload} label={t("uploads.kpi.total")} value={d ? formatBytes(d.total) : "–"} delta={total ? { text: total.text, tone: "flat" } : undefined} deltaLabel={t("uploads.vsPrev")} />
-        <StatCard icon={MonitorUp} label={t("uploads.kpi.hosts")} value={d ? formatInt(d.host_count) : "–"} />
-        <StatCard icon={ShieldAlert} label={t("uploads.kpi.found")} value={d ? formatInt(d.hosts.filter((h) => h.anomalies.length > 0).length) : "–"} />
-        <StatCard icon={Sparkles} label={t("uploads.kpi.new")} value={d ? formatInt(d.dests.filter((x) => x.new).length) : "–"} />
+        <StatCard icon={MonitorUp} tone="neutral" label={t("uploads.kpi.hosts")} value={d ? formatInt(d.host_count) : "–"} />
+        <StatCard icon={ShieldAlert} tone={d?.hosts.some((h) => h.anomalies.length > 0) ? "danger" : "success"} label={t("uploads.kpi.found")} value={d ? formatInt(d.hosts.filter((h) => h.anomalies.length > 0).length) : "–"} />
+        <StatCard icon={Sparkles} tone={d?.dests.some((x) => x.new) ? "warning" : "neutral"} label={t("uploads.kpi.new")} value={d ? formatInt(d.dests.filter((x) => x.new).length) : "–"} />
       </div>
       {d && d.total > 0 && (
         <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">

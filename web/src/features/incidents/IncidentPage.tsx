@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, Check, Eye, FileDown, RotateCcw, ScrollText, SearchX, Siren } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { apiGet, apiGetBlob, apiPatch } from "../../api/client";
+import { apiGet, apiGetBlob, apiPatch, apiPost } from "../../api/client";
 import type { Envelope, UserRow } from "../../api/types";
 import { useMe } from "../../app/useMe";
 import { Panel } from "../../components/Panel";
@@ -15,6 +15,7 @@ import { NativeSelect } from "../../components/ui/native-select";
 import { PageHeader } from "../../components/ui/page-header";
 import { Segmented } from "../../components/ui/segmented";
 import { EmptyState, LoadingState } from "../../components/ui/states";
+import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
 import { toast } from "../../components/ui/toaster";
 import { useT } from "../../i18n";
@@ -29,7 +30,7 @@ import { BanForm } from "../bans/BanForm";
 import { deviceName } from "../dashboard/deviceStatus";
 import { useDevices } from "../devices/useDevices";
 import { IpLink } from "../ip/IpLink";
-import { bannable, INCIDENTS, incidentLogsUrl, keyText, STATUS_VARIANT, statusText, stepText, tacticsOf, timeline, typeKey, userOf, type Attack, type IncidentDetail, type IncidentStatus, type Resolution } from "./incident";
+import { bannable, exceptionsOf, INCIDENTS, incidentLogsUrl, keyText, STATUS_VARIANT, statusText, stepText, tacticsOf, timeline, typeKey, userOf, type Attack, type IncidentDetail, type IncidentStatus, type Resolution } from "./incident";
 
 const NOTE_MAX = 1000;
 type Patch = { status?: IncidentStatus; resolution?: Resolution; assignee?: string; note?: string };
@@ -45,10 +46,11 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 const Keys = ({ list }: { list: string[] }) => list.map((k) => (userOf(k) === null ? <IpLink key={k} ip={k} /> : <span key={k}>{keyText(k)}</span>));
 
-function CloseDialog({ busy, onSave, onClose }: { busy: boolean; onSave: (p: Patch) => void; onClose: () => void }) {
+function CloseDialog({ busy, onSave, onClose }: { busy: boolean; onSave: (p: Patch, mute: boolean) => void; onClose: () => void }) {
   const { t } = useT();
   const [resolution, setResolution] = useState<Resolution>("handled");
   const [note, setNote] = useState("");
+  const [mute, setMute] = useState(false);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent aria-describedby={undefined}>
@@ -57,11 +59,17 @@ function CloseDialog({ busy, onSave, onClose }: { busy: boolean; onSave: (p: Pat
           className="grid gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            onSave({ status: "closed", resolution, note: note.trim() });
+            onSave({ status: "closed", resolution, note: note.trim() }, resolution === "false_positive" && mute);
           }}
         >
           <Segmented<Resolution> label={t("inc.close.result")} value={resolution} onChange={setResolution} options={(["handled", "false_positive"] as const).map((v) => ({ value: v, label: t(`inc.res.${v}`) }))} />
           <p className="m-0 text-sm text-muted">{t(resolution === "handled" ? "inc.close.handledHelp" : "inc.close.falseHelp")}</p>
+          {resolution === "false_positive" && (
+            <label className="flex items-start gap-3 text-sm">
+              <Switch className="mt-0.5" checked={mute} onCheckedChange={setMute} />
+              <span><span className="block font-medium">{t("inc.close.mute")}</span><span className="text-xs text-muted">{t("inc.close.muteHelp")}</span></span>
+            </label>
+          )}
           <Field label={t("inc.note.optional")} htmlFor="close-note">
             <Textarea id="close-note" rows={3} maxLength={NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
@@ -75,7 +83,7 @@ function CloseDialog({ busy, onSave, onClose }: { busy: boolean; onSave: (p: Pat
   );
 }
 
-function Track({ x, busy, onSave }: { x: IncidentDetail; busy: boolean; onSave: (p: Patch, done?: () => void) => void }) {
+function Track({ x, busy, onSave }: { x: IncidentDetail; busy: boolean; onSave: (p: Patch, done?: () => void, mute?: boolean) => void }) {
   const { t } = useT();
   const { me, isAdmin } = useMe();
   const [note, setNote] = useState("");
@@ -126,7 +134,7 @@ function Track({ x, busy, onSave }: { x: IncidentDetail; busy: boolean; onSave: 
         </Field>
         <Button type="submit" size="sm" variant="outline" className="justify-self-start" disabled={busy || note.trim() === ""}>{t("inc.note.add")}</Button>
       </form>
-      {closing && <CloseDialog busy={busy} onClose={() => setClosing(false)} onSave={(p) => onSave(p, () => setClosing(false))} />}
+      {closing && <CloseDialog busy={busy} onClose={() => setClosing(false)} onSave={(p, mute) => onSave(p, () => setClosing(false), mute)} />}
     </div>
   );
 }
@@ -190,7 +198,10 @@ export function IncidentPage() {
     return x ? deviceName(x) : d;
   };
   const save = useMutation({
-    mutationFn: (p: Patch) => apiPatch(path, p),
+    mutationFn: async ({ mute, ...p }: Patch & { mute?: boolean }) => {
+      if (mute) for (const e of exceptionsOf(x?.anomalies ?? [])) await apiPost("/api/security/list", { type: "exception", ...e, note: t("inc.title", { n: x?.number ?? 0 }) });
+      return apiPatch(path, p);
+    },
     onSuccess: async () => {
       toast.success(t("inc.saved"));
       await Promise.all([INCIDENTS, "/api/anomalies", "/api/risk/entities"].map((k) => qc.invalidateQueries({ queryKey: ["overview", k] })));
@@ -257,7 +268,7 @@ export function IncidentPage() {
         </Panel>
         <div className="grid gap-4">
           <Panel title={t("inc.track")} testId="incident-track">
-            <Track x={x} busy={save.isPending} onSave={(p, done) => save.mutate(p, { onSuccess: done })} />
+            <Track x={x} busy={save.isPending} onSave={(p, done, mute) => save.mutate({ ...p, mute }, { onSuccess: done })} />
           </Panel>
           <Panel title={t("inc.scope")} testId="incident-scope">
             <dl className="m-0">

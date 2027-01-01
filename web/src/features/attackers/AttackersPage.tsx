@@ -11,6 +11,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { NativeSelect } from "../../components/ui/native-select";
 import { PageHeader } from "../../components/ui/page-header";
+import { Distribution } from "../../components/ui/viz/Distribution";
 import { StatCard } from "../../components/ui/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
@@ -330,11 +331,15 @@ export function AttackersPage() {
         }
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={Crosshair} label={t("attackers.kpi.all")} value={`${kpi(data?.total ?? 0)}${data?.more ? "+" : ""}`} />
-        <StatCard icon={DoorOpen} label={t("attackers.kpi.in")} value={kpi(count("in"))} />
-        <StatCard icon={Ban} label={t("attackers.kpi.banned")} value={kpi(data?.counts.banned ?? 0)} />
-        <StatCard icon={Network} label={t("attackers.kpi.nets")} value={kpi(data?.counts.nets ?? 0)} />
+        <StatCard icon={Crosshair} onClick={() => put("tab", "all", "all")} label={t("attackers.kpi.all")} value={`${kpi(data?.total ?? 0)}${data?.more ? "+" : ""}`} />
+        <StatCard icon={DoorOpen} tone={data?.counts.in ? "danger" : "success"} onClick={() => put("tab", "in", "all")} label={t("attackers.kpi.in")} value={kpi(count("in"))} />
+        <StatCard icon={Ban} tone="success" label={t("attackers.kpi.banned")} value={kpi(data?.counts.banned ?? 0)} />
+        <StatCard icon={Network} tone="neutral" label={t("attackers.kpi.nets")} value={kpi(data?.counts.nets ?? 0)} />
       </div>
+      <Distribution
+        title={t("attackers.byMethod")}
+        items={(["exploit", "password", "scan"] as const).map((x, i) => ({ label: t(`attackers.tab.${x}`), value: count(x), color: ["bg-danger", "bg-warning", "bg-accent"][i], onClick: () => put("tab", x, "all") }))}
+      />
       <Tabs value={tab} onValueChange={(v) => put("tab", v, "all")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList aria-label={t("nav.attackers")}>

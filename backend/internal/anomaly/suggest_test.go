@@ -86,3 +86,24 @@ func TestSuggest(t *testing.T) {
 		t.Error("önbellek süresi dolunca yeniden okunmalı")
 	}
 }
+
+func TestSuggestRepeats(t *testing.T) {
+	rec := func(kind, entity, status string) store.Anomaly {
+		return store.Anomaly{Kind: kind, Entity: entity, Status: status, LastSeen: t0}
+	}
+	src := &fakeSrc{records: []store.Anomaly{
+		rec(UploadSpike, "10.0.0.1", Dismissed), rec(UploadSpike, "10.0.0.1", Dismissed), rec(UploadSpike, "10.0.0.1", Resolved),
+		rec(OddHour, "ayse", Dismissed), rec(OddHour, "ayse", Dismissed),
+		rec(Beacon, "10.0.0.2", Dismissed), rec(PortScan, "10.0.0.2", Dismissed), // farklı türler
+		rec(PasswordSpray, "vpn", Dismissed), rec(PasswordSpray, "vpn", Dismissed),
+		rec(OddHour, "ali", Dismissed), rec(OddHour, "ali", Dismissed), // önerilmesin denmiş
+	}}
+	e := NewEngine(src, &memStore{m: map[string]store.Anomaly{}}, func(context.Context) Options { return Options{Enabled: true} }, func() time.Time { return t0 }, nil)
+	e.Rules = func(context.Context) ([]store.SecurityItem, error) {
+		return []store.SecurityItem{{Type: NoSuggest, Value: "ali"}}, nil
+	}
+	l, err := e.Suggest(context.Background())
+	if err != nil || len(l) != 2 || l[0].Entity != "10.0.0.1" || l[0].Role != RoleRepeat || l[0].Kinds[0] != (SuggestKind{UploadSpike, 2}) || l[1].Entity != "ayse" {
+		t.Fatalf("%+v %v", l, err)
+	}
+}

@@ -46,6 +46,14 @@ export function bannable(actors: string[]): string[] {
   return outside.length ? outside : ips;
 }
 
+// Yanlış alarm kapatılırken eklenecek istisnalar: tür, cihaz ve konu başına bir tane. Parola saldırısının konusu
+// giriş noktasıdır; istisnası bütün saldırıları gizlerdi.
+export function exceptionsOf(list: Anomaly[]): { kind: string; devid: string; values: string[] }[] {
+  const by = new Map<string, { kind: string; devid: string; values: string[] }>();
+  for (const a of list) if (a.entity && a.kind !== "password_spray") by.set(`${a.kind}|${a.devid}|${a.entity}`, { kind: a.kind, devid: a.devid, values: [a.entity] });
+  return [...by.values()];
+}
+
 // Olayın geçtiği ATT&CK aşamaları, saldırı sırasıyla.
 export function tacticsOf(kinds: string[]): Tactic[] {
   const on = new Set(kinds.map((k) => techniqueOf(k)?.tactic));

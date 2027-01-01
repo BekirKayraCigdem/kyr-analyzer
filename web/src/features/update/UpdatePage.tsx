@@ -170,13 +170,13 @@ export function UpdatePage() {
           <div className="update-body grid gap-4">
             <dl className="m-0 grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("update.installed")}</dt>
+                <dt className="text-sm font-medium text-muted">{t("update.installed")}</dt>
                 <dd className="m-0 text-sm">
                   <CommitLine c={s.current} />
                 </dd>
               </div>
               <div className="grid gap-1">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("update.latest")}</dt>
+                <dt className="text-sm font-medium text-muted">{t("update.latest")}</dt>
                 <dd className="m-0 text-sm">
                   <CommitLine c={s.remote} />
                 </dd>

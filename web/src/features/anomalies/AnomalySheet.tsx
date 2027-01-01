@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, DoorOpen, Eye, KeyRound, RotateCcw, ScrollText, ShieldBan, ThumbsDown, Upload, UserRoundCheck } from "lucide-react";
+import { BellOff, Check, DoorOpen, Eye, KeyRound, RotateCcw, ScrollText, ShieldBan, ThumbsDown, Upload, UserRoundCheck } from "lucide-react";
 import { Link } from "react-router";
 import { apiPatch, apiPost } from "../../api/client";
 import { SeverityBadge } from "../../components/SeverityBadge";
@@ -15,7 +15,8 @@ import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatDateTime, formatInt, formatMax1 } from "../../lib/format";
 import { countryFlag, countryName } from "../ip/country";
 import { IpLink } from "../ip/IpLink";
-import { ACCOUNT_KINDS, expectedLabel, formatObserved, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, UPLOAD_KINDS, type Anomaly, type AnomalyStatus } from "./anomaly";
+import { BanButton } from "../bans/BanButton";
+import { ACCOUNT_KINDS, banTargets, expectedLabel, formatObserved, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, UPLOAD_KINDS, type Anomaly, type AnomalyStatus } from "./anomaly";
 import { channelKey, type Channel } from "../uploads/uploads";
 import { BlockScript } from "./BlockScript";
 import { tacticKey, techniqueOf, techniqueUrl } from "./mitre";
@@ -35,6 +36,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
   const { t, lang } = useT();
   const qc = useQueryClient();
   const [note, setNote] = useState(item.note);
+  const [asking, setAsking] = useState(false);
   const save = useMutation({
     mutationFn: (status: AnomalyStatus) => apiPatch(`/api/anomalies/${encodeURIComponent(item.id)}`, { status, note: note.trim() }),
     onSuccess: async (_r, status) => {
@@ -69,6 +71,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
     </Button>
   );
   const active = item.status === "open" || item.status === "ack";
+  const targets = banTargets(item);
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent>
@@ -155,6 +158,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
             {t("anom.openExposed")}
           </Link>
         )}
+        {active && targets.length > 0 && <div className="flex"><BanButton ips={targets} label={targets.length === 1 ? t("bans.banOf", { ip: targets[0] }) : undefined} /></div>}
         {active && item.kind !== "new_exposure" && !ACCOUNT_KINDS.has(item.kind) && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.kind.startsWith("intel_") || item.kind === "password_spray" ? (d.peer ?? "") : item.entity} />}
         {isAdmin && (
           <div className="grid gap-3 border-t border-border pt-3">
@@ -166,16 +170,28 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
                 <>
                   {act("resolved", <Check size={14} aria-hidden="true" />, t("anom.do.resolve"), true)}
                   {act("ack", <Eye size={14} aria-hidden="true" />, item.status === "ack" ? t("anom.do.saveNote") : t("anom.do.ack"))}
-                  {act("dismissed", <ThumbsDown size={14} aria-hidden="true" />, t("anom.do.dismiss"))}
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => except.mutate()}>
-                    <ShieldBan size={14} aria-hidden="true" />
-                    {t("anom.do.except")}
+                  <Button size="sm" variant="outline" disabled={busy} aria-expanded={asking} onClick={() => setAsking(!asking)}>
+                    <ThumbsDown size={14} aria-hidden="true" />
+                    {t("anom.do.dismiss")}
                   </Button>
                 </>
               ) : (
                 act("open", <RotateCcw size={14} aria-hidden="true" />, t("anom.do.reopen"))
               )}
             </div>
+            {active && asking && (
+              <div role="group" aria-label={t("anom.do.dismiss")} data-testid="dismiss-ask" ref={(el) => el?.scrollIntoView?.({ block: "nearest" })} className="grid gap-2 rounded-control border border-border bg-surface-2 p-3 text-sm">
+                <p className="m-0 font-medium">{t("anom.ask.title")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {act("dismissed", <BellOff size={14} aria-hidden="true" />, t("anom.ask.once"))}
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => except.mutate()}>
+                    <ShieldBan size={14} aria-hidden="true" />
+                    {t("anom.ask.always")}
+                  </Button>
+                </div>
+                <p className="m-0 text-xs text-muted">{on ? t("anom.ask.help", { kind: kindTitle(item.kind, t), on }) : t("anom.ask.helpAll", { kind: kindTitle(item.kind, t), device })}</p>
+              </div>
+            )}
           </div>
         )}
       </SheetContent>

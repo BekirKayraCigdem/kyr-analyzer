@@ -15,6 +15,9 @@ import { useNow } from "../../lib/useNow";
 
 const MAX_EVENTS = 50;
 
+const RULES = new Set(["device_silent", "collector_down", "disk_low", "threat_spike", "unknown_sender"]);
+const ruleName = (r: string, t: (k: TKey) => string) => (RULES.has(r) ? t(`alerts.rule.${r}` as TKey) : r);
+
 function Row({ item, now, active }: { item: FeedItem; now: number; active?: boolean }) {
   const { t } = useT();
   const ms = Date.parse(item.at);
@@ -34,7 +37,7 @@ function Row({ item, now, active }: { item: FeedItem; now: number; active?: bool
             feedTitle(item, t)
           )}
         </div>
-        <div className="mono truncate text-xs text-muted">{item.rule === "anomaly" ? t("nav.anomalies") : item.incident ? `${t("nav.incidents")} · ${t(`sev.${item.incident.severity}` as TKey)}` : item.rule}</div>
+        <div className="truncate text-xs text-muted">{item.rule === "anomaly" ? t("nav.anomalies") : item.incident ? `${t("nav.incidents")} · ${t(`sev.${item.incident.severity}` as TKey)}` : ruleName(item.rule, t)}</div>
       </div>
       <time dateTime={item.at} title={item.at} className="num shrink-0 text-xs text-muted">
         {Number.isNaN(ms) ? "" : formatAgo(ms, now)}

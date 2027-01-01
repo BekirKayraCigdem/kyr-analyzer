@@ -44,7 +44,8 @@ Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzg�
 
 | | |
 |---|---|
-| **Log Gezgini** | Her alana göre süzme, metin arama, zaman çizelgesinde yakınlaşma, kayıtlı aramalar, dışa aktarma |
+| **Bugün ne yapmalıyım?** | Genel bakış, ilgilenilmesi gereken işlerin önem sırasına göre kısa listesiyle açılır; yapılacak işlem tek tıktadır |
+| **Loglar** | Her alana göre süzme, metin arama, zaman çizelgesinde yakınlaşma, kayıtlı aramalar, dışa aktarma |
 | **Güvenlik olayları** | Saldırılar (IPS, antivirüs, anomali, WAF) politika engellerinden ayrı durur; engellenen uygulamalar gerçek saldırıları gizlemez |
 | **Anomali tespiti** | 5 dakikada bir tarama: port taraması, parola denemesi, çok adrese dağıtılmış parola saldırısı, ağ içinde yayılma, olağan dışı veri gönderimi, düzenli dış bağlantı ve daha fazlası; MITRE ATT&CK ile eşlenir |
 | **Olaylar** | İlişkili bulgular zaman çizelgesi, sorumlu, notlar ve PDF ile tek olayda toplanır; saldırı tek yerden izlenir |
@@ -59,8 +60,8 @@ Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzg�
 | **İşlem kaydı** | Kim giriş yaptı, hangi ayarı değiştirdi, neyi engelledi, yedeği kim indirdi; eski ve yeni değerlerle, 2 yıl saklanır |
 | **Tehdit listeleri** | Bilinen zararlı adresler her gün indirilir ve loglarla sunucuda karşılaştırılır; hangi cihazın bağlandığı ve bağlantının engellenip engellenmediği görünür |
 | **Web kullanımı** | Kim hangi siteye, kaç kez girmiş ve ne kadar trafik harcamış |
-| **PDF raporlar** | Yönetici, güvenlik, web, kullanıcı ve tam rapor; güvenlik puanı, dışa açık servisler, riskli hesaplar ve veri gönderimiyle; istendiğinde ya da zamanlanmış e-postayla |
-| **Engelleme** | FortiGate'in External Connector olarak okuduğu engel listelerini yayımlar. Güvenlik duvarında yönetici yetkisi istemez |
+| **PDF raporlar** | Yönetici, güvenlik, web, kullanıcı ve tam rapor; güvenlik puanı, riskli iç cihazlar, dışa açık servisler, riskli hesaplar ve veri gönderimiyle; istendiğinde ya da zamanlanmış e-postayla |
+| **Engelleme** | Olay, anomali ve yinelenen saldırılardaki saldırganları engeller, iç cihazı engellemeden önce sorar, her engelin işe yarayıp yaramadığını gösterir. FortiGate'in External Connector olarak okuduğu engel listelerini yayımlar. Güvenlik duvarında yönetici yetkisi istemez |
 | **IP sorgulama** | Adresin ülkesi, ağ sahibi, ilk ve son görülmesi, portları ve konuştuğu adresler |
 | **Adres yerine ad** | Cihaz adları loglardan, DNS'ten ya da Active Directory'den gelir |
 | **Uyarılar** | Sorunlar ve yeni güvenlik olayları için e-posta ya da Telegram bildirimi |

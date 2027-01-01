@@ -138,10 +138,10 @@ export function HealthPage() {
     <section className="page grid gap-4">
       <PageHeader icon={Activity} title={t("nav.health")} summary={t("health.summary")} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={Router} label={t("dash.dev.online")} value={devs.data ? `${formatInt(online)} / ${formatInt(active.length)}` : "–"} />
-        <StatCard icon={Unplug} label={t("health.kpi.gaps")} value={n(broken)} />
+        <StatCard icon={Router} tone={devs.data && online < active.length ? "warning" : "success"} label={t("dash.dev.online")} value={devs.data ? `${formatInt(online)} / ${formatInt(active.length)}` : "–"} />
+        <StatCard icon={Unplug} tone={broken ? "warning" : "success"} label={t("health.kpi.gaps")} value={n(broken)} />
         <StatCard icon={Cpu} label={top ? t("health.kpi.cpuOf", { name: deviceName(top) }) : t("health.kpi.cpu")} value={top ? formatPercent(perf![top.devid].cpu) : "–"} />
-        <StatCard icon={TriangleAlert} label={t("health.kpi.errors")} value={n(errors)} />
+        <StatCard icon={TriangleAlert} tone={errors ? "warning" : "success"} label={t("health.kpi.errors")} value={n(errors)} />
       </div>
       <Panel
         title={t("nav.devices")}

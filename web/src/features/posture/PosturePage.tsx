@@ -8,6 +8,7 @@ import { Panel } from "../../components/Panel";
 import { SeverityBadge } from "../../components/SeverityBadge";
 import { Badge } from "../../components/ui/badge";
 import { NativeSelect } from "../../components/ui/native-select";
+import { InfoText } from "../../components/ui/info-text";
 import { PageHeader } from "../../components/ui/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
 import { ProgressCircle } from "../../components/ui/viz/ProgressCircle";
@@ -181,7 +182,7 @@ export function PosturePage() {
                     <TableCell className="num text-right align-top text-sm font-semibold">{minus(r.points)}</TableCell>
                     <TableCell className="min-w-72 align-top">
                       <span className="text-sm font-medium">{reasonTitle(r.kind, t)}</span>
-                      <span className="block max-w-prose text-xs text-muted">{reasonDo(r.kind, t)}</span>
+                      <InfoText text={reasonDo(r.kind, t)} className="max-w-prose text-xs" />
                     </TableCell>
                     <TableCell className="align-top"><SeverityBadge level={r.severity} /></TableCell>
                     <TableCell className="num text-right align-top text-sm">{formatInt(r.count)}</TableCell>

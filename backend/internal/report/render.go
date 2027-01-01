@@ -159,7 +159,7 @@ func Render(w io.Writer, d *Data) error {
 	}{
 		{SecProfile, p.profile}, {SecSummary, p.summary}, {SecPosture, p.posture}, {SecAdvice, p.advice}, {SecTrend, p.trend}, {SecHeatmap, p.heatmap}, {SecBreakdown, p.breakdown}, {SecDevices, p.devices},
 		{SecTalkers, p.talkers}, {SecApps, p.apps}, {SecWeb, p.web}, {SecURLs, p.urls}, {SecUsers, p.users}, {SecThreats, func() { p.threats(); p.badUsers(); p.threatDetail() }},
-		{SecPorts, p.ports}, {SecExposed, p.exposed}, {SecAccounts, p.accounts}, {SecUploads, p.uploads}, {SecAnomalies, p.anomalies}, {SecBans, p.bans}, {SecAdmin, p.admin}, {SecLogs, p.logs},
+		{SecPorts, p.ports}, {SecHosts, p.hosts}, {SecExposed, p.exposed}, {SecAccounts, p.accounts}, {SecUploads, p.uploads}, {SecAnomalies, p.anomalies}, {SecBans, p.bans}, {SecAdmin, p.admin}, {SecLogs, p.logs},
 	} {
 		if d.Spec.has(s.sec) {
 			s.draw()

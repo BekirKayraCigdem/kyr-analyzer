@@ -2,16 +2,26 @@ export type Scope = "public" | "local";
 export type Ban = {
   id: string; ip: string; host: string; scope: Scope; source: "auto" | "manual"; kind: string; severity: string; devid: string; note: string;
   level: number; active: boolean; created_by: string; created_at: number; expires_at: number; released_by: string; released_at: number;
+  incident: string; incident_number: number;
 };
-export type Candidate = { ip: string; host: string; scope: Scope; kind: string; severity: string; devid: string; why: string; last: number };
+export type Candidate = { ip: string; host: string; scope: Scope; kind: string; severity: string; devid: string; why: string; last: number; incident: string; incident_number: number };
 export type ScopeRule = { enabled: boolean; min_severity: string; kinds: string[] };
-export type BanConfig = { public: ScopeRule; local: ScopeRule; steps: number[]; allow: string[]; include_watch: boolean };
+export type BanConfig = { public: ScopeRule; local: ScopeRule; steps: number[]; allow: string[]; include_watch: boolean; incidents: boolean; attacks: boolean };
 export type FeedName = "public" | "local" | "domains";
 export type BanState = {
   active: Ban[]; history: Ban[]; candidates: Candidate[]; kinds: Record<Scope, string[]>; config: BanConfig;
   feed: { user: string; ready: boolean; pulls: Partial<Record<FeedName, { at: number; ip: string }>> };
 };
+// Engelden sonra durdurulan ve yine de geçen kayıtlar; anahtar engelin kimliğidir. Ağ (CIDR) engelleri yoktur.
+export type BanEffect = { blocked: number; passed: number; devids: string[] };
+export type BanEffects = Record<string, BanEffect>;
 export const BANS_KEY = ["bans"];
+export const EFFECT_KEY = ["ban-effects"];
+
+export type EffectState = "leak" | "works" | "quiet" | "unknown";
+const GRACE = 5 * 60_000;
+// İlk 5 dakika sunucuda sayılmaz; o sürede "bir daha görülmedi" demek yanıltır.
+export const effectOf = (e: BanEffect | undefined, since: number, now: number): EffectState => (!e || now - since < GRACE ? "unknown" : e.passed > 0 ? "leak" : e.blocked > 0 ? "works" : "quiet");
 export const HOURS = [1, 6, 24, 72, 168, 720, 0]; // 0: kalıcı
 export const NAMES: Record<FeedName, string> = { public: "KYR-Public", local: "KYR-Local", domains: "KYR-Domains" };
 

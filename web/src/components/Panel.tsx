@@ -4,6 +4,7 @@ import { useT } from "../i18n";
 import { translateServerMessage } from "../i18n/serverMessages";
 import { cn } from "../lib/cn";
 import { CardHeader, CardTitle } from "./ui/card";
+import { InfoText } from "./ui/info-text";
 import { EmptyState, ErrorState, LoadingState } from "./ui/states";
 
 // Yönetim sayfaları ve Özel panel widget'ları için ortak kart: başlık + yükleniyor (iskelet) /
@@ -54,12 +55,12 @@ export function Panel({
       id={id}
       tabIndex={tabIndex}
       data-testid={testId}
-      className={cn("@container flex min-w-0 flex-col rounded-card border border-border bg-surface text-fg focus-visible:outline-2 focus-visible:outline-accent", className)}
+      className={cn("@container flex min-w-0 flex-col rounded-card border border-border bg-surface text-fg shadow-[var(--shadow-card)] focus-visible:outline-2 focus-visible:outline-accent", className)}
     >
       <CardHeader className="items-start pb-0">
         <div className="grid min-w-0 gap-0.5">
           <CardTitle>{title}</CardTitle>
-          {description && <p className="m-0 text-xs text-muted">{description}</p>}
+          {description && <InfoText text={description} className="text-xs" />}
         </div>
         {aside}
       </CardHeader>

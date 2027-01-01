@@ -33,6 +33,8 @@ type Config struct {
 	Steps        []int    `json:"steps"`
 	Allow        []string `json:"allow"`
 	IncludeWatch bool     `json:"include_watch"`
+	Incidents    bool     `json:"incidents"` // yüksek ve kritik olayların dış saldırganları engellenir, iç cihazları yöneticiye sorulur
+	Attacks      bool     `json:"attacks"`   // ağır saldırıyı yineleyen dış adresler engellenir
 	FeedHash     string   `json:"feed_hash"`
 }
 
@@ -41,6 +43,12 @@ var Kinds = map[string][]string{
 	Public: {anomaly.BruteForce, anomaly.PasswordSpray, anomaly.PortScan, anomaly.HostSweep, anomaly.ThreatPassed, anomaly.WatchlistHit, anomaly.Beacon},
 	Local:  {anomaly.Compromised, anomaly.Lateral, anomaly.DNSTunnel, anomaly.Beacon, anomaly.BruteForce, anomaly.PortScan, anomaly.HostSweep, anomaly.UploadSpike, anomaly.SlowUpload, anomaly.NewUploadDest, anomaly.WatchlistHit, anomaly.IntelContact},
 }
+
+// Anomali dışındaki engel nedenleri.
+const (
+	ByIncident = "incident"
+	ByAttacks  = "attacks"
+)
 
 const (
 	maxHours   = 24 * 365
@@ -58,6 +66,9 @@ func Defaults() Config {
 		Local:  Scope{MinSeverity: anomaly.High, Kinds: slices.Clone(Kinds[Local])},
 		Steps:  []int{1, 24, 168, 0},
 		Allow:  []string{},
+
+		Incidents: true,
+		Attacks:   true,
 	}
 }
 

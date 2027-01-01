@@ -63,7 +63,7 @@ export function DeviceTable({ rows, now, onSelect, actions, tracker }: { rows: D
       <button
         type="button"
         onClick={() => toggle(key)}
-        className={cn("inline-flex items-center gap-1 border-0 bg-transparent p-0 text-inherit font-[inherit] uppercase tracking-[inherit] shadow-none hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", extra?.includes("text-right") && "flex-row-reverse")}
+        className={cn("inline-flex items-center gap-1 border-0 bg-transparent p-0 text-inherit font-[inherit] shadow-none hover:bg-transparent hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", extra?.includes("text-right") && "flex-row-reverse")}
       >
         {label}
         <SortIcon dir={sort?.key === key ? sort.dir : undefined} />

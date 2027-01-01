@@ -11,6 +11,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { NativeSelect } from "../../components/ui/native-select";
 import { PageHeader } from "../../components/ui/page-header";
+import { Distribution, RISK_BG } from "../../components/ui/viz/Distribution";
 import { StatCard } from "../../components/ui/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
@@ -20,6 +21,7 @@ import { formatBytes, formatDateTime, formatInt } from "../../lib/format";
 import { SEVERITY_VAR } from "../../lib/severity";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { kindTitle } from "../anomalies/anomaly";
+import { BanButton } from "../bans/BanButton";
 import { deviceName } from "../dashboard/deviceStatus";
 import { useDevices } from "../devices/useDevices";
 import { PERIODS } from "../exposed/exposed";
@@ -67,6 +69,7 @@ function DetailBox({ h, days, device }: { h: RiskHost; days: number; device: (id
           {h.sent > 0 && <Link to={`/uploads?days=${days}&q=${q}`}>{t("nav.uploads")}</Link>}
           {h.services.length > 0 && <Link to={`/exposed?days=${days}&q=${q}`}>{t("nav.exposed")}</Link>}
         </div>
+        <div className="mt-2"><BanButton ips={[h.ip]} /></div>
       </div>
       {h.incidents.length > 0 && (
         <div className="min-w-0 text-sm">
@@ -171,11 +174,21 @@ export function HostRiskPage() {
         }
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={ShieldAlert} label={t("hostrisk.kpi.high")} value={kpi(count("high"))} />
-        <StatCard icon={MonitorX} label={t("hostrisk.kpi.medium")} value={kpi(count("medium"))} />
-        <StatCard icon={Siren} label={t("hostrisk.kpi.incident")} value={kpi(count("incident"))} />
-        <StatCard icon={DoorOpen} label={t("hostrisk.kpi.exposed")} value={kpi(count("exposed"))} />
+        <StatCard icon={ShieldAlert} tone={data?.counts.high ? "danger" : "success"} onClick={() => put("tab", "high", "all")} label={t("hostrisk.kpi.high")} value={kpi(count("high"))} />
+        <StatCard icon={MonitorX} tone="warning" onClick={() => put("tab", "medium", "all")} label={t("hostrisk.kpi.medium")} value={kpi(count("medium"))} />
+        <StatCard icon={Siren} tone={data?.counts.incident ? "danger" : "success"} onClick={() => put("tab", "incident", "all")} label={t("hostrisk.kpi.incident")} value={kpi(count("incident"))} />
+        <StatCard icon={DoorOpen} onClick={() => put("tab", "exposed", "all")} label={t("hostrisk.kpi.exposed")} value={kpi(count("exposed"))} />
       </div>
+      {data && (
+        <Distribution
+          title={t("risk.split")}
+          items={[
+            { label: t("accounts.level.high"), value: data.counts.high, color: RISK_BG.high, onClick: () => put("tab", "high", "all") },
+            { label: t("accounts.level.medium"), value: data.counts.medium, color: RISK_BG.medium, onClick: () => put("tab", "medium", "all") },
+            { label: t("accounts.level.low"), value: Math.max(0, data.total - data.counts.high - data.counts.medium), color: RISK_BG.low },
+          ]}
+        />
+      )}
       <Tabs value={tab} onValueChange={(v) => put("tab", v, "all")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList aria-label={t("nav.hostrisk")}>

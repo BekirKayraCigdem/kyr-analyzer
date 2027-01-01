@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, ShieldAlert, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useMe } from "../app/useMe";
 import { useT, type TKey } from "../i18n";
@@ -8,6 +8,8 @@ import { filterToSearch } from "../lib/filter";
 import { useGlobalFilter } from "../lib/useGlobalFilter";
 
 const OPEN_KEY = "kyr.nav.open";
+// Kullanıcı seçmedikçe açık gelen gruplar; bulunulan sayfanın grubu ayrıca açılır.
+const OPEN_FIRST = ["general", "threat"];
 const COLLAPSED_KEY = "kyr.nav.collapsed";
 
 function readOpen(): Record<string, boolean> {
@@ -64,8 +66,13 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
   const activeGroupId = GROUPS.find((g) => g.items.some((it) => isActivePath(loc.pathname, it)))?.id;
   useEffect(() => {
     // etkin rotanın grubu rota değişince açılır; kullanıcı sonradan kapatabilir
-    if (activeGroupId) setOpenMap((m) => (m[activeGroupId] === false ? { ...m, [activeGroupId]: true } : m));
+    if (activeGroupId) setOpenMap((m) => (m[activeGroupId] ? m : { ...m, [activeGroupId]: true }));
   }, [activeGroupId, loc.pathname]);
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // uzun menüde bulunulan sayfa görünür kalır
+    navRef.current?.querySelector(".nav-link.active")?.scrollIntoView?.({ block: "nearest" });
+  }, [loc.pathname, openMap]);
   const filterSearch = filterToSearch(filter);
   const search = `?${filterSearch.toString()}`; // sayfa değişince filtre korunur
   const currentTab = new URLSearchParams(loc.search).get("tab");
@@ -79,7 +86,7 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
   function toggleGroup(id: string, open: boolean) {
     const next = { ...openMap, [id]: !open };
     setOpenMap(next);
-    save(OPEN_KEY, JSON.stringify(next));
+    save(OPEN_KEY, JSON.stringify({ ...readOpen(), [id]: !open })); // gezinirken kendiliğinden açılanlar kaydedilmez
   }
 
   function toggleCollapsed() {
@@ -99,6 +106,7 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
 
   return (
     <nav
+      ref={navRef}
       className={`sidebar${collapsed ? " collapsed" : ""}${drawerOpen ? " drawer-open" : ""}`}
       aria-label={t("nav.main")}
       inert={narrow && !drawerOpen}
@@ -113,7 +121,7 @@ export function Sidebar({ drawerOpen = false, onNavigate }: { drawerOpen?: boole
         </div>
       </div>
       {GROUPS.map((g) => {
-        const open = openMap[g.id] !== false;
+        const open = openMap[g.id] ?? OPEN_FIRST.includes(g.id);
         return (
           <div className="nav-group" key={g.id}>
             {collapsed ? (

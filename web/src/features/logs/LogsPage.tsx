@@ -51,6 +51,7 @@ const BAD_ACTIONS = new Set(["deny", "blocked", "block", "dropped", "drop", "res
 
 // Eylem rozeti; ciddiyet/seviye SeverityBadge; sayısal/zaman sütunları mono. null = varsayılan metin.
 function styledCell(col: string, v: unknown, lang: Lang, row: Record<string, unknown>) {
+  if ((col === "srcport" || col === "dstport" || col === "trans_port") && (v === 0 || v === "0")) return <span className="text-muted">–</span>; // ICMP ve olay kayıtlarında port yoktur
   const base = renderLogCell(col, v, lang);
   if (base !== null) return base;
   if (typeof v === "string" && v !== "") {

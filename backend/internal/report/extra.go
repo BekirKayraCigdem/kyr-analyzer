@@ -18,8 +18,9 @@ type Extra struct {
 	User func(account string) (store.DirUser, bool)
 	Host func(ip string) string
 
-	Posture  Posture
-	Scanning func(ctx context.Context) bool // anomali taraması açık
+	Incidents func(ctx context.Context, from time.Time) ([]store.Incident, error)
+	Posture   Posture
+	Scanning  func(ctx context.Context) bool // anomali taraması açık
 }
 
 const (

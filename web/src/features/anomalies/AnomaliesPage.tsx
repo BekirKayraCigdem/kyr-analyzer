@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
-import { Radar, ScanSearch, ShieldCheck } from "lucide-react";
+import { Radar, ScanSearch, ShieldCheck, ShieldAlert } from "lucide-react";
 import { apiGet, apiPost } from "../../api/client";
 import type { Device, Envelope } from "../../api/types";
 import { useMe } from "../../app/useMe";
@@ -39,6 +39,8 @@ const PAGE_TABS = ["findings", "entities", "lists"] as const;
 
 const riskLevel = (r: number) => (r >= 60 ? "high" : r >= 25 ? "mid" : "low");
 const RISK_COLOR = { low: "var(--success)", mid: SEVERITY_VAR.medium, high: SEVERITY_VAR.critical } as const;
+
+const RANK: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
 
 export function AnomaliesPage() {
   const { t, lang } = useT();
@@ -82,7 +84,7 @@ export function AnomaliesPage() {
     (a) =>
       (!tactic || techniqueOf(a.kind)?.tactic === tactic) &&
       (!needle || [kindTitle(a.kind, t), a.entity, hostName(a.entity), devName(a.devid), techniqueOf(a.kind)?.id ?? "", a.note].some((x) => x.toLocaleLowerCase(lang).includes(needle))),
-  );
+  ).sort((a, b) => (view === "active" ? (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0) : 0) || b.last_seen - a.last_seen); // açık işte ağır olan üstte
   const filtered = tactic !== null || needle !== "";
   const level = riskLevel(data?.risk ?? 0);
 
@@ -117,7 +119,7 @@ export function AnomaliesPage() {
           </div>
         </div>
         {(["critical", "high", "medium", "low"] as const).map((s) => (
-          <StatCard key={s} data-testid={`anom-${s}`} label={t("anom.activeSev", { sev: t(`sev.${s}`) })} value={data ? count(s) : "–"} />
+          <StatCard key={s} icon={ShieldAlert} tone={count(s) === 0 ? "neutral" : s === "critical" || s === "high" ? "danger" : s === "medium" ? "warning" : "accent"} data-testid={`anom-${s}`} label={t("anom.activeSev", { sev: t(`sev.${s}`) })} value={data ? count(s) : "–"} />
         ))}
       </div>
       <Tabs value={tab} onValueChange={setTab}>

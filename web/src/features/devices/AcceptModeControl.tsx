@@ -36,7 +36,7 @@ export function AcceptModeControl({ devices }: { devices: Device[] }) {
   return (
     <div className="grid gap-2">
       <label className="flex items-center gap-2 text-sm text-muted">
-        {t("devices.accept.label")}
+        <span className="whitespace-nowrap">{t("devices.accept.label")}</span>
         <select className={`${fieldClass} w-auto text-fg`} value={mode} disabled={!isAdmin || !state.data} onChange={(e) => change(e.target.value)}>
           <option value="auto">{t("settings.def.devices.accept_mode.opt.auto")}</option>
           <option value="registered">{t("settings.def.devices.accept_mode.opt.registered")}</option>

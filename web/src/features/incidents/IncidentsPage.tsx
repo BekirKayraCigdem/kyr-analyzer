@@ -9,6 +9,7 @@ import { Badge } from "../../components/ui/badge";
 import { Input } from "../../components/ui/input";
 import { PageHeader } from "../../components/ui/page-header";
 import { Segmented } from "../../components/ui/segmented";
+import { Distribution, SEV_BG } from "../../components/ui/viz/Distribution";
 import { StatCard } from "../../components/ui/stat-card";
 import { EmptyState } from "../../components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
@@ -52,11 +53,12 @@ export function IncidentsPage() {
     <section className="page grid content-start gap-4">
       <PageHeader icon={Siren} title={t("nav.incidents")} summary={t("inc.summary")} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={Siren} label={t("inc.kpi.new")} value={n(open.filter((x) => x.status === "new").length)} />
-        <StatCard icon={Eye} label={t("inc.kpi.investigating")} value={n(open.filter((x) => x.status === "investigating").length)} />
-        <StatCard icon={Flame} label={t("inc.kpi.severe")} value={n(open.filter((x) => (RANK[x.severity] ?? 0) >= 3).length)} />
-        <StatCard icon={UserCheck} label={t("inc.kpi.mine")} value={n(mine.length)} />
+        <StatCard icon={Siren} tone={open.some((x) => x.status === "new") ? "danger" : "success"} label={t("inc.kpi.new")} value={n(open.filter((x) => x.status === "new").length)} />
+        <StatCard icon={Eye} tone="warning" label={t("inc.kpi.investigating")} value={n(open.filter((x) => x.status === "investigating").length)} />
+        <StatCard icon={Flame} tone={open.some((x) => (RANK[x.severity] ?? 0) >= 3) ? "danger" : "success"} label={t("inc.kpi.severe")} value={n(open.filter((x) => (RANK[x.severity] ?? 0) >= 3).length)} />
+        <StatCard icon={UserCheck} onClick={() => setView("mine")} label={t("inc.kpi.mine")} value={n(mine.length)} />
       </div>
+      <Distribution title={t("inc.bySeverity")} items={(["critical", "high", "medium", "low"] as const).map((s) => ({ label: t(`sev.${s}`), value: open.filter((x) => x.severity === s).length, color: SEV_BG[s] }))} />
       <Input type="search" aria-label={t("inc.search")} placeholder={t("inc.search")} value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm" />
       <Panel
         title={t("inc.list")}

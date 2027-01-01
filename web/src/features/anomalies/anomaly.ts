@@ -33,6 +33,16 @@ export const kindText = (kind: string, part: "why" | "do", t: T): string => {
 };
 export const ACCOUNT_KINDS = new Set(["impossible_travel", "new_login_country", "odd_hour_login"]);
 export const UPLOAD_KINDS = new Set(["upload_spike", "new_upload_dest", "slow_upload"]);
+// Bulgunun suçladığı, engellenebilecek adresler; yalnız hedef alınan sunucu ve gezgin çalışan sayılmaz.
+export function banTargets(a: Anomaly): string[] {
+  const d = a.details;
+  if (a.kind === "new_exposure" || ACCOUNT_KINDS.has(a.kind)) return [];
+  if (a.kind === "threat_passed") return d.source ? [d.source] : [];
+  if (a.kind === "beacon") return d.target ? [d.target] : [];
+  if (a.kind === "password_spray") return [...(d.peer ? [d.peer] : []), ...(d.ips ? d.ips.split(", ") : [])];
+  if (a.kind.startsWith("intel_")) return d.peer ? [d.peer] : [];
+  return [a.entity];
+}
 export const statusKey = (s: AnomalyStatus): TKey => `anom.st.${s}`;
 
 // Ülke kayıtlarında varlık "src:Brazil" biçimindedir; yalnız ülke adı gösterilir.
@@ -157,7 +167,17 @@ export function logsUrl(a: Anomaly, now: number): string {
 
 export type FeedIncident = { id: string; number: number; type: string; severity: string; subject: string };
 
-// Uyarı akışındaki "anomaly:<tür>:<id>" anahtarını çevrilmiş başlığa dönüştürür; diğer uyarılar aynen kalır.
+// Sunucunun İngilizce uyarı başlıkları (backend/internal/alerts/eval.go).
+const FEED: [RegExp, TKey][] = [
+  [/^Device (.+) silent for (\d+) min$/, "alerts.feed.silent"],
+  [/^Collector is down$/, "alerts.feed.collector"],
+  [/^Disk full in ~([\d.]+) days$/, "alerts.feed.disk"],
+  [/^Attack spike: (\d+) in 5 min$/, "alerts.feed.spike"],
+  [/^New unknown sender (.+)$/, "alerts.feed.sender"],
+  [/^Search "(.*)": (\d+) logs in (\d+) min$/, "alerts.feed.search"],
+];
+
+// Uyarı akışındaki "anomaly:<tür>:<id>" anahtarını çevrilmiş başlığa dönüştürür; diğer uyarıların bilinen başlıkları çevrilir.
 export function feedTitle(item: { key: string; title: string; incident?: FeedIncident }, t: T): string {
   const x = item.incident;
   if (x) {
@@ -165,7 +185,13 @@ export function feedTitle(item: { key: string; title: string; incident?: FeedInc
     return `${t("inc.title", { n: x.number })} · ${t(`inc.type.${x.type}` as TKey)}${on ? ` · ${on}` : ""}`;
   }
   const m = /^anomaly:([a-z_]+):/.exec(item.key);
-  if (!m) return item.title;
+  if (!m) {
+    for (const [re, key] of FEED) {
+      const f = re.exec(item.title);
+      if (f) return t(key, { a: f[1] ?? "", b: f[2] ?? "", c: f[3] ?? "" });
+    }
+    return item.title;
+  }
   const i = item.title.indexOf(": ");
   const ent = i >= 0 ? subject(m[1], item.title.slice(i + 2)) : "";
   return ent ? `${kindTitle(m[1], t)} · ${ent}` : kindTitle(m[1], t);

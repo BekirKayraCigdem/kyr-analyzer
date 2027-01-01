@@ -44,36 +44,54 @@ export const SETTINGS_SUBS: Sub[] = [
 
 export const GROUPS: Group[] = [
   {
-    id: "monitor",
-    label: "nav.group.monitor",
+    id: "general",
+    label: "nav.group.general",
     items: [
       { key: "overview", to: "/", label: "nav.overview", icon: LayoutDashboard, end: true },
       { key: "board", to: "/panel", label: "nav.board", icon: LayoutGrid },
-      { key: "posture", to: "/posture", label: "nav.posture", icon: ShieldCheck },
-      { key: "logs", to: "/logs", label: "nav.logs", icon: ScrollText, subs: LOG_TABS.map((t) => ({ id: t.id, label: `nav.logtab.${t.id}` as TKey })) },
-      { key: "threats", to: "/threats", label: "nav.threats", icon: ShieldAlert },
-      { key: "attackers", to: "/attackers", label: "nav.attackers", icon: Crosshair },
-      { key: "hostrisk", to: "/hosts", label: "nav.hostrisk", icon: MonitorX },
-      { key: "incidents", to: "/incidents", label: "nav.incidents", icon: Siren },
-      { key: "anomalies", to: "/anomalies", label: "nav.anomalies", icon: Radar },
-      { key: "exposed", to: "/exposed", label: "nav.exposed", icon: DoorOpen },
-      { key: "uploads", to: "/uploads", label: "nav.uploads", icon: Upload },
-      { key: "web", to: "/web", label: "nav.web", icon: Globe2 },
-      { key: "accounts", to: "/accounts", label: "nav.accounts", icon: UserRoundCheck },
-      { key: "vpn", to: "/vpn", label: "nav.vpn", icon: KeyRound },
-      { key: "bans", to: "/bans", label: "nav.bans", icon: Ban },
       { key: "reports", to: "/reports", label: "nav.reports", icon: FileText },
     ],
   },
   {
-    id: "network",
-    label: "nav.group.network",
+    id: "threat",
+    label: "nav.group.threat",
+    items: [
+      { key: "incidents", to: "/incidents", label: "nav.incidents", icon: Siren },
+      { key: "anomalies", to: "/anomalies", label: "nav.anomalies", icon: Radar },
+      { key: "threats", to: "/threats", label: "nav.threats", icon: ShieldAlert },
+      { key: "attackers", to: "/attackers", label: "nav.attackers", icon: Crosshair },
+      { key: "bans", to: "/bans", label: "nav.bans", icon: Ban },
+    ],
+  },
+  {
+    id: "risk",
+    label: "nav.group.risk",
+    items: [
+      { key: "posture", to: "/posture", label: "nav.posture", icon: ShieldCheck },
+      { key: "hostrisk", to: "/hosts", label: "nav.hostrisk", icon: MonitorX },
+      { key: "exposed", to: "/exposed", label: "nav.exposed", icon: DoorOpen },
+      { key: "uploads", to: "/uploads", label: "nav.uploads", icon: Upload },
+      { key: "accounts", to: "/accounts", label: "nav.accounts", icon: UserRoundCheck },
+    ],
+  },
+  {
+    id: "traffic",
+    label: "nav.group.traffic",
+    items: [
+      { key: "logs", to: "/logs", label: "nav.logs", icon: ScrollText, subs: LOG_TABS.map((t) => ({ id: t.id, label: `nav.logtab.${t.id}` as TKey })) },
+      { key: "web", to: "/web", label: "nav.web", icon: Globe2 },
+      { key: "vpn", to: "/vpn", label: "nav.vpn", icon: KeyRound },
+      { key: "ip", label: "nav.ip", icon: Globe, action: "ip" },
+    ],
+  },
+  {
+    id: "firewall",
+    label: "nav.group.firewall",
     items: [
       { key: "devices", to: "/devices", label: "nav.devices", icon: Router },
       { key: "health", to: "/health", label: "nav.health", icon: Activity },
       { key: "policies", to: "/policies", label: "nav.policies", icon: ListChecks },
       { key: "changes", to: "/changes", label: "nav.changes", icon: FileDiff },
-      { key: "ip", label: "nav.ip", icon: Globe, action: "ip" },
     ],
   },
   {

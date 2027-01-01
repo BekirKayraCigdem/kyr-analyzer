@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"kyr-analyzer/backend/internal/anomaly"
+	"kyr-analyzer/backend/internal/hostrisk"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
@@ -40,11 +41,12 @@ const (
 	SecExposed   = "exposed"
 	SecAccounts  = "accounts"
 	SecUploads   = "uploads"
+	SecHosts     = "hosts"
 )
 
 // AllSections geçerli bölümlerdir.
 var AllSections = []string{SecProfile, SecSummary, SecPosture, SecAdvice, SecTrend, SecHeatmap, SecBreakdown, SecDevices, SecTalkers, SecApps, SecWeb, SecURLs, SecUsers,
-	SecThreats, SecPorts, SecExposed, SecAccounts, SecUploads, SecAnomalies, SecBans, SecAdmin, SecLogs}
+	SecThreats, SecPorts, SecHosts, SecExposed, SecAccounts, SecUploads, SecAnomalies, SecBans, SecAdmin, SecLogs}
 
 const (
 	// MaxRows log tablosunun en çok satır sayısıdır.
@@ -117,6 +119,7 @@ type Source interface {
 	AdminActivity(ctx context.Context, f query.Filter, limit int) ([]store.AdminRow, error)
 	WebKinds(ctx context.Context, f query.Filter) (map[string]uint64, error)
 	WebURLs(ctx context.Context, q store.WebQuery, limit int) ([]store.WebURL, error)
+	ThreatIPs(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatIP, error)
 	ThreatUsers(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatUser, error)
 	WebTotals(ctx context.Context, q store.WebQuery) (store.WebRow, error)
 	WebTop(ctx context.Context, q store.WebQuery, dim string, byBytes bool, limit int) ([]store.WebRow, error)
@@ -171,8 +174,9 @@ type Data struct {
 	HasBans               bool
 
 	Posture  *postureData
-	Exposed  []exposedRow // en riskli önce
-	Accounts []accountRow // en riskli önce
+	Hosts    []hostrisk.Host // en riskli önce
+	Exposed  []exposedRow    // en riskli önce
+	Accounts []accountRow    // en riskli önce
 	Uploads  store.UploadReport
 	UpStart  time.Time
 	UpDays   int

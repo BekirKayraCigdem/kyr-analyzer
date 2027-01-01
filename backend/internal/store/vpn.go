@@ -176,6 +176,21 @@ func VPNSessions(events []VPNEvent, now time.Time) []VPNSession {
 			s.Status = VPNActive
 		}
 	}
+	// Güvenlik duvarı aynı iç adresi yeniden dağıttıysa önceki oturum bitmiştir; yalnız kapanış kaydı gelmemiştir.
+	holder := map[string]*VPNSession{}
+	for _, s := range all { // başlangıç sırasıyla
+		if s.Status != VPNActive || s.User == "" || s.Inner == "" {
+			continue
+		}
+		k := s.Devid + "|" + s.VD + "|" + s.Inner
+		if p := holder[k]; p != nil && !(strings.EqualFold(p.User, s.User) && p.Remote == s.Remote) {
+			if p.Start.After(s.Start) {
+				p, s = s, p
+			}
+			p.Status = VPNUnknown
+		}
+		holder[k] = s
+	}
 	// Tek SSL girişi iki kayıt açar (ssl-web ve ssl-tunnel); numaraları farklıysa web olanı atılır.
 	end := func(s *VPNSession) time.Time {
 		if s.Status == VPNActive {

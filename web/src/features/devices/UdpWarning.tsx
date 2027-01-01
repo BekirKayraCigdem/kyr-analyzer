@@ -18,17 +18,21 @@ export function UdpWarning({ devices }: { devices: Device[] }) {
   if (udp.length === 0) return null;
   const drops = sys.data?.data?.last_24h?.udp_kernel_drops ?? 0;
   return (
-    <div className="grid gap-2 rounded-card border border-warning/60 bg-warning/10 p-4 text-sm" role="alert" data-testid="udp-warning">
-      <strong className="flex items-center gap-2"><AlertTriangle size={16} aria-hidden="true" className="text-warning" />{t("devices.udp.title")}</strong>
-      <p className="udp-devices m-0 mono text-xs">{udp.map((d) => d.devname || d.devid).join(", ")}</p>
-      {udp.some((d) => d.vendor !== "paloalto") && (
-        <>
-          <p className="m-0">{t("devices.udp.body")}</p>
-          <pre className="m-0 overflow-x-auto rounded-control bg-surface-2 p-3 text-xs">{FIX}</pre>
-        </>
-      )}
-      {udp.some((d) => d.vendor === "paloalto") && <p className="m-0">{t("devices.udp.pan")}</p>}
-      {drops > 0 && <p className="m-0">{t("devices.udp.drops", { n: formatInt(drops) })}</p>}
-    </div>
+    <details className="rounded-card border border-warning/60 bg-warning/10 px-4 py-3 text-sm" role="alert" data-testid="udp-warning">
+      <summary className="cursor-pointer">
+        <AlertTriangle size={16} aria-hidden="true" className="mr-2 inline align-text-bottom text-warning" />
+        <strong>{t("devices.udp.title")}</strong>: <span className="udp-devices">{udp.map((d) => d.devname || d.devid).join(", ")}</span>
+        {drops > 0 && <span className="ml-1 font-medium">{t("devices.udp.drops", { n: formatInt(drops) })}</span>}
+      </summary>
+      <div className="mt-3 grid gap-2">
+        {udp.some((d) => d.vendor !== "paloalto") && (
+          <>
+            <p className="m-0">{t("devices.udp.body")}</p>
+            <pre className="m-0 overflow-x-auto rounded-control bg-surface-2 p-3 text-xs">{FIX}</pre>
+          </>
+        )}
+        {udp.some((d) => d.vendor === "paloalto") && <p className="m-0">{t("devices.udp.pan")}</p>}
+      </div>
+    </details>
   );
 }

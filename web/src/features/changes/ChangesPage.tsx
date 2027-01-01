@@ -121,9 +121,9 @@ export function ChangesPage() {
       <PageHeader icon={FileDiff} title={t("nav.changes")} summary={t("changes.summary")} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard icon={FileDiff} label={t("changes.kpi.count")} value={kpi(totals?.count)} />
-        <StatCard icon={Users} label={t("changes.kpi.users")} value={kpi(totals?.users)} />
-        <StatCard icon={ListChecks} label={t("changes.kpi.policy")} value={kpi(totals?.policy)} />
-        <StatCard icon={Trash2} label={t("changes.kpi.deleted")} value={kpi(totals?.deleted)} />
+        <StatCard icon={Users} tone="neutral" label={t("changes.kpi.users")} value={kpi(totals?.users)} />
+        <StatCard icon={ListChecks} tone="warning" label={t("changes.kpi.policy")} value={kpi(totals?.policy)} />
+        <StatCard icon={Trash2} tone={totals?.deleted ? "danger" : "neutral"} label={t("changes.kpi.deleted")} value={kpi(totals?.deleted)} />
       </div>
       <Panel
         title={t("nav.changes")}

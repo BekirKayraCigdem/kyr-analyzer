@@ -101,6 +101,10 @@ func (f *fakeSource) Exposed(_ context.Context, from, to time.Time, _ []string) 
 		{Devid: "FG1", IP: "10.0.0.9", Port: 3389, Public: []string{"203.0.113.5:50389"}, Answered: 5, Srcs: 3, Attacks: 4, AttacksPassed: 1, First: now.AddDate(0, 0, -2)},
 		{Devid: "FG1", Local: true, IP: "203.0.113.5", Port: 22, First: now.AddDate(0, 0, -60)}}, map[string]time.Time{"FG1": now.AddDate(0, 0, -60)}, nil
 }
+func (f *fakeSource) ThreatIPs(context.Context, query.Filter, query.Source, int) ([]store.ThreatIP, error) {
+	f.calls = append(f.calls, "threatips")
+	return []store.ThreatIP{{IP: "10.0.0.11", AsSrc: 40, Critical: 40, Last: now}, {IP: "10.0.0.7", AsDst: 9, Passed: 3, Last: now}}, nil
+}
 func (f *fakeSource) Accounts(context.Context, time.Time, time.Time, []string) ([]store.Account, error) {
 	f.calls = append(f.calls, "accounts")
 	return []store.Account{{User: "mehmet", Kinds: []string{"vpn"}, OK: 9, Countries: []string{"TR"}}, {User: "ayse", Kinds: []string{"admin"}, OK: 4, Fail: 900, Countries: []string{"DE", "TR"}}}, nil
@@ -128,6 +132,10 @@ func (fakePosture) Today() string { return "2026-12-22" }
 
 var extra = Extra{
 	Posture: fakePosture{},
+	Incidents: func(context.Context, time.Time) ([]store.Incident, error) {
+		return []store.Incident{{ID: "i1", Number: 12, Severity: "high", Status: "new", Kinds: []string{"beacon"}, Devids: []string{"FG1"}, Actors: []string{"10.0.0.9", "user:ayse"}, FirstSeen: now.Add(-time.Hour), LastSeen: now},
+			{ID: "i2", Number: 13, Severity: "critical", Status: "new", Actors: []string{"10.0.0.99"}, FirstSeen: now.Add(time.Hour), LastSeen: now.Add(time.Hour)}}, nil
+	},
 	Bans: func(context.Context, time.Time) ([]store.Ban, error) {
 		return []store.Ban{{IP: "5.5.5.5", Kind: "port_scan", Source: "auto", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)},
 			{IP: "5.5.5.6", Source: "manual", Note: "elle", CreatedAt: now.Add(-time.Hour)}, {IP: "5.5.5.7", Kind: "beacon", CreatedAt: now.Add(-3 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
@@ -471,5 +479,31 @@ func TestBuildBusy(t *testing.T) {
 	s.sem <- struct{}{}
 	if _, err := s.Build(context.Background(), sp, "a", false); !errors.Is(err, ErrBusy) {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestHostsSection(t *testing.T) {
+	src := &fakeSource{oldest: now.AddDate(0, 0, -30)}
+	sp, _ := ParseSpec(url.Values{"sections": {"hosts"}}, now)
+	d, err := Collect(context.Background(), src, extra, sp, now, ist, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, h := range d.Hosts {
+		why := []string{}
+		for _, r := range h.Reasons {
+			why = append(why, lang(0).hostWhy(r, h))
+		}
+		got = append(got, h.IP+": "+strings.Join(why, ", "))
+	}
+	s := strings.Join(got, "\n")
+	for _, want := range []string{"10.0.0.9: Olay #12: Ele geçirilmiş cihaz şüphesi", "İnternete açık 1 servis", "10.0.0.11: cihazdan çıkan 40 saldırı kaydı", "3 engellenmeyen saldırı"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("%q yok:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "10.0.0.99") || !strings.HasPrefix(s, "10.0.0.9:") || len(d.Exposed) != 0 {
+		t.Errorf("sıra ya da dönem:\n%s", s)
 	}
 }

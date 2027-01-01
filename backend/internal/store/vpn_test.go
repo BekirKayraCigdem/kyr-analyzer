@@ -41,6 +41,12 @@ func TestVPNSessions(t *testing.T) {
 		ev(20, "tunnel-up", "", "", "ali", "1.1.1.1", 0, 0), ev(21, "tunnel-up", "", "", "veli", "1.1.1.1", 0, 0)); len(g) != 3 || g[0].Status != VPNClosed || g[1].Status != VPNActive || g[2].User != "veli" {
 		t.Errorf("GP: %+v", g)
 	}
+	// Aynı iç adres başka kullanıcıya verilmişse önceki oturum bitmiştir.
+	a, b, c := ev(0, "tunnel-up", "ssl-tunnel", "7", "ali", "1.1.1.1", 0, 0), ev(10, "tunnel-up", "ssl-tunnel", "8", "veli", "2.2.2.2", 0, 0), ev(12, "tunnel-up", "ssl-tunnel", "9", "can", "3.3.3.3", 0, 0)
+	a.Inner, b.Inner, c.Inner = "10.212.134.9", "10.212.134.9", "10.212.134.10"
+	if g := run(20, a, b, c); len(g) != 3 || g[0].Status != VPNUnknown || g[1].Status != VPNActive || g[2].Status != VPNActive {
+		t.Errorf("iç adres: %+v", g)
+	}
 	site := ev(0, "tunnel-stats", "ipsec", "3", "203.0.113.5", "203.0.113.5", 600, 77)
 	site.Tunnel, site.XAuth = "Merkez-Sube", "N/A"
 	if s := one("siteler arası", run(5, site), VPNActive, -600, 0, 77); s.User != "" || s.Tunnel != "Merkez-Sube" {

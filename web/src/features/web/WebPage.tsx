@@ -166,9 +166,9 @@ export function WebPage() {
         </div>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard icon={MousePointerClick} label={t("web.visits")} value={d ? formatCount(d.totals.count) : "–"} />
-          <StatCard icon={Globe2} label={t("web.sites")} value={d ? formatCount(d.totals.sites) : "–"} />
-          <StatCard icon={Users} label={t("web.users")} value={d ? formatCount(d.totals.users) : "–"} />
-          <StatCard icon={Ban} label={t("web.blocked")} value={d ? formatCount(d.totals.blocked) : "–"} />
+          <StatCard icon={Globe2} onClick={() => set({ tab: null })} label={t("web.sites")} value={d ? formatCount(d.totals.sites) : "–"} />
+          <StatCard icon={Users} onClick={() => set({ tab: "users" })} label={t("web.users")} value={d ? formatCount(d.totals.users) : "–"} />
+          <StatCard icon={Ban} tone={d?.totals.blocked ? "danger" : "success"} label={t("web.blocked")} value={d ? formatCount(d.totals.blocked) : "–"} />
         </div>
         {who && d?.identity && (
           <Panel title={d.identity.name || d.identity.host || who} testId="web-identity" aside={
@@ -242,11 +242,11 @@ export function WebPage() {
                   testId="web-top-users"
                   {...panel}
                   bodyClassName="p-4 pt-3"
-                  empty={!d?.users.length}
+                  empty={!d?.users.some((u) => u.count > 0)}
                   emptyText={t(filtered ? "web.noMatch" : "web.noVisits")}
                   aside={<Button variant="ghost" size="sm" onClick={() => set({ tab: "users" })}>{t("web.allUsers")}</Button>}
                 >
-                  <BarList aria-label={t("web.topUsers")} valueFormatter={formatCount} data={(d?.users ?? []).slice(0, 10).map((u) => ({ id: u.key, name: userLabel(u).title, value: u.count, onClick: () => set({ who: u.key }) }))} />
+                  <BarList aria-label={t("web.topUsers")} valueFormatter={formatCount} data={(d?.users ?? []).filter((u) => u.count > 0).slice(0, 10).map((u) => ({ id: u.key, name: userLabel(u).title, value: u.count, onClick: () => set({ who: u.key }) }))} />
                 </Panel>
               )}
               <Panel title={t("web.cats")} testId="web-cats" {...panel} bodyClassName="p-4 pt-3" empty={!d?.cats.length} emptyText={t("web.noCats")}>

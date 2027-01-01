@@ -70,7 +70,7 @@ export function VirtualTable({ columns, labelOf, renderCell, rows, rowKey, onRow
             {columns.map((c, i) => (
               <th
                 key={c}
-                className={`sticky top-0 ${i === 0 ? "left-0 z-[2]" : "z-[1]"} h-10 whitespace-nowrap border-b border-border bg-surface-2 px-3 text-left text-[0.6875rem] font-semibold uppercase tracking-wider text-muted ${i === 0 ? "" : cellVis(c)}`}
+                className={`sticky top-0 ${i === 0 ? "left-0 z-[2]" : "z-[1]"} h-10 whitespace-nowrap border-b border-border bg-surface-2 px-3 text-left text-xs font-medium text-muted ${i === 0 ? "" : cellVis(c)}`}
               >
                 {labelOf ? labelOf(c) : c}
               </th>

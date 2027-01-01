@@ -73,7 +73,7 @@ export const LOG_COLUMNS: string[] = [
 export const DEFAULT_COLUMNS: string[] =
   "ts devname vd type subtype level action srcip srcport dstip dstport service app msg".split(" ");
 
-const LABELLED = new Set([...FILTER_FIELDS.map((f) => f.name), "src_org", "dst_org", "raw_head"]);
+const LABELLED = new Set([...FILTER_FIELDS.map((f) => f.name), ...LOG_COLUMNS]);
 // Etiketi olan alan/sütunlar için sözlük anahtarı (field.<ad>); yoksa undefined.
 export const columnLabelKey = (name: string): TKey | undefined => (LABELLED.has(name) ? (`field.${name}` as TKey) : undefined);
 export const columnLabel = (name: string, t: (k: TKey) => string): string => {

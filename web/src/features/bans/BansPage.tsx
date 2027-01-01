@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router";
-import { Ban as BanIcon, Building2, Globe, Hourglass, PlugZap, ShieldCheck } from "lucide-react";
-import { apiDelete, apiGet } from "../../api/client";
-import type { Envelope } from "../../api/types";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router";
+import { Ban as BanIcon, Building2, Globe, Hourglass, Moon, PlugZap, ShieldCheck, ShieldOff, ShieldX } from "lucide-react";
+import { apiDelete } from "../../api/client";
 import { useMe } from "../../app/useMe";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Panel } from "../../components/Panel";
@@ -15,15 +14,21 @@ import { StatCard } from "../../components/ui/stat-card";
 import { EmptyState } from "../../components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { BarList } from "../../components/ui/viz/BarList";
+import { CategoryBar } from "../../components/ui/viz/CategoryBar";
 import { toast } from "../../components/ui/toaster";
 import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
-import { formatAgo, formatDateTime, formatInt } from "../../lib/format";
+import { cn } from "../../lib/cn";
+import { formatAgo, formatCount, formatDateTime, formatInt } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
-import { kindTitle } from "../anomalies/anomaly";
+import { deviceName } from "../dashboard/deviceStatus";
+import { useDevices } from "../devices/useDevices";
 import { IpLink } from "../ip/IpLink";
-import { BANS_KEY, type Ban, type BanState, type Candidate, type Scope } from "./bans";
+import { BANS_KEY, effectOf, type Ban, type BanEffect, type BanEffects, type Candidate, type Scope } from "./bans";
+import { useBanEffects, useBans } from "./BanButton";
 import { BanForm } from "./BanForm";
+import { reasonTitle } from "./reason";
 import { BanSettings } from "./BanSettings";
 import { ConnectGuide } from "./ConnectGuide";
 
@@ -40,10 +45,70 @@ function Address({ ip, host }: { ip: string; host: string }) {
 }
 
 function reason(b: Ban, t: T): string {
-  return b.source === "manual" ? t("bans.manual") : kindTitle(b.kind, t);
+  return b.source === "manual" ? t("bans.manual") : reasonTitle(b.kind, t);
 }
 
-function ActiveTable({ rows, isAdmin, onRelease }: { rows: Ban[]; isAdmin: boolean; onRelease: (b: Ban) => void }) {
+const IncidentLink = ({ id, n }: { id: string; n: number }) => {
+  const { t } = useT();
+  return id ? <Link to={`/incidents/${id}`} className="text-xs">{n ? t("inc.title", { n }) : t("bans.openIncident")}</Link> : null;
+};
+
+// Engelin işe yarayıp yaramadığı: simge ve renk durumu, sayı ayrıntıyı verir.
+function Effect({ e, since, connected, device }: { e?: BanEffect; since: number; connected: boolean; device: (id: string) => string }) {
+  const { t } = useT();
+  const s = effectOf(e, since, useNow(60_000));
+  if (!e || s === "unknown") return <span className="text-sm text-muted">{e ? t("bans.eff.wait") : "–"}</span>;
+  if (s === "leak")
+    return (
+      <div className="text-sm">
+        <span className="flex items-center gap-1.5 font-medium text-danger-text"><ShieldX size={15} aria-hidden="true" />{t("bans.eff.leak", { n: formatInt(e.passed) })}</span>
+        <div className="text-xs text-muted">{t(connected ? "bans.eff.leakOn" : "bans.eff.leakOff", { where: e.devids.map(device).join(", ") })}</div>
+      </div>
+    );
+  return (
+    <span className={cn("flex items-center gap-1.5 text-sm", s === "works" ? "font-medium text-success-text" : "text-muted")}>
+      {s === "works" ? <ShieldCheck size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+      {s === "works" ? t("bans.eff.works", { n: formatInt(e.blocked) }) : t("bans.eff.quiet")}
+    </span>
+  );
+}
+
+// Etkin engellerin nedenleri ve sonucu, bir bakışta.
+function Overview({ rows, effects }: { rows: Ban[]; effects?: BanEffects }) {
+  const { t } = useT();
+  const now = useNow(60_000);
+  const by = new Map<string, number>();
+  for (const b of rows) by.set(reason(b, t), (by.get(reason(b, t)) ?? 0) + 1);
+  const n = { works: 0, quiet: 0, leak: 0, unknown: 0 };
+  for (const b of rows) n[effectOf(effects?.[b.id], b.created_at, now)]++;
+  const parts = [["works", "bg-success"], ["quiet", "bg-muted/50"], ["leak", "bg-danger"]] as const;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Panel title={t("bans.byReason")} testId="bans-reasons">
+        <BarList aria-label={t("bans.byReason")} valueFormatter={formatInt} data={[...by].map(([name, value]) => ({ name, value })).slice(0, 6)} />
+      </Panel>
+      <Panel title={t("bans.eff.title")} description={t("bans.eff.desc")} testId="bans-effect">
+        {effects ? (
+          <>
+            <CategoryBar className="h-3" values={parts.map(([k]) => n[k])} colors={parts.map(([, c]) => c)} labels={parts.map(([k]) => t(`bans.eff.${k}N`))} />
+            <ul className="m-0 mt-3 grid list-none gap-2 p-0 text-sm">
+              {parts.map(([k, c]) => (
+                <li key={k} className="flex items-center gap-2">
+                  <span aria-hidden="true" className={cn("size-2.5 rounded-full", c)} />
+                  <span className="flex-1">{t(`bans.eff.${k}N`)}</span>
+                  <strong className="num">{formatInt(n[k])}</strong>
+                </li>
+              ))}
+            </ul>
+            {n.unknown > 0 && <p className="m-0 mt-2 text-xs text-muted">{t("bans.eff.waitN", { n: n.unknown })}</p>}
+          </>
+        ) : <p className="m-0 text-sm text-muted">{t("common.loading")}</p>}
+      </Panel>
+    </div>
+  );
+}
+
+function ActiveTable({ rows, effects, connected, device, isAdmin, onRelease }: { rows: Ban[]; effects?: BanEffects; connected: boolean; device: (id: string) => string; isAdmin: boolean; onRelease: (b: Ban) => void }) {
   const { t } = useT();
   return (
     <Table>
@@ -51,6 +116,7 @@ function ActiveTable({ rows, isAdmin, onRelease }: { rows: Ban[]; isAdmin: boole
         <TableRow>
           <TableHead>{t("bans.address")}</TableHead>
           <TableHead>{t("bans.reason")}</TableHead>
+          <TableHead>{t("bans.eff.col")}</TableHead>
           <TableHead>{t("bans.start")}</TableHead>
           <TableHead>{t("bans.end")}</TableHead>
           {isAdmin && <TableHead><span className="sr-only">{t("bans.release")}</span></TableHead>}
@@ -63,7 +129,9 @@ function ActiveTable({ rows, isAdmin, onRelease }: { rows: Ban[]; isAdmin: boole
             <TableCell>
               {reason(b, t)}
               <div className="text-xs text-muted">{[b.level > 1 ? t("bans.level", { n: formatInt(b.level) }) : "", b.note, b.created_by].filter(Boolean).join(" · ")}</div>
+              <IncidentLink id={b.incident} n={b.incident_number} />
             </TableCell>
+            <TableCell><Effect e={effects?.[b.id]} since={b.created_at} connected={connected} device={device} /></TableCell>
             <TableCell className="num whitespace-nowrap text-xs text-muted">{formatDateTime(b.created_at)}</TableCell>
             <TableCell className="num whitespace-nowrap text-xs">{b.expires_at ? formatDateTime(b.expires_at) : <Badge>{t("bans.forever")}</Badge>}</TableCell>
             {isAdmin && (
@@ -97,8 +165,9 @@ function Candidates({ rows, isAdmin, onBan }: { rows: Candidate[]; isAdmin: bool
             <TableCell><Address ip={c.ip} host={c.host} /></TableCell>
             <TableCell><SeverityBadge level={c.severity} /></TableCell>
             <TableCell>
-              {kindTitle(c.kind, t)}
+              {reasonTitle(c.kind, t)}
               <div className="num text-xs text-muted">{formatDateTime(c.last)}</div>
+              <IncidentLink id={c.incident} n={c.incident_number} />
             </TableCell>
             <TableCell className="text-sm text-muted">{t(`bans.why.${c.why}` as TKey)}</TableCell>
             {isAdmin && (
@@ -130,7 +199,13 @@ export function BansPage() {
     }, { replace: true });
   const [adding, setAdding] = useState<string | null>(null);
   const [releasing, setReleasing] = useState<Ban | null>(null);
-  const q = useQuery({ queryKey: BANS_KEY, queryFn: () => apiGet<Envelope<BanState>>("/api/bans"), refetchInterval: 30_000, retry: false });
+  const q = useBans();
+  const effects = useBanEffects().data?.data;
+  const devs = useDevices().data?.data;
+  const device = (id: string) => {
+    const x = Array.isArray(devs) ? devs.find((v) => v.devid === id) : undefined;
+    return x ? deviceName(x) : id;
+  };
   const release = useMutation({
     mutationFn: (b: Ban) => apiDelete(`/api/bans/${encodeURIComponent(b.id)}`),
     onSuccess: () => toast.success(t("bans.released")),
@@ -140,6 +215,7 @@ export function BansPage() {
   const d = q.data?.data;
   const active = (s: Scope) => d?.active.filter((b) => b.scope === s) ?? [];
   const wait = (s: Scope) => d?.candidates.filter((c) => c.scope === s) ?? [];
+  const stopped = effects ? Object.values(effects).reduce((n, e) => n + (e.blocked ?? 0), 0) : 0;
   const pull = d ? Math.max(0, ...Object.values(d.feed.pulls).map((p) => p?.at ?? 0)) : 0;
   const box = { isLoading: q.isLoading, error: q.data ? null : q.error, onRetry: () => void q.refetch(), bodyClassName: "p-0 pt-3" };
   return (
@@ -156,12 +232,14 @@ export function BansPage() {
           {isAdmin && tab !== "connect" && <Button variant="outline" size="sm" onClick={() => setTab("connect")}>{t("bans.connectBtn")}</Button>}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={Globe} label={t("bans.activePublic")} value={d ? formatInt(active("public").length) : "–"} />
-        <StatCard icon={Building2} label={t("bans.activeLocal")} value={d ? formatInt(active("local").length) : "–"} />
-        <StatCard icon={Hourglass} label={t("bans.waiting")} value={d ? formatInt(d.candidates.length) : "–"} />
-        <StatCard icon={PlugZap} label={t("bans.lastPull")} value={<span className="text-base">{pull ? formatAgo(pull, now) : t("bans.never")}</span>} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <StatCard icon={Globe} tone="success" onClick={() => setTab("public")} label={t("bans.activePublic")} value={d ? formatInt(active("public").length) : "–"} />
+        <StatCard icon={Building2} tone="success" onClick={() => setTab("local")} label={t("bans.activeLocal")} value={d ? formatInt(active("local").length) : "–"} />
+        <StatCard icon={Hourglass} tone={d?.candidates.length ? "warning" : "neutral"} onClick={() => setTab(wait("local").length > 0 ? "local" : "public")} label={t("bans.waiting")} value={d ? formatInt(d.candidates.length) : "–"} />
+        <StatCard icon={ShieldOff} label={t("bans.eff.stopped")} value={effects ? formatCount(stopped) : "–"} />
+        <StatCard icon={PlugZap} tone={pull ? "success" : "warning"} onClick={isAdmin ? () => setTab("connect") : undefined} label={t("bans.lastPull")} value={<span className="text-base">{pull ? formatAgo(pull, now) : t("bans.never")}</span>} />
       </div>
+      {d && d.active.length > 0 && (tab === "public" || tab === "local") && <Overview rows={d.active} effects={effects} />}
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList aria-label={t("bans.title")} className="flex-wrap">
           {tabs.map((x) => {
@@ -182,7 +260,7 @@ export function BansPage() {
               testId={`bans-${s}`}
               {...box}
             >
-              {active(s).length === 0 ? <EmptyState icon={<ShieldCheck size={24} />} title={t("bans.none")} /> : <ActiveTable rows={active(s)} isAdmin={isAdmin} onRelease={setReleasing} />}
+              {active(s).length === 0 ? <EmptyState icon={<ShieldCheck size={24} />} title={t("bans.none")} /> : <ActiveTable rows={active(s)} effects={effects} connected={pull > 0} device={device} isAdmin={isAdmin} onRelease={setReleasing} />}
             </Panel>
             <Panel title={t("bans.candidates")} description={t("bans.candidates.desc")} testId={`cand-${s}`} {...box}>
               {wait(s).length === 0 ? <EmptyState icon={<ShieldCheck size={24} />} title={t("bans.noCandidates")} /> : <Candidates rows={wait(s)} isAdmin={isAdmin} onBan={setAdding} />}

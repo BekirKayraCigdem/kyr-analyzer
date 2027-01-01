@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"kyr-analyzer/backend/internal/auth"
@@ -36,6 +37,8 @@ type banJSON struct {
 	ExpiresAt  int64  `json:"expires_at"` // 0: kalıcı
 	ReleasedBy string `json:"released_by"`
 	ReleasedAt int64  `json:"released_at"`
+	Incident   string `json:"incident"`
+	Number     uint32 `json:"incident_number"`
 }
 
 type candidateJSON struct {
@@ -47,6 +50,8 @@ type candidateJSON struct {
 	Devid    string `json:"devid"`
 	Why      string `json:"why"`
 	Last     int64  `json:"last"`
+	Incident string `json:"incident"`
+	Number   uint32 `json:"incident_number"`
 }
 
 type banConfigJSON struct {
@@ -55,6 +60,12 @@ type banConfigJSON struct {
 	Steps        []int     `json:"steps"`
 	Allow        []string  `json:"allow"`
 	IncludeWatch bool      `json:"include_watch"`
+	Incidents    bool      `json:"incidents"`
+	Attacks      bool      `json:"attacks"`
+}
+
+func banConfig(c ban.Config) banConfigJSON {
+	return banConfigJSON{c.Public, c.Local, c.Steps, c.Allow, c.IncludeWatch, c.Incidents, c.Attacks}
 }
 
 func (s *server) bansReady(w http.ResponseWriter) bool {
@@ -81,10 +92,10 @@ func (s *server) bansGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	now := s.Now()
+	now, num := s.Now(), s.incidentNumbers(ctx)
 	active, past := []banJSON{}, []banJSON{}
 	for _, b := range bans {
-		x := banJSON{b.ID, b.IP, s.Directory.Host(b.IP), b.Scope, b.Source, b.Kind, b.Severity, b.Devid, b.Note, b.Level, b.Active(now), b.CreatedBy, ms(b.CreatedAt), ms(b.ExpiresAt), b.ReleasedBy, ms(b.ReleasedAt)}
+		x := banJSON{b.ID, b.IP, s.Directory.Host(b.IP), b.Scope, b.Source, b.Kind, b.Severity, b.Devid, b.Note, b.Level, b.Active(now), b.CreatedBy, ms(b.CreatedAt), ms(b.ExpiresAt), b.ReleasedBy, ms(b.ReleasedAt), b.Incident, num[b.Incident]}
 		if x.Active {
 			active = append(active, x)
 		} else if len(past) < maxHistory {
@@ -93,7 +104,7 @@ func (s *server) bansGet(w http.ResponseWriter, r *http.Request) {
 	}
 	cands := make([]candidateJSON, 0, len(wait))
 	for _, x := range wait {
-		cands = append(cands, candidateJSON{x.IP, s.Directory.Host(x.IP), x.Scope, x.Kind, x.Severity, x.Devid, x.Why, ms(x.Last)})
+		cands = append(cands, candidateJSON{x.IP, s.Directory.Host(x.IP), x.Scope, x.Kind, x.Severity, x.Devid, x.Why, ms(x.Last), x.Incident, num[x.Incident]})
 	}
 	pulls := map[string]any{}
 	for k, p := range s.Bans.Pulls() {
@@ -101,9 +112,49 @@ func (s *server) bansGet(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{
 		"active": active, "history": past, "candidates": cands, "kinds": ban.Kinds,
-		"config": banConfigJSON{c.Public, c.Local, c.Steps, c.Allow, c.IncludeWatch},
+		"config": banConfig(c),
 		"feed":   map[string]any{"user": ban.FeedUser, "ready": c.FeedHash != "", "pulls": pulls},
 	}})
+}
+
+// incidentNumbers olay kimliklerinin ekranda görünen numaralarıdır; okunamazsa liste numarasız gösterilir.
+func (s *server) incidentNumbers(ctx context.Context) map[string]uint32 {
+	out := map[string]uint32{}
+	if s.Incidents == nil {
+		return out
+	}
+	list, err := s.Incidents.Store.Since(ctx, s.Now().Add(-90*24*time.Hour))
+	if err != nil {
+		s.Log.Warn("olay numaraları okunamadı", "err", err)
+	}
+	for _, x := range list {
+		out[x.ID] = x.Number
+	}
+	return out
+}
+
+// banEffects etkin engellerden sonra durdurulan ve yine de geçen kayıtları verir.
+func (s *server) banEffects(w http.ResponseWriter, r *http.Request) {
+	if !s.bansReady(w) {
+		return
+	}
+	ctx, cancel := s.ctx(r)
+	defer cancel()
+	got, err := s.Bans.Effects(ctx)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	type effect struct {
+		Blocked uint64   `json:"blocked"`
+		Passed  uint64   `json:"passed"`
+		Devids  []string `json:"devids"`
+	}
+	out := make(map[string]effect, len(got))
+	for id, x := range got {
+		out[id] = effect{x.Blocked, x.Passed, orEmpty(x.Devids)}
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: out})
 }
 
 func (s *server) bansAdd(w http.ResponseWriter, r *http.Request) {
@@ -167,11 +218,12 @@ func (s *server) banSettings(w http.ResponseWriter, r *http.Request) {
 	if !s.bansReady(w) {
 		return
 	}
-	var body banConfigJSON
+	d := ban.Defaults()
+	body := banConfigJSON{Incidents: d.Incidents, Attacks: d.Attacks} // eski istemci bu alanları göndermez
 	if !decodeLimit(w, r, &body, maxConfigBody) {
 		return
 	}
-	n := ban.Config{Public: body.Public, Local: body.Local, Steps: body.Steps, Allow: body.Allow, IncludeWatch: body.IncludeWatch}
+	n := ban.Config{Public: body.Public, Local: body.Local, Steps: body.Steps, Allow: body.Allow, IncludeWatch: body.IncludeWatch, Incidents: body.Incidents, Attacks: body.Attacks}
 	if err := n.Normalize(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -182,13 +234,10 @@ func (s *server) banSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	view := func(c ban.Config) banConfigJSON {
-		return banConfigJSON{c.Public, c.Local, c.Steps, c.Allow, c.IncludeWatch}
-	}
-	note(r).diff(view(old), view(c))
+	note(r).diff(banConfig(old), banConfig(c))
 	u, _ := auth.FromContext(r.Context())
 	s.Log.Info("engelleme ayarları değişti", "by", u.Username)
-	writeJSON(w, http.StatusOK, envelope{Data: view(c)})
+	writeJSON(w, http.StatusOK, envelope{Data: banConfig(c)})
 }
 
 func (s *server) banToken(w http.ResponseWriter, r *http.Request) {

@@ -40,7 +40,7 @@ describe("Logs (EN)", () => {
       if (u.startsWith("/api/logs/counts")) return new Response(JSON.stringify({ data: [{ type: "traffic", subtype: "forward", count: 1234 }] }), { status: 200 });
       return new Response(JSON.stringify({ data: { rows: [], next: "" } }), { status: 200 });
     });
-    expect(screen.getByRole("heading", { name: "Log Explorer" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Logs" })).toBeInTheDocument();
     expect(await screen.findByRole("tab", { name: "Traffic 1,234" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Traffic subtype" })).toBeInTheDocument();
     expect(screen.getByLabelText("Field")).toBeInTheDocument();

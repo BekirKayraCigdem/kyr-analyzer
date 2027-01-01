@@ -209,7 +209,10 @@ func run(log *slog.Logger) error {
 		Store: store.NewDirectoryStore(wconn), Local: reader.LocalSources, Names: reader.LogHosts, Now: time.Now, Log: log}
 	go dir.Run(sigCtx, ready.Load)
 	bans := &ban.Engine{Cfg: &conffile.File[ban.Config]{Path: filepath.Join(cfg.AlertsDir, "bans.json"), Default: ban.Defaults},
-		Store: store.NewBanStore(wconn), Src: reader, Watch: secList.List, Extra: dir.Servers, Now: time.Now, Log: log}
+		Store: store.NewBanStore(wconn), Src: reader, Watch: secList.List, Extra: dir.Servers, Now: time.Now, Log: log,
+		Incidents: func(ctx context.Context) ([]store.Incident, error) {
+			return incidents.Store.Since(ctx, time.Now().Add(-7*24*time.Hour))
+		}}
 	go bans.Run(sigCtx, ready.Load)
 
 	loc, err := time.LoadLocation(cfg.ReportTZ)
@@ -221,7 +224,7 @@ func run(log *slog.Logger) error {
 	go post.Run(sigCtx, ready.Load)
 
 	reports := &report.Service{Src: reader, Extra: report.Extra{Bans: bans.Store.List, User: dir.User, Host: dir.Host,
-		Posture: post, Scanning: func(ctx context.Context) bool { return anom.Status(ctx).Enabled }}, Path: filepath.Join(cfg.AlertsDir, "reports.json"), Loc: loc, Now: time.Now, Log: log,
+		Incidents: incidents.Store.Since, Posture: post, Scanning: func(ctx context.Context) bool { return anom.Status(ctx).Enabled }}, Path: filepath.Join(cfg.AlertsDir, "reports.json"), Loc: loc, Now: time.Now, Log: log,
 		Mail: func(ctx context.Context, to []string, subject, text, name string, pdf []byte) error {
 			c := loadAlerts(log, alertStore).Email
 			if !c.Enabled || c.Host == "" {

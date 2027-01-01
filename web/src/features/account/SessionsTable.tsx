@@ -9,7 +9,7 @@ const when = (ms: number) => (ms ? formatDateTime(ms) : "—");
 // Oturum tablosu: kendi listesi ve yönetici (tüm kullanıcılar) görünümü ortak kullanır.
 export function SessionsTable({ rows, showUser, onRevoke, disabled }: { rows: (SessionRow | AdminSessionRow)[]; showUser?: boolean; onRevoke: (s: SessionRow) => void; disabled?: boolean }) {
   const { t } = useT();
-  const th = "h-10 border-b border-border bg-surface-2 px-3 text-left text-[0.6875rem] font-semibold uppercase tracking-wider text-muted";
+  const th = "h-10 border-b border-border bg-surface-2 px-3 text-left text-xs font-medium text-muted";
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm">

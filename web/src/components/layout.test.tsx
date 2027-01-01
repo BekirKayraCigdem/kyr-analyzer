@@ -48,7 +48,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Breadcrumb", () => {
   it("/devices için grup › sayfa", () => {
     wrap(<Breadcrumb />, "/devices");
-    expect(screen.getByRole("navigation", { name: "Konum" })).toHaveTextContent("AğCihazlar");
+    expect(screen.getByRole("navigation", { name: "Konum" })).toHaveTextContent("Güvenlik duvarıCihazlar");
   });
 });
 

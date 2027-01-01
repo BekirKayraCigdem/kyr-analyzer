@@ -10,6 +10,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { NativeSelect } from "../../components/ui/native-select";
 import { PageHeader } from "../../components/ui/page-header";
+import { Distribution, RISK_BG } from "../../components/ui/viz/Distribution";
 import { StatCard } from "../../components/ui/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
@@ -185,11 +186,12 @@ export function AccountsPage() {
         }
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={Users} label={t("accounts.kpi.all")} value={kpi(all.length)} />
-        <StatCard icon={ShieldAlert} label={t("accounts.kpi.suspect")} value={kpi(count("suspect"))} />
-        <StatCard icon={Globe} label={t("accounts.kpi.abroad")} value={kpi(count("abroad"))} />
-        <StatCard icon={UserRoundCheck} label={t("accounts.kpi.admin")} value={kpi(count("admin"))} />
+        <StatCard icon={Users} onClick={() => put("tab", "all", "all")} label={t("accounts.kpi.all")} value={kpi(all.length)} />
+        <StatCard icon={ShieldAlert} tone={count("suspect") ? "danger" : "success"} onClick={() => put("tab", "suspect", "all")} label={t("accounts.kpi.suspect")} value={kpi(count("suspect"))} />
+        <StatCard icon={Globe} tone={count("abroad") ? "warning" : "neutral"} onClick={() => put("tab", "abroad", "all")} label={t("accounts.kpi.abroad")} value={kpi(count("abroad"))} />
+        <StatCard icon={UserRoundCheck} tone="neutral" onClick={() => put("tab", "admin", "all")} label={t("accounts.kpi.admin")} value={kpi(count("admin"))} />
       </div>
+      <Distribution title={t("risk.split")} items={(["high", "medium", "low", "none"] as const).map((r) => ({ label: t(levelKey(r)), value: all.filter((a) => levelOf(a.score) === r).length, color: r === "none" ? "bg-muted/40" : RISK_BG[r] }))} />
       <Tabs value={tab} onValueChange={(v) => put("tab", v, "all")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList aria-label={t("nav.accounts")}>

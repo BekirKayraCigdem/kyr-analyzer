@@ -60,7 +60,8 @@ describe("Güvenlik görünümleri", () => {
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByRole("link", { name: "T1071" })).toHaveAttribute("href", "https://attack.mitre.org/techniques/T1071/");
     expect(sheet).toHaveTextContent('edit "KYR-BLOCK-203.0.113.7"'); // engellenecek olan dış adrestir
-    fireEvent.click(within(sheet).getByRole("button", { name: "İstisna ekle" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Yanlış alarm" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Bir daha hiç bildirme" }));
     await waitFor(() => expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ body: { status: "dismissed" } }));
     expect(calls.find((c) => c.method === "POST")).toMatchObject({ url: "/api/security/list", body: { type: "exception", kind: "beacon", devid: "FG1", values: ["10.0.0.9"] } });
   });
@@ -68,9 +69,10 @@ describe("Güvenlik görünümleri", () => {
   it("istisna yazılamazsa kayıt kapatılmaz", async () => {
     const calls = setup("/anomalies", { post: new Response(JSON.stringify({ error: "x" }), { status: 503 }) });
     fireEvent.click(await screen.findByRole("button", { name: "Düzenli dış bağlantı" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "İstisna ekle" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Yanlış alarm" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Bir daha hiç bildirme" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("button", { name: "İstisna ekle" })).toBeEnabled());
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Bir daha hiç bildirme" })).toBeEnabled());
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 

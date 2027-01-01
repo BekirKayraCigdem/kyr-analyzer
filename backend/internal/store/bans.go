@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -12,9 +13,9 @@ import (
 
 // Ban engellenen bir adres (ya da ağ) kaydıdır. ExpiresAt sıfırsa kalıcı, ReleasedAt sıfırsa kaldırılmamıştır.
 type Ban struct {
-	ID, IP, Scope, Source, Kind, Severity, Devid, Note, CreatedBy, ReleasedBy string
-	Level                                                                     uint8
-	CreatedAt, ExpiresAt, ReleasedAt                                          time.Time
+	ID, IP, Scope, Source, Kind, Severity, Devid, Note, CreatedBy, ReleasedBy, Incident string
+	Level                                                                               uint8
+	CreatedAt, ExpiresAt, ReleasedAt                                                    time.Time
 }
 
 // Active ban'ın now anında geçerli olup olmadığıdır.
@@ -59,7 +60,7 @@ func epoch(t time.Time) time.Time {
 
 // List etkin kayıtların tümünü ve since'ten beri açılan ya da biten geçmişi verir (yeniden eskiye).
 func (s *BanStore) List(ctx context.Context, since time.Time) ([]Ban, error) {
-	rows, err := s.conn.Query(ctx, `SELECT id, ip, scope, source, kind, severity, devid, note, created_by, released_by, level, created_at, expires_at, released_at FROM bans FINAL
+	rows, err := s.conn.Query(ctx, `SELECT id, ip, scope, source, kind, severity, devid, note, created_by, released_by, incident, level, created_at, expires_at, released_at FROM bans FINAL
 		WHERE created_at >= fromUnixTimestamp64Milli(?, 'UTC') OR (released_at = toDateTime64(0, 3, 'UTC') AND (expires_at = toDateTime64(0, 3, 'UTC') OR expires_at >= fromUnixTimestamp64Milli(?, 'UTC')))
 			OR released_at >= fromUnixTimestamp64Milli(?, 'UTC') ORDER BY created_at DESC, id LIMIT 100000`, since.UnixMilli(), since.UnixMilli(), since.UnixMilli())
 	if err != nil {
@@ -69,7 +70,7 @@ func (s *BanStore) List(ctx context.Context, since time.Time) ([]Ban, error) {
 	out := []Ban{}
 	for rows.Next() {
 		var b Ban
-		if err := rows.Scan(&b.ID, &b.IP, &b.Scope, &b.Source, &b.Kind, &b.Severity, &b.Devid, &b.Note, &b.CreatedBy, &b.ReleasedBy, &b.Level, &b.CreatedAt, &b.ExpiresAt, &b.ReleasedAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.IP, &b.Scope, &b.Source, &b.Kind, &b.Severity, &b.Devid, &b.Note, &b.CreatedBy, &b.ReleasedBy, &b.Incident, &b.Level, &b.CreatedAt, &b.ExpiresAt, &b.ReleasedAt); err != nil {
 			return nil, fmt.Errorf("ban tarama: %w", err)
 		}
 		b.CreatedAt, b.ExpiresAt, b.ReleasedAt = b.CreatedAt.UTC(), zeroEpoch(b.ExpiresAt), zeroEpoch(b.ReleasedAt)
@@ -90,12 +91,12 @@ func (s *BanStore) Put(ctx context.Context, list ...Ban) error {
 		t = s.last.Add(time.Millisecond)
 	}
 	s.last = t
-	b, err := s.conn.PrepareBatch(ctx, "INSERT INTO bans (id, ip, scope, source, kind, severity, devid, note, level, created_by, created_at, expires_at, released_by, released_at, updated_at)")
+	b, err := s.conn.PrepareBatch(ctx, "INSERT INTO bans (id, ip, scope, source, kind, severity, devid, note, level, created_by, created_at, expires_at, released_by, released_at, incident, updated_at)")
 	if err != nil {
 		return fmt.Errorf("ban yazma: %w", err)
 	}
 	for _, x := range list {
-		if err := b.Append(x.ID, x.IP, x.Scope, x.Source, x.Kind, x.Severity, x.Devid, x.Note, x.Level, x.CreatedBy, x.CreatedAt, epoch(x.ExpiresAt), x.ReleasedBy, epoch(x.ReleasedAt), t); err != nil {
+		if err := b.Append(x.ID, x.IP, x.Scope, x.Source, x.Kind, x.Severity, x.Devid, x.Note, x.Level, x.CreatedBy, x.CreatedAt, epoch(x.ExpiresAt), x.ReleasedBy, epoch(x.ReleasedAt), x.Incident, t); err != nil {
 			_ = b.Abort()
 			return fmt.Errorf("ban satırı: %w", err)
 		}
@@ -164,4 +165,105 @@ func (r *Reader) texts(ctx context.Context, what, sql string, args ...any) ([]st
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// AttackSource kısa sürede yinelenen ağır saldırıların dış kaynağıdır.
+type AttackSource struct {
+	IP, Severity, Devid string
+	Events              uint64
+	Last                time.Time
+}
+
+// AttackSources from'dan beri en az least kez yüksek ya da kritik saldırı yapan dış adreslerdir. Kaynağı
+// taklit edilebilen DoS (anomaly) kayıtları sayılmaz.
+func (r *Reader) AttackSources(ctx context.Context, from time.Time, least, limit int) ([]AttackSource, error) {
+	rows, err := r.conn.Query(ctx, "SELECT "+ipText("srcip")+", if(countIf("+threatSev+" = 'critical') > 0, 'critical', 'high'), toString(argMax(devid, ts)), count() AS n, max(ts) FROM logs WHERE "+
+		"type = 'utm' AND subtype IN ('ips', 'waf', 'virus') AND ts >= fromUnixTimestamp64Milli(?, 'UTC') AND "+threatSev+" IN ('critical', 'high') AND "+publicIP("srcip")+
+		" GROUP BY srcip HAVING n >= ? ORDER BY n DESC, srcip LIMIT ?", from.UnixMilli(), least, limit)
+	if err != nil {
+		return nil, fmt.Errorf("saldıran adresler: %w", err)
+	}
+	defer rows.Close()
+	var out []AttackSource
+	for rows.Next() {
+		var a AttackSource
+		if err := rows.Scan(&a.IP, &a.Severity, &a.Devid, &a.Events, &a.Last); err != nil {
+			return nil, err
+		}
+		a.Last = a.Last.UTC()
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// BanEffect bir engelden sonra güvenlik duvarlarının durdurduğu ve geçirdiği kayıtlardır.
+type BanEffect struct {
+	Blocked, Passed uint64
+	Devids          []string // geçiren güvenlik duvarları
+}
+
+const (
+	banGrace  = 5 * time.Minute // güvenlik duvarının listeyi alması ve eski oturumların bitmesi
+	banDetail = 24 * time.Hour  // bundan genç engellerin ilk saati ham kayıttan sayılır
+)
+
+// BanEffects tek adreslik engellerin etkisini adrese göre verir. since her adresin engellendiği andır.
+func (r *Reader) BanEffects(ctx context.Context, since map[string]time.Time, now time.Time) (map[string]BanEffect, error) {
+	out := map[string]BanEffect{}
+	var ips, young []string
+	var hours, from, to []int64
+	for ip, at := range since {
+		v := addrTexts([]string{ip})
+		if len(v) == 0 {
+			continue
+		}
+		at = at.Add(banGrace)
+		next := at.Truncate(time.Hour).Add(time.Hour)
+		ips, hours = append(ips, v[0]), append(hours, next.Unix())
+		if now.Sub(at) < banDetail {
+			young, from, to = append(young, v[0]), append(from, at.UnixMilli()), append(to, next.UnixMilli())
+		}
+	}
+	if len(ips) == 0 {
+		return out, nil
+	}
+	read := func(sql string, args ...any) error {
+		rows, err := r.conn.Query(ctx, sql, args...)
+		if err != nil {
+			return fmt.Errorf("engel etkisi: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var ip string
+			var e BanEffect
+			if err := rows.Scan(&ip, &e.Blocked, &e.Passed, &e.Devids); err != nil {
+				return err
+			}
+			x := out[ip]
+			x.Blocked, x.Passed = x.Blocked+e.Blocked, x.Passed+e.Passed
+			for _, d := range e.Devids {
+				if !slices.Contains(x.Devids, d) {
+					x.Devids = append(x.Devids, d)
+				}
+			}
+			out[ip] = x
+		}
+		return rows.Err()
+	}
+	const in = " IN (SELECT toIPv6(arrayJoin(?)))"
+	const passed = "action NOT IN " + blockedActions + " AND action != ''"
+	if err := read("SELECT "+ipText("ip")+", sumIf(cnt, action IN "+blockedActions+"), sumIf(cnt, "+passed+"), groupUniqArrayIf(20)(toString(devid), "+passed+") FROM ips_1h WHERE hour >= fromUnixTimestamp(?) AND ip"+in+
+		" AND toInt64(toUnixTimestamp(hour)) >= transform(toString(ip), ?, ?, toInt64(9000000000)) GROUP BY ip", slices.Min(hours), ips, ips, hours); err != nil {
+		return nil, err
+	}
+	if len(young) == 0 {
+		return out, nil
+	}
+	side := func(col string) string {
+		return "SELECT " + col + " AS ip, action, devid FROM logs WHERE type != 'unparsed' AND ts >= fromUnixTimestamp64Milli(?, 'UTC') AND " + col + in +
+			" AND toUnixTimestamp64Milli(ts) >= transform(toString(" + col + "), ?, ?, toInt64(9000000000000)) AND toUnixTimestamp64Milli(ts) < transform(toString(" + col + "), ?, ?, toInt64(0))"
+	}
+	args := []any{slices.Min(from), young, young, from, young, to}
+	err := read("SELECT "+ipText("ip")+", countIf(action IN "+blockedActions+"), countIf("+passed+"), groupUniqArrayIf(20)(toString(devid), "+passed+") FROM ("+side("srcip")+" UNION ALL "+side("dstip")+") GROUP BY ip", slices.Concat(args, args)...)
+	return out, err
 }

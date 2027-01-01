@@ -37,11 +37,11 @@ describe("i18n", () => {
         </I18nProvider>
       </QueryClientProvider>,
     );
-    expect(screen.getByRole("button", { name: "İzleme" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Trafik" })).toBeInTheDocument();
     const group = screen.getByRole("group", { name: "Dil" });
     fireEvent.click(screen.getByRole("button", { name: "EN" }));
     expect(group).toHaveAccessibleName("Language");
-    expect(screen.getByRole("button", { name: "Monitoring" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Traffic" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Overview" })).toBeInTheDocument();
     expect(localStorage.getItem("kyr.lang")).toBe("en");
   });

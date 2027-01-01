@@ -44,7 +44,8 @@ Later updates are installed from the **Update** page. If a new version does not 
 
 | | |
 |---|---|
-| **Log Explorer** | Filter by any field, search text, zoom into the timeline, save searches, export results |
+| **What should I do today?** | The overview starts with a short, prioritised list of what needs attention, with the action one click away |
+| **Logs** | Filter by any field, search text, zoom into the timeline, save searches, export results |
 | **Security events** | Attacks (IPS, antivirus, anomaly, WAF) are kept apart from policy blocks, so blocked apps do not hide real attacks |
 | **Anomaly detection** | A scan every 5 minutes finds port scans, brute force and distributed password attacks, lateral movement, unusual uploads, beaconing and more, mapped to MITRE ATT&CK |
 | **Incidents** | Related findings are grouped into one incident with a timeline, assignee, notes and a PDF, so an attack is followed in one place |
@@ -59,8 +60,8 @@ Later updates are installed from the **Update** page. If a new version does not 
 | **Audit log** | Who signed in, changed a setting, blocked an address or downloaded a backup, with old and new values; kept for 2 years |
 | **Threat lists** | Known malicious addresses are downloaded daily and matched against your logs on the server, showing which device connected and whether it was blocked |
 | **Web usage** | Who visited which site, how often and how much traffic it used |
-| **PDF reports** | Executive, security, web, user and full reports with the security score, exposed services, risky accounts and data uploads, on demand or by email on a schedule |
-| **Bans** | Publishes block lists that FortiGate reads as an External Connector. No administrator access to the firewall is needed |
+| **PDF reports** | Executive, security, web, user and full reports with the security score, hosts at risk, exposed services, risky accounts and data uploads, on demand or by email on a schedule |
+| **Bans** | Bans attackers found in incidents, anomalies and repeated attacks, asks before banning an internal host, and shows whether each ban works. Publishes block lists that FortiGate reads as an External Connector. No administrator access to the firewall is needed |
 | **IP lookup** | Country, network owner, first and last activity, ports and peers of any address |
 | **Names, not just addresses** | Device names come from the logs, DNS or Active Directory |
 | **Alerts** | Email or Telegram notifications for problems and new security incidents |

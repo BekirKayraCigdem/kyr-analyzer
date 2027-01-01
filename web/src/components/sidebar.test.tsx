@@ -30,32 +30,32 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Sidebar", () => {
-  it("üç grup başlığı render edilir", () => {
+  it("altı grup başlığı render edilir", () => {
     setup();
-    for (const name of ["İzleme", "Ağ", "Yönetim"]) {
+    for (const name of ["Genel", "Tehditler", "Risk", "Trafik", "Güvenlik duvarı", "Yönetim"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute("aria-expanded");
     }
   });
 
   it("grup başlığı aria-expanded değiştirir ve öğeleri gizler/gösterir", () => {
     setup("/");
-    const head = screen.getByRole("button", { name: "Ağ" });
-    expect(head).toHaveAttribute("aria-expanded", "true");
+    const head = screen.getByRole("button", { name: "Güvenlik duvarı" });
+    expect(screen.getByRole("button", { name: "Tehditler" })).toHaveAttribute("aria-expanded", "true");
+    expect(head).toHaveAttribute("aria-expanded", "false"); // bulunulmayan grup kapalı gelir
+    fireEvent.click(head);
     expect(screen.getByRole("link", { name: "Cihazlar" })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("kyr.nav.open")!).firewall).toBe(true);
     fireEvent.click(head);
     expect(head).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("link", { name: "Cihazlar" })).toBeNull();
-    expect(JSON.parse(localStorage.getItem("kyr.nav.open")!).network).toBe(false);
-    fireEvent.click(head);
-    expect(screen.getByRole("link", { name: "Cihazlar" })).toBeInTheDocument();
   });
 
   it("etkin rotanın grubu, kayıtlı kapalı olsa da açıktır", () => {
-    localStorage.setItem("kyr.nav.open", JSON.stringify({ network: false, monitor: false }));
+    localStorage.setItem("kyr.nav.open", JSON.stringify({ firewall: false, risk: false }));
     setup("/devices");
-    expect(screen.getByRole("button", { name: "Ağ" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Güvenlik duvarı" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "Cihazlar" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "İzleme" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Risk" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("daraltılmış kipte etiketler gizlenir, aria-label kalır", () => {
@@ -101,8 +101,8 @@ describe("Sidebar dar ekran ve etkin grup", () => {
     localStorage.setItem("kyr.nav.collapsed", "1");
     mockNarrow(true);
     setup("/");
-    expect(screen.getByRole("button", { name: "Ağ" })).toBeInTheDocument();
-    expect(screen.getByText("Cihazlar")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Güvenlik duvarı" })).toBeInTheDocument();
+    expect(screen.getByText("Anomaliler")).toBeInTheDocument();
   });
 
   it("dar ekranda kapalı çekmece inert, açıkken değil", () => {
@@ -113,7 +113,7 @@ describe("Sidebar dar ekran ve etkin grup", () => {
 
   it("etkin rotanın grup başlığı tıklanınca kapanabilir", () => {
     setup("/devices");
-    const head = screen.getByRole("button", { name: "Ağ" });
+    const head = screen.getByRole("button", { name: "Güvenlik duvarı" });
     expect(head).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(head);
     expect(head).toHaveAttribute("aria-expanded", "false");
@@ -175,6 +175,7 @@ describe("Layout çekmecesi", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(nav).not.toHaveClass("drawer-open");
     fireEvent.click(screen.getByRole("button", { name: "Menüyü aç" }));
+    fireEvent.click(screen.getByRole("button", { name: "Güvenlik duvarı" }));
     fireEvent.click(screen.getByRole("link", { name: "Cihazlar" }));
     expect(await screen.findByText("cihaz")).toBeInTheDocument();
     expect(nav).not.toHaveClass("drawer-open");
