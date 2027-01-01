@@ -26,9 +26,8 @@ const (
 	scanWide      = 10 // bu kadar port ya da adres deneyen tarıyordur
 	probeMany     = 50 // daha az denemesi olan adres listelenmez
 	guessFails    = 5
-	guessReal     = 20 // yalnız gerçek adları deneyen adreste aranan en az hata: çalışanın yazım hatası değildir
-	guessNames    = 3  // bir günde bu kadar uydurma ad denedikten sonraki giriş çalışanın değildir
-	attackerRows  = 3000
+	guessReal     = 20                 // yalnız gerçek adları deneyen adreste aranan en az hata: çalışanın yazım hatası değildir
+	guessNames    = 3                  // bir günde bu kadar uydurma ad denedikten sonraki giriş çalışanın değildir
 	attackerPool  = 20000              // portları ve hedefleri birleştirilen en çok aday
 	attackerSpan  = 3 * 24 * time.Hour // ayrıntıdaki hedeflerin okunduğu süre
 	attackerPorts = 100
@@ -86,7 +85,7 @@ func (r *Reader) guessers(ctx context.Context, from, now time.Time, devids []str
 	if len(devids) > 0 {
 		w, args = w+" AND devid IN (?)", append(args, devids)
 	}
-	args = append(args, guessFails, guessReal, guessNames, attackerRows)
+	args = append(args, guessFails, guessReal, guessNames, attackerPool)
 	var out []Attacker
 	err := r.scanAll(ctx, "parola deneyenler", "SELECT "+ipText("src")+", "+attackerGeo+", tf, us, dv, inn, nd, t0, t1 FROM ("+
 		"SELECT src, sum(f) AS tf, max(b) AS bad, sum(o) AS good, groupUniqArrayArray(20)(u) AS us, groupUniqArrayArray(20)(d) AS dv, max(b >= ? AND lo > ff) AS inn, countIf(f > 0) AS nd, min(ff) AS t0, max(greatest(lf, lo)) AS t1 FROM ("+
@@ -104,7 +103,7 @@ func (r *Reader) guessers(ctx context.Context, from, now time.Time, devids []str
 	return out, err
 }
 
-// Attackers dönemde internetten saldıran adreslerdir; en ağırı önce, en çok attackerRows. total hepsinin
+// Attackers dönemde internetten saldıran adreslerdir; en ağırı önce, en çok attackerPool. total hepsinin
 // sayısıdır; more adayların en zayıflarının bakılmadan bırakıldığını söyler.
 func (r *Reader) Attackers(ctx context.Context, from, now time.Time, devids []string) (list []Attacker, total uint64, more bool, err error) {
 	guess, err := r.guessers(ctx, from, now, devids)
@@ -121,7 +120,7 @@ func (r *Reader) Attackers(ctx context.Context, from, now time.Time, devids []st
 		w, wargs = w+" AND devid IN (?)", append(wargs, devids)
 	}
 	const known = "src IN (SELECT toIPv6(arrayJoin(?)))"
-	args := slices.Concat(wargs, wargs, []any{scanWide, ips, ips, attackerPool, scanWide, scanWide, probeMany, ips, attackerRows})
+	args := slices.Concat(wargs, wargs, []any{scanWide, ips, ips, attackerPool, scanWide, scanWide, probeMany, ips, attackerPool})
 	var pool uint64
 	seen := map[string]bool{}
 	// Portlar ve hedefler yalnız aday adresler için birleştirilir: birkaç denemelik adresler çoğunluktadır.

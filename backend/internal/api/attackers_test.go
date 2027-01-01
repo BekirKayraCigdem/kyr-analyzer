@@ -50,6 +50,7 @@ func TestAttackersAPI(t *testing.T) {
 			Attackers      []attackerJSON
 			Total, Skipped uint64
 			More           bool
+			Counts         attackerCounts
 		}
 	}
 	w := e.do("GET", "/api/attackers?days=7", "", "", ck)
@@ -70,6 +71,9 @@ func TestAttackersAPI(t *testing.T) {
 	}
 	if l[0].Net != "203.0.113.0/24" || l[5].Net != "2001:db8:1::/48" || len(l[0].Anomalies) != 1 || len(l[4].Anomalies) != 0 {
 		t.Errorf("ağ ya da bulgu = %+v", l)
+	}
+	if c := v.Data.Counts; c != (attackerCounts{In: 3, Exploit: 2, Password: 1, Scan: 3, Nets: 2}) {
+		t.Errorf("sayılar = %+v", c)
 	}
 	w = e.do("GET", "/api/attackers/detail?ip=::ffff:198.51.100.1", "", "", ck)
 	if w.Code != 200 || e.fs.uploadSrc != "198.51.100.1" {

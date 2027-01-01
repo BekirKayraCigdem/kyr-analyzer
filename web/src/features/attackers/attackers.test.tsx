@@ -23,7 +23,7 @@ function setup(url = "/attackers", attackers = LIST, role = "yonetici") {
     calls.push(x);
     const day = Math.floor(now / 86_400_000) * 86_400_000;
     const out = ({
-      "/api/auth/me": { username: "a", role }, "/api/devices": [{ devid: "FG1", devname: "Merkez-FG" }], "/api/attackers": { days: 7, attackers, total: attackers.length, more: false, skipped: 4 },
+      "/api/auth/me": { username: "a", role }, "/api/devices": [{ devid: "FG1", devname: "Merkez-FG" }], "/api/attackers": { days: 7, attackers, total: attackers.length, counts: { in: 1, exploit: 1, password: 1, scan: 2, banned: 1, nets: 1 }, more: false, skipped: 4 },
       "/api/attackers/detail": {
         daily: [{ day, denied: 7, attacks: 2, passed: 1, answered: 0 }], signatures: [{ name: "Log4j", severity: "high", count: 2, passed: 1 }],
         targets: [{ ip: "90.0.0.1", port: 22, proto: "tcp", service: "SSH", denied: 7, answered: 0, last: now }],
@@ -98,6 +98,12 @@ describe("Saldırganlar", () => {
     expect(await screen.findAllByTestId("attacker-row")).toHaveLength(100);
     fireEvent.click(screen.getByText("Daha fazla göster (5)"));
     expect(screen.getAllByTestId("attacker-row")).toHaveLength(105);
+  });
+
+  it("yalnız parola deneyen engellenmiş sayılmaz", async () => {
+    setup("/attackers", [atk({ methods: ["password"], fails: 9, denied: 0 })]);
+    expect(await screen.findByTestId("attacker-row")).toHaveTextContent("Giriş yapamadı");
+    expect(screen.getByRole("tab", { name: /^Tarama ?2$/ })).toBeInTheDocument(); // sayı sunucudan gelir
   });
 
   it("ağın düzeyi en ağır adresidir", () => {

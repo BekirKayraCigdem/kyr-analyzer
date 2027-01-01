@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -12,7 +13,46 @@ import (
 	"kyr-analyzer/backend/internal/store"
 )
 
-const attackerLimit = 1000
+const (
+	attackerLimit = 3000
+	attackerAsk   = 4000 // tek sorguda sorulan en çok adres; sorgu metni ClickHouse sınırını aşmasın
+)
+
+// attackerCounts listelenmeyenler dahil bütün saldırganların sayılarıdır.
+type attackerCounts struct {
+	In       int `json:"in"`
+	Exploit  int `json:"exploit"`
+	Password int `json:"password"`
+	Scan     int `json:"scan"`
+	Banned   int `json:"banned"`
+	Nets     int `json:"nets"` // birden çok saldırganı olan ağ
+}
+
+func countAttackers(list []attackerJSON) (c attackerCounts) {
+	nets := map[string]int{}
+	for _, a := range list {
+		if nets[a.Net]++; nets[a.Net] == 2 {
+			c.Nets++
+		}
+		if a.Reach != "" {
+			c.In++
+		}
+		if a.Banned {
+			c.Banned++
+		}
+		for _, m := range a.Methods {
+			switch m {
+			case store.ByExploit:
+				c.Exploit++
+			case store.ByPassword:
+				c.Password++
+			default:
+				c.Scan++
+			}
+		}
+	}
+	return c
+}
 
 type attackerJSON struct {
 	IP         string        `json:"ip"`
@@ -122,21 +162,28 @@ func (s *server) attackers(w http.ResponseWriter, r *http.Request) {
 			weak = append(weak, a.IP)
 		}
 	}
-	talks, err := s.Store.Contacted(ctx, weak, from)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	logins, err := s.Store.LoginSources(ctx, weak, from, now)
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	friend := map[string]bool{}
+	for ips := range slices.Chunk(weak, attackerAsk) {
+		talks, err := s.Store.Contacted(ctx, ips, from)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		logins, err := s.Store.LoginSources(ctx, ips, from, now)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		maps.Copy(friend, talks)
+		for ip, ok := range logins {
+			friend[ip] = friend[ip] || ok
+		}
 	}
 	out := make([]attackerJSON, 0, len(list))
 	var skipped uint64
 	for _, a := range list {
 		ip, err := netip.ParseAddr(a.IP)
-		if err != nil || covers(safe, ip) || talks[a.IP] || logins[a.IP] {
+		if err != nil || covers(safe, ip) || friend[a.IP] {
 			skipped++
 			continue
 		}
@@ -149,12 +196,13 @@ func (s *server) attackers(w http.ResponseWriter, r *http.Request) {
 	}
 	tries := func(a attackerJSON) uint64 { return a.Denied + a.Attacks + a.Fails }
 	slices.SortStableFunc(out, func(a, b attackerJSON) int {
-		return cmp.Or(levelRank[b.Level]-levelRank[a.Level], cmp.Compare(min(len(b.Lists), 1), min(len(a.Lists), 1)), cmp.Compare(tries(b), tries(a)))
+		return cmp.Or(levelRank[b.Level]-levelRank[a.Level], cmp.Compare(tries(b), tries(a)))
 	})
+	counts := countAttackers(out)
 	if len(out) > attackerLimit {
 		out = out[:attackerLimit]
 	}
-	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"days": days, "attackers": out, "total": max(total, skipped) - skipped, "more": more, "skipped": skipped}})
+	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"days": days, "attackers": out, "counts": counts, "total": max(total, skipped) - skipped, "more": more, "skipped": skipped}})
 }
 
 type attackerDayJSON struct {

@@ -27,7 +27,7 @@ import { useDevices } from "../devices/useDevices";
 import { PERIODS } from "../exposed/exposed";
 import { countryFlag, countryName } from "../ip/country";
 import { IpLink } from "../ip/IpLink";
-import { attackerLogs, byNet, fillDays, inTab, levelKey, matches, PAGE, PORT_LIMIT, portText, TABS, tries, type Attacker, type Attackers, type Day, type Detail, type Level, type Method, type Net, type Reach, type Tab } from "./attackers";
+import { attackerLogs, byNet, fillDays, inTab, levelKey, matches, PAGE, PORT_LIMIT, portText, reachKey, TABS, tries, type Attacker, type Attackers, type Day, type Detail, type Level, type Method, type Net, type Reach, type Tab } from "./attackers";
 
 const NO_DEVICES: Device[] = [];
 const NONE: Attacker[] = [];
@@ -59,12 +59,12 @@ function Daily({ list, days }: { list: Day[]; days: number }) {
   );
 }
 
-function Status({ level, reach, banned }: { level: Level; reach: Reach; banned: string }) {
+function Status({ level, reach, methods, banned }: { level: Level; reach: Reach; methods: Method[]; banned: string }) {
   const { t } = useT();
   return (
     <>
       <Badge variant={VARIANT[level]}>{t(levelKey(level))}</Badge>
-      <span className={`block text-xs ${reach === "login" || reach === "passed" ? "text-danger-text" : "text-muted"}`}>{t(reach ? `attackers.reach.${reach}` : "attackers.reach.none")}</span>
+      <span className={`block text-xs ${reach === "login" || reach === "passed" ? "text-danger-text" : "text-muted"}`}>{t(reachKey(reach, methods))}</span>
       {banned && <span className="block text-xs text-muted">{banned}</span>}
     </>
   );
@@ -229,12 +229,11 @@ export function AttackersPage() {
   const q = useQuery({ queryKey: ["attackers", api.toString()], queryFn: () => apiGet<Envelope<Attackers>>("/api/attackers", api), placeholderData: keepPreviousData, retry: false });
   const data = q.data?.data;
   const all = data?.attackers ?? NONE;
-  const count = (x: Tab) => all.filter((a) => inTab(a, x)).length;
+  const count = (x: Tab) => (x === "all" ? data?.total : data?.counts[x]) ?? 0;
   const inThis = all.filter((a) => inTab(a, tab));
   const rows = inThis.filter((a) => matches(a, search, [a.cc ? countryName(a.cc) : "", ...a.devids.map(device)]));
   const groups = nets ? byNet(rows) : [];
   const size = nets ? groups.length : rows.length;
-  const crowded = useMemo(() => byNet(all).filter((n) => n.list.length > 1).length, [all]);
   const kpi = (n: number) => (data ? formatInt(n) : "–");
   const cut = !!data && data.total > all.length;
 
@@ -245,7 +244,7 @@ export function AttackersPage() {
       ["attackers.col.country", (a) => (a.cc ? countryName(a.cc) : "")],
       ["attackers.col.org", (a) => a.org],
       ["attackers.col.level", (a) => t(levelKey(a.level))],
-      ["attackers.col.reach", (a) => t(a.reach ? `attackers.reach.${a.reach}` : "attackers.reach.none")],
+      ["attackers.col.reach", (a) => t(reachKey(a.reach, a.methods))],
       ["attackers.col.method", (a) => a.methods.map((m) => t(`attackers.by.${m}`)).join("; ")],
       ["attackers.col.denied", (a) => String(a.denied)],
       ["attackers.col.attacks", (a) => String(a.attacks)],
@@ -272,7 +271,7 @@ export function AttackersPage() {
     <Fragment key={a.ip}>
       <TableRow data-testid="attacker-row">
         <TableCell className="min-w-52 align-top"><Toggle id={a.ip} open={open === a.ip} onOpen={setOpen} />{origin(a.cc, a.org)}</TableCell>
-        <TableCell className="min-w-36 align-top text-sm"><Status level={a.level} reach={a.reach} banned={a.banned ? t("attackers.banned") : ""} /></TableCell>
+        <TableCell className="min-w-36 align-top text-sm"><Status level={a.level} reach={a.reach} methods={a.methods} banned={a.banned ? t("attackers.banned") : ""} /></TableCell>
         <TableCell className="align-top text-sm"><Methods list={a.methods} />{a.lists.length > 0 && <span className="block text-xs text-danger-text">{t("attackers.listed")}</span>}</TableCell>
         <TableCell className="num text-right align-top">{formatInt(tries(a))}</TableCell>
         <TableCell className="max-w-72 align-top text-sm">
@@ -296,7 +295,7 @@ export function AttackersPage() {
     <Fragment key={n.net}>
       <TableRow data-testid="net-row">
         <TableCell className="min-w-52 align-top"><Toggle id={n.net} open={open === n.net} onOpen={setOpen} />{origin(n.cc, n.org)}</TableCell>
-        <TableCell className="min-w-36 align-top text-sm"><Status level={n.level} reach={n.reach} banned={n.banned > 0 ? t("attackers.bannedOf", { n: n.banned, all: n.list.length }) : ""} /></TableCell>
+        <TableCell className="min-w-36 align-top text-sm"><Status level={n.level} reach={n.reach} methods={n.methods} banned={n.banned > 0 ? t("attackers.bannedOf", { n: n.banned, all: n.list.length }) : ""} /></TableCell>
         <TableCell className="align-top text-sm"><Methods list={n.methods} /></TableCell>
         <TableCell className="num text-right align-top">{formatInt(n.tries)}</TableCell>
         <TableCell className="num text-right align-top">{formatInt(n.list.length)}</TableCell>
@@ -333,8 +332,8 @@ export function AttackersPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard icon={Crosshair} label={t("attackers.kpi.all")} value={`${kpi(data?.total ?? 0)}${data?.more ? "+" : ""}`} />
         <StatCard icon={DoorOpen} label={t("attackers.kpi.in")} value={kpi(count("in"))} />
-        <StatCard icon={Ban} label={t("attackers.kpi.banned")} value={kpi(all.filter((a) => a.banned).length)} />
-        <StatCard icon={Network} label={t("attackers.kpi.nets")} value={kpi(crowded)} />
+        <StatCard icon={Ban} label={t("attackers.kpi.banned")} value={kpi(data?.counts.banned ?? 0)} />
+        <StatCard icon={Network} label={t("attackers.kpi.nets")} value={kpi(data?.counts.nets ?? 0)} />
       </div>
       <Tabs value={tab} onValueChange={(v) => put("tab", v, "all")}>
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -9,7 +9,7 @@ export type Attacker = {
   denied: number; attacks: number; passed: number; fails: number; answered: number; taken: number; ports: number[]; open_ports: number[]; targets: number;
   users: string[]; signatures: string[]; days: number; first: number; last: number; anomalies: Anomaly[];
 };
-export type Attackers = { days: number; attackers: Attacker[]; total: number; more: boolean; skipped: number };
+export type Attackers = { days: number; attackers: Attacker[]; counts: Record<Exclude<Tab, "all"> | "banned" | "nets", number>; total: number; more: boolean; skipped: number };
 export type Day = { day: number; denied: number; attacks: number; passed: number; answered: number };
 export type Target = { ip: string; port: number; proto: string; service: string; denied: number; answered: number; last: number };
 export type Sig = { name: string; severity: string; count: number; passed: number };
@@ -24,6 +24,9 @@ export const PORT_LIMIT = 100; // sunucu adres başına en çok bu kadar port ve
 // "Ulaşan": girişi başaran, saldırısı engellenmeyen ya da açık bir servisten yanıt alan.
 export const inTab = (a: Attacker, tab: Tab): boolean =>
   tab === "all" || (tab === "in" ? a.reach !== "" : tab === "scan" ? a.methods.includes("scan") || a.methods.includes("probe") : a.methods.includes(tab));
+
+// Yalnız parola denemiş adresin engellenen bağlantısı yoktur; girişi başaramamıştır.
+export const reachKey = (reach: Reach, methods: Method[]): TKey => (reach ? `attackers.reach.${reach}` : methods.every((m) => m === "password") ? "attackers.reach.noLogin" : "attackers.reach.none");
 
 export const tries = (a: Attacker): number => a.denied + a.attacks + a.fails;
 export const levelKey = (l: Level): TKey => `accounts.level.${l}`;
