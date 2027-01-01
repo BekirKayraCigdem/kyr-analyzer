@@ -335,7 +335,7 @@ func (d *Data) advise() []advice {
 			add("a.noforward")
 		}
 	}
-	if d.HasBans && len(d.Bans) == 0 && open[anomaly.PortScan]+open[anomaly.HostSweep]+open[anomaly.BruteForce] > 0 {
+	if d.HasBans && len(d.Bans) == 0 && open[anomaly.PortScan]+open[anomaly.HostSweep]+open[anomaly.BruteForce]+open[anomaly.PasswordSpray] > 0 {
 		add("a.nobans")
 	}
 	return out

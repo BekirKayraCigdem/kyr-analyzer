@@ -249,9 +249,13 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 		seen[k] = true
 		if a, ok := active[k]; ok {
 			a.LastSeen = at
+			old := a.Details
 			// En kötü an saklanır: önem artınca ayrıntı da yenilenir, daha hafif bulgu ağırın ayrıntısını silemez.
 			if rf, ra := sevRank[f.Severity], sevRank[a.Severity]; rf > ra || rf == ra && f.Score >= a.Score {
 				a.Score, a.Observed, a.Expected, a.Details = f.Score, f.Observed, f.Expected, f.detailsJSON()
+			}
+			if f.Kind == PasswordSpray {
+				a.Details = mergeAttackers(a.Details, old, f.detailsJSON(), at)
 			}
 			if sevRank[f.Severity] > sevRank[a.Severity] {
 				a.Severity = f.Severity

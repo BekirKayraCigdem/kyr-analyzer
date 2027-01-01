@@ -60,6 +60,9 @@ func (f *fakeStore) WebBytes(ctx context.Context, _ store.WebQuery) (map[string]
 func (f *fakeStore) Contacted(context.Context, []string, time.Time) (map[string]bool, error) {
 	return nil, nil
 }
+func (f *fakeStore) LoginSources(context.Context, []string, time.Time, time.Time) (map[string]bool, error) {
+	return nil, nil
+}
 func (f *fakeStore) AdminSources(context.Context, time.Time) ([]string, error) { return nil, nil }
 
 type memBans struct {

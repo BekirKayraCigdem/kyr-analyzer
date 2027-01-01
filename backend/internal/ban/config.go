@@ -38,7 +38,7 @@ type Config struct {
 
 // Kinds kapsama göre bir adrese bağlanabilen bulgu türleridir.
 var Kinds = map[string][]string{
-	Public: {anomaly.BruteForce, anomaly.PortScan, anomaly.HostSweep, anomaly.ThreatPassed, anomaly.WatchlistHit, anomaly.Beacon},
+	Public: {anomaly.BruteForce, anomaly.PasswordSpray, anomaly.PortScan, anomaly.HostSweep, anomaly.ThreatPassed, anomaly.WatchlistHit, anomaly.Beacon},
 	Local:  {anomaly.Compromised, anomaly.Lateral, anomaly.DNSTunnel, anomaly.Beacon, anomaly.BruteForce, anomaly.PortScan, anomaly.HostSweep, anomaly.UploadSpike, anomaly.SlowUpload, anomaly.NewUploadDest, anomaly.WatchlistHit, anomaly.IntelContact},
 }
 
@@ -51,10 +51,10 @@ const (
 )
 
 // Defaults varsayılan ayarlardır. Yerel cihazlar kendiliğinden engellenmez: yanlış karar bir kullanıcının
-// işini durdurur, önce yöneticinin açması gerekir.
+// işini durdurur, önce yöneticinin açması gerekir. Parola saldırısı da yönetici seçince engellenir.
 func Defaults() Config {
 	return Config{
-		Public: Scope{Enabled: true, MinSeverity: anomaly.Medium, Kinds: slices.Clone(Kinds[Public])},
+		Public: Scope{Enabled: true, MinSeverity: anomaly.Medium, Kinds: slices.DeleteFunc(slices.Clone(Kinds[Public]), func(k string) bool { return k == anomaly.PasswordSpray })},
 		Local:  Scope{MinSeverity: anomaly.High, Kinds: slices.Clone(Kinds[Local])},
 		Steps:  []int{1, 24, 168, 0},
 		Allow:  []string{},

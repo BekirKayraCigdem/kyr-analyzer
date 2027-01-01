@@ -46,11 +46,17 @@ func TestLoginTries(t *testing.T) {
 	if err != nil || len(l) != 3 {
 		t.Fatalf("denemeler = %+v %v", l, err)
 	}
-	if x := l[0]; x.User != "ali" || x.Kind != "vpn" || x.Src != "198.51.100.1" || x.Fails != 2 || !x.FirstFail.Equal(now.Add(-30*m)) || !x.LastOK.IsZero() {
+	if x := l[0]; x.User != "ali" || x.Kind != "vpn" || x.Src != "198.51.100.1" || x.Fails != 2 || !x.FirstFail.Equal(now.Add(-30*m)) || !x.LastFail.Equal(now.Add(-20*m)) || !x.LastOK.IsZero() {
 		t.Errorf("ali = %+v", x)
 	}
 	if x := l[1]; x.User != "veli" || x.Fails != 0 || !x.FirstFail.IsZero() || !x.LastOK.Equal(now.Add(-10*m)) {
 		t.Errorf("veli = %+v", x)
+	}
+	if g, err := r.LoginSources(ctx, []string{"198.51.100.1", "198.51.100.3", "10.0.0.9"}, now.Add(-24*time.Hour), now.Add(time.Hour)); err != nil || len(g) != 1 || !g["198.51.100.1"] {
+		t.Errorf("giriş yapılmış adresler = %v %v", g, err)
+	}
+	if g, err := r.LoginSources(ctx, []string{"198.51.100.1"}, now.Add(-48*time.Hour), now.Add(-24*time.Hour)); err != nil || len(g) != 0 {
+		t.Errorf("aralık dışı = %v %v", g, err)
 	}
 	if x := l[2]; x.User != "admin" || x.Kind != "admin" || x.Src != "10.0.0.9" || x.Fails != 1 {
 		t.Errorf("admin = %+v", x)

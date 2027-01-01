@@ -94,7 +94,7 @@ describe("Engelleme", () => {
   });
 
   it("her nedenin metni var", () => {
-    for (const w of ["off", "kind", "severity", "protected", "contacted", "released", "limit"]) expect(tr).toHaveProperty([`bans.why.${w}`]);
+    for (const w of ["off", "kind", "severity", "protected", "contacted", "known", "released", "limit"]) expect(tr).toHaveProperty([`bans.why.${w}`]);
   });
 });
 

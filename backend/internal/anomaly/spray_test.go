@@ -13,7 +13,7 @@ func TestSprays(t *testing.T) {
 	try := func(ip int, user string, fails int, ok bool) store.LoginTry {
 		x := store.LoginTry{Devid: "FG1", Kind: "vpn", Src: fmt.Sprintf("198.51.100.%d", ip), CC: "US", User: user, Fails: uint64(fails)}
 		if fails > 0 {
-			x.FirstFail = t0.Add(-40 * time.Minute)
+			x.FirstFail, x.LastFail = t0.Add(-40*time.Minute), t0.Add(-10*time.Minute)
 		}
 		if ok {
 			x.LastOK = t0.Add(-5 * time.Minute)
@@ -96,6 +96,49 @@ func TestSprays(t *testing.T) {
 	l.skip = func(_, _, v string) bool { return v == "198.51.100.1" || v == "198.51.100.2" || v == "198.51.100.3" }
 	if f, _ := sprays(context.Background(), &fakeSrc{tries: guess(10, 4)}, t0, l); len(f) != 0 {
 		t.Errorf("istisnadaki adresler sayıldı: %+v", f)
+	}
+}
+
+// Yalnız gerçek olmayan en az üç ad denemiş adresler engellenebilir; saldırı sürdükçe yeni adresler birikir, eskiler düşer.
+func TestSprayAttackers(t *testing.T) {
+	ctx := context.Background()
+	st := &memStore{m: map[string]store.Anomaly{}}
+	now := t0
+	src := &fakeSrc{habits: map[string]store.LoginHabit{"vpn|ayse": {}}}
+	e := NewEngine(src, st, func(context.Context) Options { return Options{Enabled: true} }, func() time.Time { return now }, nil)
+	fill := func(base, per int) {
+		src.tries = nil
+		add := func(ip, user string) {
+			src.tries = append(src.tries, store.LoginTry{Devid: "FG1", Kind: "vpn", Src: ip, User: user, Fails: 1, FirstFail: now.Add(-9 * time.Minute), LastFail: now.Add(-9 * time.Minute)})
+		}
+		for i := range 10 {
+			for j := range per {
+				add(fmt.Sprintf("198.51.100.%d", base+i), fmt.Sprintf("x%d-%d", i, j))
+			}
+		}
+		add("203.0.113.1", "ayse")
+		add("203.0.113.2", "aysee")
+		add("203.0.113.2", "ayse")
+	}
+	fill(0, 5)
+	if err := e.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l := Attackers(st.only(t).Details); len(l) != 10 || l["198.51.100.3"] != now.Add(-9*time.Minute).Unix() {
+		t.Fatalf("ilk: %v", l)
+	}
+	now = now.Add(time.Hour)
+	fill(100, 3) // daha hafif tarama, yeni adresler
+	_ = e.Scan(ctx)
+	if a := st.only(t); len(Attackers(a.Details)) != 20 || a.Observed < 50 {
+		t.Errorf("birikme: %v", a)
+	}
+	now = now.Add(90 * time.Minute)
+	fill(200, 3)
+	_ = e.Scan(ctx)
+	l := Attackers(st.only(t).Details)
+	if _, old := l["198.51.100.3"]; old || len(l) != 20 {
+		t.Errorf("eskiyen adresler: %v", l)
 	}
 }
 

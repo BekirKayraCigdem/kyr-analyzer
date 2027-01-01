@@ -1,6 +1,7 @@
 package ban
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -30,6 +31,8 @@ const (
 	restAfter = 24 * time.Hour      // elle kaldırılan adres bu süre otomatik engellenmez
 	contacted = 7 * 24 * time.Hour  // yerel cihazların bu süre içinde eriştiği dış adres korunur
 	adminSeen = 30 * 24 * time.Hour // yönetici girişi yapılan yerel adres korunur
+	knownFrom = 30 * 24 * time.Hour // bu süre içinde başarılı giriş yapılmış adres (ör. şube) parola saldırısından engellenmez
+	knownTo   = 24 * time.Hour      // son günün girişi sayılmaz: saldırganın kendi girişi olabilir
 	timeout   = 30 * time.Second
 )
 
@@ -40,6 +43,7 @@ const (
 	WhySeverity  = "severity"  // önem eşiğin altında
 	WhyProtected = "protected" // asla engellenmeyecekler listesinde
 	WhyContacted = "contacted" // yerel cihazlar bu adresle konuşuyor
+	WhyKnown     = "known"     // adresten daha önce başarılı giriş yapılmış
 	WhyReleased  = "released"  // yakın zamanda elle kaldırıldı
 	WhyLimit     = "limit"     // sınır doldu
 )
@@ -66,6 +70,7 @@ type Store interface {
 type Source interface {
 	Anomalies(ctx context.Context, from, to time.Time, devids []string, limit int) ([]store.Anomaly, error)
 	Contacted(ctx context.Context, ips []string, from time.Time) (map[string]bool, error)
+	LoginSources(ctx context.Context, ips []string, from, to time.Time) (map[string]bool, error)
 	AdminSources(ctx context.Context, from time.Time) ([]string, error)
 	Devices(ctx context.Context, now time.Time) ([]store.DeviceRow, error)
 }
@@ -126,13 +131,28 @@ func detail(a store.Anomaly, key string) string {
 	return v
 }
 
+type suspect struct {
+	ip   netip.Addr
+	last time.Time // son ihlal
+}
+
 // suspects bulgunun suçladığı adreslerdir. compromised_host hedefi alınmaz: DNS kayıtlarında hedef,
 // zararlı sunucu değil kurumun DNS sunucusudur.
-func suspects(a store.Anomaly) []netip.Addr {
+func suspects(a store.Anomaly) []suspect {
 	in := []string{a.Entity}
 	switch a.Kind {
 	case anomaly.IntelInbound:
 		return nil // konu, hedef alınan yerel sunucudur; suçlu değildir
+	case anomaly.PasswordSpray:
+		// Saldırı sürerken bırakmış adres yeniden engellenmesin diye her adresin kendi zamanı kullanılır.
+		var out []suspect
+		for s, t := range anomaly.Attackers(a.Details) {
+			if ip, err := netip.ParseAddr(s); err == nil {
+				out = append(out, suspect{ip.Unmap(), time.Unix(t, 0).UTC()})
+			}
+		}
+		slices.SortFunc(out, func(a, b suspect) int { return cmp.Or(b.last.Compare(a.last), a.ip.Compare(b.ip)) })
+		return out
 	case anomaly.ThreatPassed:
 		in = []string{detail(a, "source")}
 	case anomaly.Beacon:
@@ -142,10 +162,10 @@ func suspects(a store.Anomaly) []netip.Addr {
 			in = append(in, detail(a, "peer"))
 		}
 	}
-	var out []netip.Addr
+	var out []suspect
 	for _, s := range in {
 		if ip, err := netip.ParseAddr(s); err == nil {
-			out = append(out, ip.Unmap())
+			out = append(out, suspect{ip.Unmap(), a.LastSeen})
 		}
 	}
 	return out
@@ -220,15 +240,22 @@ func (e *Engine) evaluate(ctx context.Context, c Config, bans []store.Ban, now t
 	if err != nil {
 		return nil, nil, err
 	}
-	var outside []string
+	var outside, sprayers []string
 	for _, a := range list {
-		for _, ip := range suspects(a) {
-			if scopeOf(ip) == Public {
-				outside = append(outside, ip.String())
+		for _, x := range suspects(a) {
+			if scopeOf(x.ip) == Public {
+				outside = append(outside, x.ip.String())
+				if a.Kind == anomaly.PasswordSpray {
+					sprayers = append(sprayers, x.ip.String())
+				}
 			}
 		}
 	}
 	talks, err := e.Src.Contacted(ctx, outside, now.Add(-contacted))
+	if err != nil {
+		return nil, nil, err
+	}
+	known, err := e.Src.LoginSources(ctx, sprayers, now.Add(-knownFrom), now.Add(-knownTo))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -245,7 +272,11 @@ func (e *Engine) evaluate(ctx context.Context, c Config, bans []store.Ban, now t
 	var order []string
 	done := map[string]bool{}
 	for _, a := range list {
-		for _, ip := range suspects(a) {
+		for _, x := range suspects(a) {
+			ip := x.ip
+			if x.last.Before(now.Add(-lookback)) {
+				continue
+			}
 			scope, key := scopeOf(ip), ip.String()
 			p := netip.PrefixFrom(ip, ip.BitLen())
 			if scope == "" || done[key] || overlaps(covered, p) || !slices.Contains(Kinds[scope], a.Kind) {
@@ -279,9 +310,11 @@ func (e *Engine) evaluate(ctx context.Context, c Config, bans []store.Ban, now t
 				why = WhySeverity
 			case talks[key] && a.Kind != anomaly.Beacon && a.Kind != anomaly.WatchlistHit && a.Kind != anomaly.ThreatPassed:
 				why = WhyContacted
+			case known[key] && a.Kind == anomaly.PasswordSpray:
+				why = WhyKnown
 			case !released.IsZero() && now.Sub(released) < restAfter:
 				why = WhyReleased
-			case !ended.IsZero() && !a.LastSeen.After(ended):
+			case !ended.IsZero() && !x.last.After(ended):
 				continue // ban bittikten sonra yeni bir ihlal yok
 			case active+len(add) >= maxActive || len(add) >= maxPerRun:
 				why = WhyLimit
@@ -289,7 +322,7 @@ func (e *Engine) evaluate(ctx context.Context, c Config, bans []store.Ban, now t
 			if why != "" {
 				if _, ok := wait[key]; !ok {
 					order = append(order, key)
-					wait[key] = Candidate{IP: key, Scope: scope, Kind: a.Kind, Severity: a.Severity, Devid: a.Devid, Why: why, Last: a.LastSeen}
+					wait[key] = Candidate{IP: key, Scope: scope, Kind: a.Kind, Severity: a.Severity, Devid: a.Devid, Why: why, Last: x.last}
 				}
 				continue
 			}

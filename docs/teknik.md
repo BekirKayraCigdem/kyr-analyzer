@@ -464,6 +464,7 @@ Uygulama FortiGate'e bağlanmaz ve yönetici yetkisi istemez. Üç düz metin li
 - **Yerel adresler:** otomatik engel kapalı gelir; adresler "karar bekleyen" olarak listelenir.
 - **Süre:** 1 saat, tekrarında 24 saat, 7 gün, sonra kalıcı (son 90 gündeki engeller sayılır). Basamaklar değiştirilebilir.
 - **Korunanlar:** izin listesi, FortiGate adresleri, bu sunucu, AD/DNS sunucuları, sunucu işletim sistemli cihazlar ve yönetici girişi yapılan adresler hiç engellenmez.
+- **Dağıtık parola saldırısı:** dış adres kurallarında seçilirse (kapalı gelir) saldırıya katılıp en az 3 gerçek olmayan ad denemiş adresler engellenir. Her adresin kendi son denemesine bakılır; denemeyi bırakan adres, saldırı sürse de yeniden engellenmez. Son 30 günde (son 24 saat hariç) başarılı giriş yapılmış adres engellenmez, "karar bekleyen" olarak listelenir.
 - Elle kaldırılan adres 24 saat boyunca otomatik engellenmez. Denetim dakikada bir çalışır, bir seferde en çok 200 yeni engel ekler.
 
 Kurallar uyarı dizinindeki `bans.json`, engeller `bans` tablosunda durur. Liste parolası yalnız üretildiğinde gösterilir, dosyada özeti saklanır.

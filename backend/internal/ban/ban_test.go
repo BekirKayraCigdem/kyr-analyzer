@@ -3,6 +3,7 @@ package ban
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -20,6 +21,7 @@ type mem struct {
 	anom  []store.Anomaly
 	talks map[string]bool
 	admin []string
+	known map[string]bool
 	watch []store.SecurityItem
 	err   error
 }
@@ -42,6 +44,9 @@ func (m *mem) Anomalies(context.Context, time.Time, time.Time, []string, int) ([
 }
 func (m *mem) Contacted(context.Context, []string, time.Time) (map[string]bool, error) {
 	return m.talks, nil
+}
+func (m *mem) LoginSources(context.Context, []string, time.Time, time.Time) (map[string]bool, error) {
+	return m.known, nil
 }
 func (m *mem) AdminSources(context.Context, time.Time) ([]string, error) { return m.admin, nil }
 func (m *mem) Devices(context.Context, time.Time) ([]store.DeviceRow, error) {
@@ -144,6 +149,47 @@ func TestWhyNotBanned(t *testing.T) {
 	f.see(anomaly.Lateral, anomaly.Critical, "10.0.0.50", "{}")
 	f.see(anomaly.Lateral, anomaly.Critical, "10.0.0.1", "{}")
 	f.apply(t, 2)
+}
+
+func TestPasswordSpray(t *testing.T) {
+	f := setup(t)
+	f.known = map[string]bool{"6.6.6.6": true}
+	at := func(ago time.Duration) int64 { return f.now.Add(-ago).Unix() }
+	f.see(anomaly.PasswordSpray, anomaly.Medium, "vpn", fmt.Sprintf(`{"attackers":{"5.5.5.5":%d,"6.6.6.6":%d,"7.7.7.7":%d,"10.0.0.9":%d}}`, at(time.Minute), at(time.Minute), at(3*time.Hour), at(time.Minute)))
+	f.apply(t, 0) // yönetici seçmeden engellenmez
+	why := func() map[string]string {
+		t.Helper()
+		_, wait, err := f.e.State(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, c := range wait {
+			out[c.IP] = c.Why
+		}
+		return out
+	}
+	// Eski deneme ve yerel adres aday bile olmaz.
+	if w := why(); len(w) != 2 || w["5.5.5.5"] != WhyKind || w["6.6.6.6"] != WhyKind {
+		t.Fatalf("adaylar: %v", w)
+	}
+	f.config(t, func(c *Config) { c.Public.Kinds = append(c.Public.Kinds, anomaly.PasswordSpray) })
+	f.apply(t, 1)
+	if f.bans[0].IP != "5.5.5.5" || f.bans[0].Kind != anomaly.PasswordSpray {
+		t.Fatalf("%+v", f.bans)
+	}
+	if w := why(); len(w) != 1 || w["6.6.6.6"] != WhyKnown {
+		t.Errorf("giriş yapılmış adres: %v", w)
+	}
+	// Saldırı sürüyor ama bu adres bıraktı: süre dolunca yeniden engellenmez. Yeniden denerse ceza artar.
+	f.now = f.bans[0].ExpiresAt.Add(time.Minute)
+	f.anom[0].LastSeen = f.now
+	f.apply(t, 0)
+	f.anom[0].Details = fmt.Sprintf(`{"attackers":{"5.5.5.5":%d}}`, at(10*time.Second))
+	f.apply(t, 1)
+	if b := f.bans[1]; b.Level != 2 || b.ExpiresAt.Sub(b.CreatedAt) != 24*time.Hour {
+		t.Errorf("ikinci engel: %+v", b)
+	}
 }
 
 func TestManualReleaseAndFeed(t *testing.T) {

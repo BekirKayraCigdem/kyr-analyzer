@@ -33,9 +33,9 @@ function ScopeBox({ scope, rule, kinds, onChange }: { scope: Scope; rule: ScopeR
       <fieldset className="m-0 grid gap-1.5 border-0 p-0">
         <legend className="mb-1.5 p-0 text-sm font-medium">{t("bans.kinds")}</legend>
         {kinds.map((k) => (
-          <label key={k} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={rule.kinds.includes(k)} onChange={(e) => onChange({ ...rule, kinds: e.target.checked ? [...rule.kinds, k] : rule.kinds.filter((x) => x !== k) })} />
-            {kindTitle(k, t)}
+          <label key={k} className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={rule.kinds.includes(k)} onChange={(e) => onChange({ ...rule, kinds: e.target.checked ? [...rule.kinds, k] : rule.kinds.filter((x) => x !== k) })} />
+            <span>{kindTitle(k, t)}{k === "password_spray" && <span className="block text-xs text-muted">{t("bans.sprayHint")}</span>}</span>
           </label>
         ))}
       </fieldset>

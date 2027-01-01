@@ -1,7 +1,9 @@
 package anomaly
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +19,8 @@ const (
 	sprayNames = 3             // bu kadar başka ad denemiş adresin girişi çalışanın yazım hatası değildir
 	sprayLook  = 5000          // geçmişi sorulan en çok ad
 	sprayShow  = 6
+	sprayKeep  = 500           // bir bulguda izlenen en çok saldıran adres
+	sprayFresh = 2 * time.Hour // son denemesi daha eski olan adres listeden düşer
 )
 
 // bareName "FIRMA\\ali" ve "ali@firma.com" yazımlarından hesap adını verir.
@@ -32,6 +36,7 @@ type attacker struct {
 	cc    string
 	fails uint64
 	first time.Time
+	last  time.Time
 	names map[string]bool // hatalı denenen adlar
 	ok    []store.LoginTry
 }
@@ -67,6 +72,9 @@ func sprays(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding
 			a.names[x.User] = true
 			if a.first.IsZero() || x.FirstFail.Before(a.first) {
 				a.first = x.FirstFail
+			}
+			if x.LastFail.After(a.last) {
+				a.last = x.LastFail
 			}
 			if len(ask) < sprayLook {
 				ask[x.User], ask[bareName(x.User)] = true, true
@@ -175,7 +183,20 @@ func spray(from map[string]*attacker, real func(string) bool, l Limits) (Finding
 	case len(in) >= 5*l.Spray || len(accounts) >= 3:
 		sev = High
 	}
-	d := map[string]any{"sources": len(in), "names": len(users), "users": topKeys(users, sprayShow), "countries": topKeys(ccs, sprayShow), "ips": topKeys(ips, sprayShow), "success": entered != ""}
+	// Engellenebilecek adresler: gerçek olmayan birkaç ad denemiş olanlar. Kendi hesabıyla hata alan burada yer almaz.
+	attackers := map[string]int64{}
+	for ip := range in {
+		fake := 0
+		for u := range from[ip].names {
+			if !real(u) {
+				fake++
+			}
+		}
+		if fake >= sprayNames {
+			attackers[ip] = from[ip].last.Unix()
+		}
+	}
+	d := map[string]any{"attackers": attackers, "sources": len(in), "names": len(users), "users": topKeys(users, sprayShow), "countries": topKeys(ccs, sprayShow), "ips": topKeys(ips, sprayShow), "success": entered != ""}
 	if len(accounts) > 0 {
 		d["accounts"] = topKeys(accounts, sprayShow)
 	}
@@ -201,4 +222,46 @@ func topKeys(m map[string]uint64, n int) string {
 		return strings.Compare(a, b)
 	})
 	return strings.Join(list[:min(n, len(list))], ", ")
+}
+
+// Attackers parola saldırısı bulgusundaki adresler ve son deneme zamanlarıdır (unix saniye).
+func Attackers(details string) map[string]int64 {
+	var d struct {
+		Attackers map[string]int64 `json:"attackers"`
+	}
+	_ = json.Unmarshal([]byte(details), &d)
+	return d.Attackers
+}
+
+// mergeAttackers eski ve yeni taramanın adreslerini details'e yazar: saldırı sürerken adresler değişir, bulgu ise
+// yalnız en kötü anın ayrıntısını taşır.
+func mergeAttackers(details, old, found string, at time.Time) string {
+	all := map[string]int64{}
+	for _, m := range []map[string]int64{Attackers(old), Attackers(found)} {
+		for ip, t := range m {
+			if t >= at.Add(-sprayFresh).Unix() {
+				all[ip] = max(all[ip], t)
+			}
+		}
+	}
+	if len(all) > sprayKeep {
+		ips := make([]string, 0, len(all))
+		for ip := range all {
+			ips = append(ips, ip)
+		}
+		slices.SortFunc(ips, func(a, b string) int { return cmp.Or(cmp.Compare(all[b], all[a]), strings.Compare(a, b)) })
+		for _, ip := range ips[sprayKeep:] {
+			delete(all, ip)
+		}
+	}
+	var d map[string]any
+	if json.Unmarshal([]byte(details), &d) != nil || d == nil {
+		return details
+	}
+	d["attackers"] = all
+	b, err := json.Marshal(d)
+	if err != nil {
+		return details
+	}
+	return string(b)
 }
