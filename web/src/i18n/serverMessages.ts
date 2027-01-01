@@ -167,6 +167,7 @@ const TR_FROM_EN: Record<string, string> = {
   "Security score unavailable": "Güvenlik puanı kullanılamıyor",
   "days must be 30 or 90": "Dönem 30 ya da 90 gün olmalı",
   "Incidents unavailable": "Olaylar kullanılamıyor",
+  "panel address must be like http://10.0.0.5": "Panel adresi http://10.0.0.5 biçiminde olmalı",
   "incident not found": "Olay bulunamadı",
   "invalid audit filter": "Geçersiz işlem kaydı süzgeci",
   "Audit log unavailable": "İşlem kaydı kullanılamıyor",

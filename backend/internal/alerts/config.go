@@ -103,6 +103,7 @@ const (
 	RuleThreatSpike   = "threat_spike"
 	RuleUnknownSender = "unknown_sender"
 	RuleAnomaly       = "anomaly"
+	RuleIncident      = "incident" // eşik en düşük önemdir: 1 düşük … 4 kritik
 )
 
 // Rule tek bir uyarı kuralının ayarıdır.
@@ -137,6 +138,10 @@ type Config struct {
 	Email    Email           `json:"email"`
 	// SearchRules yalnız özel uç noktalarla düzenlenir; PUT /api/alerts onlara dokunmaz.
 	SearchRules []SearchRule `json:"search_rules"`
+	// Lang mesajların dilidir: tr | en (boş: en).
+	Lang string `json:"lang"`
+	// PanelURL olay mesajlarına konan bağlantının başıdır (boş: bağlantı yok).
+	PanelURL string `json:"panel_url"`
 }
 
 // bound eşik sınırlarıdır; eşiksiz kurallar burada yoktur.
@@ -144,10 +149,11 @@ var bounds = map[string][2]int{
 	RuleDeviceSilent: {1, 1440},
 	RuleDiskLow:      {1, 365},
 	RuleThreatSpike:  {1, 1_000_000},
+	RuleIncident:     {1, 4},
 }
 
 // ruleIDs kuralların sabit sırasıdır.
-var ruleIDs = []string{RuleDeviceSilent, RuleCollectorDown, RuleDiskLow, RuleThreatSpike, RuleUnknownSender, RuleAnomaly}
+var ruleIDs = []string{RuleDeviceSilent, RuleCollectorDown, RuleDiskLow, RuleThreatSpike, RuleUnknownSender, RuleAnomaly, RuleIncident}
 
 // Defaults varsayılan yapılandırmayı verir.
 func Defaults() Config {
@@ -159,7 +165,9 @@ func Defaults() Config {
 			RuleThreatSpike:   {Enabled: false, Threshold: 100},
 			RuleUnknownSender: {Enabled: false},
 			RuleAnomaly:       {Enabled: true},
+			RuleIncident:      {Enabled: true, Threshold: 3},
 		},
+		Lang:  "en",
 		Email: Email{Port: 587, TLS: "starttls"},
 	}
 }
@@ -178,6 +186,16 @@ func (c Config) Validate() error {
 		}
 		if r.Threshold < b[0] || r.Threshold > b[1] {
 			return fmt.Errorf("%s threshold must be %d-%d", id, b[0], b[1])
+		}
+	}
+	if c.Lang != "" && c.Lang != "tr" && c.Lang != "en" {
+		return errors.New("lang must be tr or en")
+	}
+	if c.PanelURL != "" {
+		u, err := url.Parse(c.PanelURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+			len(c.PanelURL) > 200 || strings.ContainsAny(c.PanelURL, " \r\n\t") {
+			return errors.New("panel address must be like http://10.0.0.5")
 		}
 	}
 	if len(c.SearchRules) > MaxSearchRules {
@@ -289,6 +307,10 @@ func (s FileStore) Load() (Config, error) {
 	cfg.Telegram = stored.Telegram
 	cfg.Email = stored.Email
 	cfg.SearchRules = stored.SearchRules
+	cfg.PanelURL = stored.PanelURL
+	if stored.Lang != "" {
+		cfg.Lang = stored.Lang
+	}
 	if cfg.Email.Port == 0 {
 		cfg.Email.Port = 587
 	}

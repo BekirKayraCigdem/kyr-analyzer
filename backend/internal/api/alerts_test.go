@@ -186,3 +186,24 @@ func TestAlertsFeedNoEvaluatorIsEmpty(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestAlertsLangAndPanelURL(t *testing.T) {
+	e := newEnv(t)
+	withAlerts(t, e, &fakeSender{})
+	ck := e.login(t)
+	put := func(b string) int { return e.do("PUT", "/api/alerts", "application/json", b, ck).Code }
+	if c := put(`{"lang":"tr","panel_url":" http://10.0.0.5/ ","rules":{"incident":{"enabled":true,"threshold":4}}}`); c != 204 {
+		t.Fatal(c)
+	}
+	if c := put(`{"rules":{}}`); c != 204 { // eski istemci: dil ve adres korunur
+		t.Fatal(c)
+	}
+	if b := e.do("GET", "/api/alerts", "", "", ck).Body.String(); !strings.Contains(b, `"lang":"tr","panel_url":"http://10.0.0.5"`) {
+		t.Error(b)
+	}
+	for _, b := range []string{`{"lang":"de"}`, `{"panel_url":"ftp://x"}`, `{"rules":{"incident":{"enabled":true,"threshold":5}}}`} {
+		if c := put(b); c != 400 {
+			t.Errorf("%s: %d", b, c)
+		}
+	}
+}

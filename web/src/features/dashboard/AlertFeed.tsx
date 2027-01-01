@@ -6,7 +6,7 @@ import { Card, CardHeader, CardTitle } from "../../components/ui/card";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states";
 import { buttonVariants } from "../../components/ui/button";
 import { type FeedItem, useAlertFeed } from "../../components/NotificationsBell";
-import { useT } from "../../i18n";
+import { useT, type TKey } from "../../i18n";
 import { feedTitle } from "../anomalies/anomaly";
 import { filterToSearch } from "../../lib/filter";
 import { useGlobalFilter } from "../../lib/useGlobalFilter";
@@ -25,8 +25,16 @@ function Row({ item, now, active }: { item: FeedItem; now: number; active?: bool
         {active ? t("dash.feed.activeBadge") : firing ? t("bell.firing") : t("bell.resolved")}
       </Badge>
       <div className="min-w-0 flex-1">
-        <div className="truncate">{feedTitle(item, t)}</div>
-        <div className="mono truncate text-xs text-muted">{item.rule === "anomaly" ? t("nav.anomalies") : item.rule}</div>
+        <div className="truncate">
+          {item.incident ? (
+            <Link to={`/incidents/${item.incident.id}`} className="text-fg hover:text-accent">
+              {feedTitle(item, t)}
+            </Link>
+          ) : (
+            feedTitle(item, t)
+          )}
+        </div>
+        <div className="mono truncate text-xs text-muted">{item.rule === "anomaly" ? t("nav.anomalies") : item.incident ? `${t("nav.incidents")} · ${t(`sev.${item.incident.severity}` as TKey)}` : item.rule}</div>
       </div>
       <time dateTime={item.at} title={item.at} className="num shrink-0 text-xs text-muted">
         {Number.isNaN(ms) ? "" : formatAgo(ms, now)}

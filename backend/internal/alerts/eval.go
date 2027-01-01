@@ -37,7 +37,12 @@ type Source interface {
 // searchPrefix arama kuralı anahtarlarının önekidir (search:<id>).
 const searchPrefix = "search:"
 
-type active struct{ title, detail string }
+// active etkin bir koşuldur. title akışta görünür (İngilizce; panel kendi dilinde yazar), msg ve detail
+// gönderilen mesajdır.
+type active struct {
+	title, msg, detail string
+	text               func() (msg, detail string) // doluysa metin ancak gönderilecekken kurulur
+}
 
 type sysResult struct {
 	si  store.SystemInfo
@@ -54,6 +59,8 @@ type FeedEvent struct {
 	Title string    `json:"title"`
 	State string    `json:"state"` // firing | resolved
 	At    time.Time `json:"at"`
+	// Incident yalnız olay satırlarında doludur; panel başlığı bundan yazar.
+	Incident *FeedIncident `json:"incident,omitempty"`
 }
 
 // Feed etkin uyarılar ve son olaylardır (en yeni başta).
@@ -64,6 +71,7 @@ type Feed struct {
 
 type alertState struct {
 	title    string
+	msg      string
 	lastSent time.Time
 }
 
@@ -79,6 +87,12 @@ type Evaluator struct {
 	lastResolved map[string]time.Time // anahtar -> son RESOLVED zamanı (flap sönümleme)
 	sys          *sysResult           // yalnız bir Tick içinde geçerli
 	unknownSeen  map[string]bool      // nil: henüz taban çizgisi alınmadı
+	lang         string               // yalnız bir Tick içinde geçerli
+
+	// Incidents olay bildirimlerinin kaynağıdır; Run'dan önce atanır (nil: olay bildirimi yok).
+	Incidents *Incidents
+	covered   map[string]bool // bildirilen bir olaya giren anomaliler: ayrıca bildirilmez
+	unsent    map[string]bool // akışa yazılmış ama gönderilememiş olaylar
 
 	feedMu     sync.Mutex
 	feedActive map[string]FeedEvent // anahtar -> ilk FIRING olayı
@@ -184,7 +198,7 @@ func (e *Evaluator) Tick(ctx context.Context) {
 	cfg := e.load()
 	now := e.now()
 	ns := e.notifiers(cfg)
-	e.sys = nil
+	e.sys, e.lang = nil, cfg.Lang
 	defer func() { e.sys = nil }()
 	for k, at := range e.lastResolved {
 		if now.Sub(at) >= Cooldown {
@@ -192,8 +206,13 @@ func (e *Evaluator) Tick(ctx context.Context) {
 		}
 	}
 
+	e.tickIncidents(ctx, cfg, now, ns)
+
 	// Kural başına etkin koşullar; sorgusu hata veren kural atlanır (durumu korunur).
 	for _, id := range ruleIDs {
+		if id == RuleIncident {
+			continue // tickIncidents
+		}
 		rule, ok := cfg.Rules[id]
 		if !ok || !rule.Enabled {
 			e.dropRule(id)
@@ -265,6 +284,7 @@ func (e *Evaluator) tickSearch(ctx context.Context, cfg Config, now time.Time, n
 		if n >= uint64(r.Threshold) {
 			act[id] = active{
 				title:  fmt.Sprintf("Search %q: %d logs in %d min", r.Name, n, r.WindowMin),
+				msg:    e.say("Arama %q: %[3]d dk içinde %[2]d log", "Search %q: %d logs in %d min", r.Name, n, r.WindowMin),
 				detail: r.Query,
 			}
 		}
@@ -332,7 +352,8 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 				}
 				out[id+":"+d.Devid] = active{
 					title:  fmt.Sprintf("Device %s silent for %d min", name, int(age.Minutes())),
-					detail: fmt.Sprintf("Last log at %s UTC (source %s).", d.LastSeen.UTC().Format("2006-01-02 15:04:05"), d.SourceIP),
+					msg:    e.say("%s cihazından %d dakikadır log gelmiyor", "Device %s silent for %d min", name, int(age.Minutes())),
+					detail: e.say("Son log %s UTC (kaynak %s).", "Last log at %s UTC (source %s).", d.LastSeen.UTC().Format("2006-01-02 15:04:05"), d.SourceIP),
 				}
 			}
 		}
@@ -342,11 +363,11 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 			return nil, err
 		}
 		if !si.CollectorAlive {
-			detail := "No collector heartbeat recorded."
+			detail := e.say("Log toplayıcıdan hiç yanıt alınmadı.", "No collector heartbeat recorded.")
 			if !si.CollectorLast.IsZero() {
-				detail = fmt.Sprintf("Last heartbeat at %s UTC.", si.CollectorLast.UTC().Format("2006-01-02 15:04:05"))
+				detail = e.say("Son yanıt %s UTC.", "Last heartbeat at %s UTC.", si.CollectorLast.UTC().Format("2006-01-02 15:04:05"))
 			}
-			out[id] = active{title: "Collector is down", detail: detail}
+			out[id] = active{title: "Collector is down", msg: e.say("Log toplayıcı durdu", "Collector is down"), detail: detail}
 		}
 	case RuleDiskLow:
 		si, err := e.system(ctx, now)
@@ -356,7 +377,8 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 		if si.DaysLeft > 0 && si.DaysLeft < float64(rule.Threshold) {
 			out[id] = active{
 				title:  fmt.Sprintf("Disk full in ~%.1f days", si.DaysLeft),
-				detail: fmt.Sprintf("Free %d of %d bytes; threshold %d days.", si.DiskFree, si.DiskTotal, rule.Threshold),
+				msg:    e.say("Disk yaklaşık %.1f günde dolacak", "Disk full in ~%.1f days", si.DaysLeft),
+				detail: e.say("Boş alan %d / %d bayt; eşik %d gün.", "Free %d of %d bytes; threshold %d days.", si.DiskFree, si.DiskTotal, rule.Threshold),
 			}
 		}
 	case RuleAnomaly:
@@ -365,15 +387,24 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 			return nil, err
 		}
 		for _, a := range list {
+			if e.covered[a.ID] {
+				e.forget(id + ":" + a.Kind + ":" + a.ID)
+				continue
+			}
 			on := a.Entity
 			if on == "" {
 				on = a.Devid
 			}
 			// Panel anahtardaki türü çevirir: anomaly:<tür>:<kimlik>.
-			out[id+":"+a.Kind+":"+a.ID] = active{
+			c := active{
 				title:  fmt.Sprintf("Anomaly %s: %s", a.Kind, on),
 				detail: fmt.Sprintf("Severity %s, observed %.0f, expected %.0f, device %s, since %s UTC.", a.Severity, a.Observed, a.Expected, a.Devid, a.FirstSeen.UTC().Format("2006-01-02 15:04")),
 			}
+			c.msg = c.title
+			if e.Incidents != nil {
+				c.text = func() (string, string) { return e.Incidents.Text.AnomalyNotice(ctx, a, e.lang) }
+			}
+			out[id+":"+a.Kind+":"+a.ID] = c
 		}
 	case RuleThreatSpike:
 		n, err := e.src.ThreatCount(ctx, now.Add(-threatWindow))
@@ -383,7 +414,8 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 		if n > uint64(rule.Threshold) {
 			out[id] = active{
 				title:  fmt.Sprintf("Attack spike: %d in 5 min", n),
-				detail: fmt.Sprintf("IPS, antivirus, anomaly and WAF events exceed the threshold of %d per 5 min.", rule.Threshold),
+				msg:    e.say("Saldırı artışı: 5 dakikada %d", "Attack spike: %d in 5 min", n),
+				detail: e.say("IPS, antivirüs, anomali ve WAF olayları 5 dakikada %d eşiğini aştı.", "IPS, antivirus, anomaly and WAF events exceed the threshold of %d per 5 min.", rule.Threshold),
 			}
 		}
 	}
@@ -409,13 +441,16 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		if at, ok := e.lastResolved[key]; !firing && ok && now.Sub(at) < Cooldown {
 			continue // RESOLVED sonrası cooldown: salınan koşul fırtına yaratmasın
 		}
-		title := a.title
-		if firing {
-			title = st.title // çözüldü mesajı için ilk başlık korunur
+		if a.text != nil {
+			a.msg, a.detail = a.text()
 		}
-		sent := e.send(ctx, ns, "🔴 FIRING · "+a.title+"\n"+a.detail)
+		title, msg := a.title, a.msg
+		if firing {
+			title, msg = st.title, st.msg // çözüldü mesajı için ilk başlık korunur
+		}
+		sent := e.send(ctx, ns, e.firing()+a.msg+"\n"+a.detail)
 		if sent || len(ns) == 0 { // bildirici yoksa yeniden deneme fırtınası olmasın
-			e.state[key] = alertState{title: title, lastSent: now}
+			e.state[key] = alertState{title: title, msg: msg, lastSent: now}
 			if firing {
 				e.record(FeedEvent{Key: key, Rule: rule, Title: a.title, State: "firing", At: now}, true)
 			}
@@ -433,7 +468,7 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 		}
 		delete(e.state, key)
 		e.lastResolved[key] = now
-		e.send(ctx, ns, "🟢 RESOLVED · "+st.title)
+		e.send(ctx, ns, e.say("🟢 DÜZELDİ · ", "🟢 RESOLVED · ")+st.msg)
 		e.record(FeedEvent{Key: key, Rule: rule, Title: st.title, State: "resolved", At: now}, true)
 	}
 }
@@ -463,8 +498,8 @@ func (e *Evaluator) tickUnknown(ctx context.Context, now time.Time, ns []Notifie
 	for _, ip := range ips {
 		if prev != nil && !prev[ip] {
 			u := cur[ip]
-			detail := fmt.Sprintf("%d logs, first seen %s UTC.", u.Count, u.FirstSeen.UTC().Format("2006-01-02 15:04:05"))
-			sent := e.send(ctx, ns, "🔴 FIRING · New unknown sender "+ip+"\n"+detail)
+			detail := e.say("%d log, ilk görülme %s UTC.", "%d logs, first seen %s UTC.", u.Count, u.FirstSeen.UTC().Format("2006-01-02 15:04:05"))
+			sent := e.send(ctx, ns, e.firing()+e.say("Yeni kayıtsız gönderici ", "New unknown sender ")+ip+"\n"+detail)
 			if !sent && len(ns) > 0 {
 				continue // gönderilemedi: bir sonraki tick'te yeniden denenir
 			}
@@ -497,6 +532,29 @@ func (e *Evaluator) ruleKeys(id string) []string {
 	}
 	sort.Strings(ks)
 	return ks
+}
+
+// say mesajı seçili dilde kurar.
+func (e *Evaluator) say(tr, en string, args ...any) string {
+	s := en
+	if e.lang == "tr" {
+		s = tr
+	}
+	if len(args) == 0 {
+		return s
+	}
+	return fmt.Sprintf(s, args...)
+}
+
+func (e *Evaluator) firing() string { return e.say("🔴 UYARI · ", "🔴 FIRING · ") }
+
+// forget tek anahtarın durumunu sessizce siler.
+func (e *Evaluator) forget(key string) {
+	delete(e.state, key)
+	delete(e.lastResolved, key)
+	e.feedMu.Lock()
+	delete(e.feedActive, key)
+	e.feedMu.Unlock()
 }
 
 // dropRule devre dışı kalan kuralın durumunu sessizce siler.

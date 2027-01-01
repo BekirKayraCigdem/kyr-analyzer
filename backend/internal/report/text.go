@@ -167,6 +167,7 @@ var texts = map[string][2]string{
 	"inc.new":         {"Yeni", "New"}, "inc.investigating": {"İnceleniyor", "In review"}, "inc.closed": {"Kapandı", "Closed"},
 	"inc.closed:handled":        {"Kapandı: gereği yapıldı", "Closed: handled"},
 	"inc.closed:false_positive": {"Kapandı: yanlış alarm", "Closed: false alarm"},
+	"inc.subject":               {"Konu", "Subject"},
 	"inc.info":                  {"Künye", "Details"}, "inc.info.sub": {"Olayın durumu ve kapsamı", "State and scope of the incident"},
 	"inc.state":   {"Durum", "Status"},
 	"inc.devices": {"Cihazlar", "Devices"}, "inc.first": {"Başlangıç", "Started"}, "inc.last": {"Son görülme", "Last seen"},

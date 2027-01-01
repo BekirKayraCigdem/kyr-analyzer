@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"kyr-analyzer/backend/internal/alerts"
@@ -36,6 +37,8 @@ type alertsView struct {
 	Email    emailView              `json:"email"`
 	// SearchRules salt okunur listedir; düzenleme /api/alerts/search-rules ile yapılır.
 	SearchRules []alerts.SearchRule `json:"search_rules"`
+	Lang        string              `json:"lang"`
+	PanelURL    string              `json:"panel_url"`
 }
 
 func viewOf(c alerts.Config) alertsView {
@@ -49,6 +52,8 @@ func viewOf(c alerts.Config) alertsView {
 	}
 	return alertsView{
 		SearchRules: sr,
+		Lang:        c.Lang,
+		PanelURL:    c.PanelURL,
 		Rules:       c.Rules,
 		Telegram:    telegramView{c.Telegram.Enabled, c.Telegram.ChatID, c.Telegram.BotToken != ""},
 		Email: emailView{c.Email.Enabled, c.Email.Host, c.Email.Port, c.Email.Username, c.Email.From, to, c.Email.TLS,
@@ -58,6 +63,9 @@ func viewOf(c alerts.Config) alertsView {
 
 // alertsPut gövdesi: GET şekli + gizli alanlar (boş = koru) ve *_clear bayrakları.
 type alertsPut struct {
+	// Gönderilmeyen dil ve panel adresi değişmez.
+	Lang     *string                `json:"lang"`
+	PanelURL *string                `json:"panel_url"`
 	Rules    map[string]alerts.Rule `json:"rules"`
 	Telegram struct {
 		Enabled       bool   `json:"enabled"`
@@ -114,6 +122,13 @@ func (s *server) alertsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := alerts.Defaults()
 	cfg.SearchRules = cur.SearchRules // gövdedeki search_rules yok sayılır
+	cfg.Lang, cfg.PanelURL = cur.Lang, cur.PanelURL
+	if body.Lang != nil {
+		cfg.Lang = *body.Lang
+	}
+	if body.PanelURL != nil {
+		cfg.PanelURL = strings.TrimRight(strings.TrimSpace(*body.PanelURL), "/")
+	}
 	for id, rl := range body.Rules {
 		cfg.Rules[id] = rl
 	}
@@ -191,7 +206,11 @@ func (s *server) alertsTest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	if err := n.Send(ctx, "kyr-analyzer test message"); err != nil {
+	text := "kyr-analyzer test message"
+	if cfg.Lang == "tr" {
+		text = "kyr-analyzer deneme mesajı"
+	}
+	if err := n.Send(ctx, text); err != nil {
 		rerr := alerts.Redact(err, secretsOf(cfg)...)
 		msg := rerr.Error()
 		if errors.Is(rerr, context.Canceled) {

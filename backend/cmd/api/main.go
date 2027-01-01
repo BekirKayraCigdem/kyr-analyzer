@@ -179,7 +179,6 @@ func run(log *slog.Logger) error {
 	}
 	reader := store.NewReader(conn)
 	ev := alerts.NewEvaluator(reader, func() alerts.Config { return loadAlerts(log, alertStore) }, alertNotifiers, time.Now, log)
-	go ev.Run(sigCtx, alertEvery, ready.Load)
 
 	anom := anomaly.NewEngine(reader, store.NewAnomalyStore(wconn), func(ctx context.Context) anomaly.Options {
 		o := anomaly.Options{Enabled: true, Sensitivity: "medium"}
@@ -233,6 +232,9 @@ func run(log *slog.Logger) error {
 			}
 			return alerts.SendFile(ctx, c, subject, text, name, pdf)
 		}}
+	ev.Incidents = &alerts.Incidents{List: incidents.Store.Since, Text: reports,
+		File: &conffile.File[alerts.Notified]{Path: filepath.Join(cfg.AlertsDir, "notified.json"), Default: func() alerts.Notified { return alerts.Notified{} }}}
+	go ev.Run(sigCtx, alertEvery, ready.Load)
 	go reports.Run(sigCtx, ready.Load)
 
 	auditLog := &audit.Log{Store: store.NewAuditStore(wconn, conn), Log: log}

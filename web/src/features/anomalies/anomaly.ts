@@ -155,8 +155,15 @@ export function logsUrl(a: Anomaly, now: number): string {
   return `/logs?${p.toString()}`;
 }
 
+export type FeedIncident = { id: string; number: number; type: string; severity: string; subject: string };
+
 // Uyarı akışındaki "anomaly:<tür>:<id>" anahtarını çevrilmiş başlığa dönüştürür; diğer uyarılar aynen kalır.
-export function feedTitle(item: { key: string; title: string }, t: T): string {
+export function feedTitle(item: { key: string; title: string; incident?: FeedIncident }, t: T): string {
+  const x = item.incident;
+  if (x) {
+    const on = x.subject.replace(/^user:/, "");
+    return `${t("inc.title", { n: x.number })} · ${t(`inc.type.${x.type}` as TKey)}${on ? ` · ${on}` : ""}`;
+  }
   const m = /^anomaly:([a-z_]+):/.exec(item.key);
   if (!m) return item.title;
   const i = item.title.indexOf(": ");

@@ -62,7 +62,7 @@ Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzg�
 | **Engelleme** | FortiGate'in External Connector olarak okuduğu engel listelerini yayımlar. Güvenlik duvarında yönetici yetkisi istemez |
 | **IP sorgulama** | Adresin ülkesi, ağ sahibi, ilk ve son görülmesi, portları ve konuştuğu adresler |
 | **Adres yerine ad** | Cihaz adları loglardan, DNS'ten ya da Active Directory'den gelir |
-| **Uyarılar** | E-posta ya da Telegram ile bildirim |
+| **Uyarılar** | Sorunlar ve yeni güvenlik olayları için e-posta ya da Telegram bildirimi |
 | **Erişim** | Roller, iki adımlı giriş ve oturum yönetimi |
 
 ## Ekran görüntüleri

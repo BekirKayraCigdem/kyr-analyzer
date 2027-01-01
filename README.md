@@ -62,7 +62,7 @@ Later updates are installed from the **Update** page. If a new version does not 
 | **Bans** | Publishes block lists that FortiGate reads as an External Connector. No administrator access to the firewall is needed |
 | **IP lookup** | Country, network owner, first and last activity, ports and peers of any address |
 | **Names, not just addresses** | Device names come from the logs, DNS or Active Directory |
-| **Alerts** | Notifications by email or Telegram |
+| **Alerts** | Email or Telegram notifications for problems and new security incidents |
 | **Access** | Roles, two-step sign-in and session management |
 
 ## Screenshots

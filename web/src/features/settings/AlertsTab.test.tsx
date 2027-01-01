@@ -14,6 +14,7 @@ const view = {
     disk_low: { enabled: true, threshold: 7 },
     threat_spike: { enabled: false, threshold: 100 },
     unknown_sender: { enabled: false, threshold: 0 },
+    incident: { enabled: true, threshold: 3 },
   },
   telegram: { enabled: false, chat_id: "", bot_token_set: true },
   email: { enabled: false, host: "", port: 587, username: "", from: "", to: [], tls: "starttls", password_set: false },
@@ -108,6 +109,22 @@ describe("AlertsTab", () => {
     expect(body.telegram).not.toHaveProperty("bot_token");
     expect(body.email).not.toHaveProperty("password");
     expect(body.telegram.bot_token_clear).toBeFalsy();
+  });
+
+  it("olay kuralının önemi, mesaj dili ve panel adresi kaydedilir", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    stub("yonetici", calls);
+    wrap(<AlertsTab />);
+    fireEvent.change(await screen.findByLabelText("Güvenlik olayı — eşik"), { target: { value: "4" } });
+    fireEvent.change(screen.getByLabelText("Mesaj dili"), { target: { value: "tr" } });
+    fireEvent.click(screen.getByRole("button", { name: "Bu adresi kullan" }));
+    expect(screen.queryByRole("button", { name: "Bu adresi kullan" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    expect(await screen.findByText("Kaydedildi")).toBeInTheDocument();
+    const body = JSON.parse(calls.find((c) => c.init?.method === "PUT")!.init!.body as string);
+    expect(body.rules.incident).toEqual({ enabled: true, threshold: 4 });
+    expect(body.lang).toBe("tr");
+    expect(body.panel_url).toBe(window.location.origin);
   });
 
   it("form kirliyken test düğmesi kapalıdır; temizken test POST'lanır", async () => {

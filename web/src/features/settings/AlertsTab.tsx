@@ -22,12 +22,16 @@ import { translateServerMessage } from "../../i18n/serverMessages";
 
 type Rule = { enabled: boolean; threshold: number };
 type AlertsView = {
+  lang?: string;
+  panel_url?: string;
   rules: Record<string, Rule>;
   telegram: { enabled: boolean; chat_id: string; bot_token_set: boolean };
   search_rules?: SearchRule[] | null;
   email: { enabled: boolean; host: string; port: number; username: string; from: string; to: string[]; tls: string; password_set: boolean };
 };
 type Form = {
+  lang: string;
+  panelUrl: string;
   rules: Record<string, Rule>;
   tgEnabled: boolean;
   chatId: string;
@@ -51,11 +55,14 @@ const RULES: { id: string; unit: TKey | null }[] = [
   { id: "disk_low", unit: "alerts.unit.days" },
   { id: "threat_spike", unit: "alerts.unit.count" },
   { id: "unknown_sender", unit: null },
+  { id: "incident", unit: null },
   { id: "anomaly", unit: null },
 ];
 
 // Sunucu sınırlarıyla (backend config.go bounds) uyumlu üst sınırlar.
 const RULE_MAX: Record<string, number> = { device_silent: 1440, disk_low: 365, threat_spike: 1000000 };
+
+const SEVERITIES = ["low", "medium", "high", "critical"] as const;
 
 // Kuralın API biçimli sorgusunu Log sayfasının URL'sine çevirir: tek `type` süzgeç olur, tür kümesi bir sekmeyle
 // birebir eşleşirse sekme seçilir; from/to/limit/cursor/columns atılır, diğer anahtarlar olduğu gibi geçer.
@@ -159,6 +166,8 @@ function SearchAlertsSection({ rules }: { rules: SearchRule[] }) {
 
 function toForm(v: AlertsView): Form {
   return {
+    lang: v.lang || "en",
+    panelUrl: v.panel_url ?? "",
     rules: JSON.parse(JSON.stringify(v.rules)) as Record<string, Rule>,
     tgEnabled: v.telegram.enabled,
     chatId: v.telegram.chat_id,
@@ -228,7 +237,7 @@ export function AlertsTab() {
     if (form.password) email.password = form.password;
     if (form.passwordClear) email.password_clear = true;
     try {
-      await apiPut("/api/alerts", { rules: form.rules, telegram, email });
+      await apiPut("/api/alerts", { lang: form.lang, panel_url: form.panelUrl.trim(), rules: form.rules, telegram, email });
       setMsg(t("alerts.saved"));
       setTests({});
       // Önbellekteki eski yanıttan değil, taze yanıttan eşitle (aksi halde form eski değerlere döner).
@@ -319,6 +328,21 @@ export function AlertsTab() {
                     <Switch aria-label={`${name} — ${t("alerts.enabled")}`} checked={r.enabled} onCheckedChange={(v) => setRule(id, { enabled: v })} />
                   </TableCell>
                   <TableCell>
+                    {id === "incident" && (
+                      <div className="w-44">
+                        <NativeSelect
+                          aria-label={`${name} — ${t("alerts.threshold")}`}
+                          value={String(r.threshold)}
+                          onChange={(e) => setRule(id, { threshold: Number(e.target.value) })}
+                        >
+                          {SEVERITIES.map((s, i) => (
+                            <option key={s} value={i + 1}>
+                              {s === "critical" ? t("alerts.onlyCritical") : t("alerts.sevMin", { s: t(`sev.${s}`) })}
+                            </option>
+                          ))}
+                        </NativeSelect>
+                      </div>
+                    )}
                     {unit && (
                       <div className="flex items-center gap-2">
                         <Input
@@ -342,6 +366,27 @@ export function AlertsTab() {
       </Panel>
 
       <SearchAlertsSection rules={view.search_rules ?? []} />
+
+      <Panel title={t("alerts.messages")} testId="alerts-messages">
+        <div className="grid items-start gap-3 sm:grid-cols-[180px_1fr]">
+          <Field label={t("alerts.lang")} htmlFor="al-lang">
+            <NativeSelect id="al-lang" value={form.lang} onChange={(e) => set({ lang: e.target.value })}>
+              <option value="tr">Türkçe</option>
+              <option value="en">English</option>
+            </NativeSelect>
+          </Field>
+          <Field label={t("alerts.panelUrl")} htmlFor="al-panel" help={t("alerts.panelUrl.hint")}>
+            <div className="flex gap-2">
+              <Input id="al-panel" type="url" value={form.panelUrl} placeholder={window.location.origin} onChange={(e) => set({ panelUrl: e.target.value })} />
+              {form.panelUrl !== window.location.origin && (
+                <Button variant="outline" onClick={() => set({ panelUrl: window.location.origin })}>
+                  {t("alerts.panelUrl.use")}
+                </Button>
+              )}
+            </div>
+          </Field>
+        </div>
+      </Panel>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Telegram" testId="alerts-telegram" aside={<Bell size={16} aria-hidden="true" className="text-muted" />}>

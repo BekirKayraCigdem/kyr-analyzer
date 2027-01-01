@@ -4,12 +4,12 @@ import { Bell } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { apiGet } from "../api/client";
 import { formatAgo } from "../lib/format";
-import { feedTitle } from "../features/anomalies/anomaly";
+import { feedTitle, type FeedIncident } from "../features/anomalies/anomaly";
 import { useT } from "../i18n";
 import { Badge } from "./ui/badge";
 import { EmptyState, ErrorState, LoadingState } from "./ui/states";
 
-export type FeedItem = { key: string; rule: string; title: string; state: "firing" | "resolved"; at: string };
+export type FeedItem = { key: string; rule: string; title: string; state: "firing" | "resolved"; at: string; incident?: FeedIncident };
 export type Feed = { active: FeedItem[]; events: FeedItem[] };
 
 export function useAlertFeed() {
@@ -90,7 +90,7 @@ export function NotificationsBell() {
               ) : (
                 <ul className="m-0 list-none p-0">
                   {active.map((a) => (
-                    <FeedRow key={a.key} item={a} />
+                    <FeedRow key={a.key} item={a} onOpen={() => setOpen(false)} />
                   ))}
                 </ul>
               )}
@@ -100,7 +100,7 @@ export function NotificationsBell() {
               ) : (
                 <ul className="m-0 list-none p-0">
                   {events.map((e, i) => (
-                    <FeedRow key={`${e.key}-${e.at}-${i}`} item={e} />
+                    <FeedRow key={`${e.key}-${e.at}-${i}`} item={e} onOpen={() => setOpen(false)} />
                   ))}
                 </ul>
               )}
@@ -117,12 +117,18 @@ export function NotificationsBell() {
   );
 }
 
-function FeedRow({ item }: { item: FeedItem }) {
+function FeedRow({ item, onOpen }: { item: FeedItem; onOpen: () => void }) {
   const { t } = useT();
   return (
     <li className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2">
       <Badge variant={item.state === "firing" ? "danger" : "success"}>{item.state === "firing" ? t("bell.firing") : t("bell.resolved")}</Badge>
-      <span className="min-w-0 flex-1 truncate">{feedTitle(item, t)}</span>
+      {item.incident ? (
+        <Link to={`/incidents/${item.incident.id}`} title={feedTitle(item, t)} onClick={onOpen} className="min-w-0 flex-1 truncate text-fg hover:text-accent">
+          {feedTitle(item, t)}
+        </Link>
+      ) : (
+        <span className="min-w-0 flex-1 truncate">{feedTitle(item, t)}</span>
+      )}
       <span className="num shrink-0 text-xs text-muted">{ago(item.at)}</span>
     </li>
   );

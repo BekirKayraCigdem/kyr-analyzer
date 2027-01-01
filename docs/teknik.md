@@ -363,8 +363,19 @@ API servisi dakikada bir şu kuralları denetler ve açık kanallara (Telegram, 
 | Disk dolacak | Tahmini dolma süresi X günün altında | açık, 7 gün |
 | Tehdit artışı | Son 5 dakikadaki `utm` log sayısı X'i aşıyor | kapalı, 100 |
 | Yeni kayıtsız gönderici | Daha önce görülmemiş bir IP log gönderiyor (açıldığı andaki liste bildirilmez) | kapalı |
+| Anomali | Yüksek ya da kritik önemde bir anomali açık | açık |
+| Güvenlik olayı | Seçilen önemde (ya da üstünde) bir olay açıldı, ağırlaştı ya da yeniden açıldı | açık, yüksek ve üstü |
 
-Mesajlar `🔴 FIRING` ve `🟢 RESOLVED` biçimindedir ve İngilizcedir. Aynı uyarı 60 dakika içinde yeniden gönderilmez; düzeldikten sonraki 60 dakikada yeniden tetiklenirse de gönderilmez. Durum bellekte tutulur, API yeniden başlarsa etkin bir uyarı bir kez daha gelebilir.
+Mesajlar `🔴 FIRING` ve `🟢 RESOLVED` biçimindedir (Türkçede `🔴 UYARI` ve `🟢 DÜZELDİ`). Dil **Mesajlar** kutusundan seçilir (`lang`: `tr` ya da `en`, varsayılan `en`). Aynı uyarı 60 dakika içinde yeniden gönderilmez; düzeldikten sonraki 60 dakikada yeniden tetiklenirse de gönderilmez. Durum bellekte tutulur, API yeniden başlarsa etkin bir uyarı bir kez daha gelebilir.
+
+**Olay bildirimleri** (`internal/alerts/incidents.go`) diğer kurallardan ayrı çalışır:
+
+- Her olay bir kez bildirilir; saatlik yineleme ve "düzeldi" mesajı yoktur. Önemi son bildirilenden yükselirse "ağırlaştı", kapandıktan sonra ağırlaşırsa "yeniden açıldı" mesajı gider. Gönderilemeyen mesaj sonraki dakikada yeniden denenir.
+- Bildirilenler `alerts/notified.json` dosyasında durur, yeniden başlatma mesajı yinelemez. Dosya ilk kez oluşurken ve kural kapalıyken var olan olaylar yalnız işaretlenir; eski olaylar topluca gönderilmez.
+- Tek denetimde 3'ten çok olay varsa tek mesajda listelenir (en çok 10 satır).
+- Bildirim eşiğini geçen açık bir olaya giren anomali, Anomali kuralından ayrıca gönderilmez.
+- Mesajda olayın türü, konusu, bulguları, etkilenenler, cihazlar ve başlangıç yazar. **Panel adresi** (`panel_url`) doluysa olayın bağlantısı da eklenir.
+- Uyarı akışında ve zilde "yeni" durumdaki olaylar etkin sayılır; biri incelemeye alınca ya da olay kapanınca satır düşer.
 
 Ayarlar **Ayarlar > Uyarılar** sekmesindedir (yalnız yönetici). Her kanalda "Test mesajı gönder" düğmesi vardır; önce kaydedin.
 
