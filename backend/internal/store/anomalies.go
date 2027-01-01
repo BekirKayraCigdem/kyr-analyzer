@@ -61,16 +61,18 @@ type RuleStat struct {
 	TopEntity                                         string // en çok kayıt açan konu
 	TopCount                                          uint64
 	Last                                              time.Time
+	Days                                              [7]uint64 // son 7 günde ilk kez açılan kayıtlar; 0 son 24 saat
 }
 
-// RuleStats from'dan beri görülen kayıtları tür başına sayar; devids boşsa bütün cihazlar.
-func (r *Reader) RuleStats(ctx context.Context, from time.Time, devids []string) ([]RuleStat, error) {
-	sql := `SELECT kind, sum(n), sum(act), sum(wrong), sum(hand), sum(auto), sum(heavy), sum(rep), count(), argMax(entity, (n, entity)), max(n), max(seen) FROM
+// RuleStats [from, now) içinde görülen kayıtları tür başına sayar; devids boşsa bütün cihazlar.
+func (r *Reader) RuleStats(ctx context.Context, from, now time.Time, devids []string) ([]RuleStat, error) {
+	sql := `SELECT kind, sum(n), sum(act), sum(wrong), sum(hand), sum(auto), sum(heavy), sum(rep), count(), argMax(entity, (n, entity)), max(n), max(seen), sumForEach(days) FROM
 		(SELECT kind, entity, count() AS n, countIf(status IN ('open', 'ack')) AS act, countIf(status = 'dismissed') AS wrong,
 			countIf(status = 'resolved' AND updated_by != '') AS hand, countIf(status = 'resolved' AND updated_by = '') AS auto,
-			countIf(severity IN ('high', 'critical')) AS heavy, sum(JSONExtractUInt(details, 'repeats')) AS rep, max(last_seen) AS seen
+			countIf(severity IN ('high', 'critical')) AS heavy, sum(JSONExtractUInt(details, 'repeats')) AS rep, max(last_seen) AS seen,
+			arrayMap(d -> countEqual(groupArray(intDiv(greatest(? - toUnixTimestamp64Milli(first_seen), 0), 86400000)), d), range(7)) AS days
 		FROM anomalies FINAL WHERE last_seen >= fromUnixTimestamp64Milli(?, 'UTC')`
-	args := []any{from.UnixMilli()}
+	args := []any{now.UnixMilli(), from.UnixMilli()}
 	if len(devids) > 0 {
 		sql += " AND devid IN (?)"
 		args = append(args, devids)
@@ -83,10 +85,12 @@ func (r *Reader) RuleStats(ctx context.Context, from time.Time, devids []string)
 	var out []RuleStat
 	for rows.Next() {
 		var s RuleStat
-		if err := rows.Scan(&s.Kind, &s.Total, &s.Active, &s.FalseAlarm, &s.Handled, &s.Closed, &s.Heavy, &s.Repeats, &s.Subjects, &s.TopEntity, &s.TopCount, &s.Last); err != nil {
+		var days []uint64
+		if err := rows.Scan(&s.Kind, &s.Total, &s.Active, &s.FalseAlarm, &s.Handled, &s.Closed, &s.Heavy, &s.Repeats, &s.Subjects, &s.TopEntity, &s.TopCount, &s.Last, &days); err != nil {
 			return nil, fmt.Errorf("kural sonucu tarama: %w", err)
 		}
 		s.Last = s.Last.UTC()
+		copy(s.Days[:], days)
 		out = append(out, s)
 	}
 	return out, rows.Err()

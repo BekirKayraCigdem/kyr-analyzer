@@ -32,7 +32,10 @@ import { SavedSearches } from "./SavedSearches";
 import { SearchAlertDialog } from "./SearchAlertDialog";
 import { useMe } from "../../app/useMe";
 import { parseSub, tabById, tabFields } from "./tabs";
+import { freshCount, LIVE_STEPS, useLive } from "./useLive";
+import { NativeSelect } from "../../components/ui/native-select";
 
+const SLOW_EVERY = 60_000; // canlı izlemede sayım, grafik ve alan değerleri en çok bu sıklıkta yenilenir
 const PAGE_SIZES = [25, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -127,17 +130,25 @@ export function LogsPage() {
     return p.toString();
   }, [search]);
   const now = useMemo(() => Date.now(), [searchKey, refreshTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Canlı izlemede yalnız liste yenilenir; ağır sorgular (sayım, grafik, alanlar) `now`ı izler.
+  const [live, setLive] = useState(0);
+  const [liveNow, setLiveNow] = useState(0);
+  const rowsNow = live ? Math.max(now, liveNow) : now;
   const tab = tabById(search.get("tab"));
   const sub = parseSub(search.get("sub"));
-  const params = useMemo(() => {
-    const p = logQueryToApiParams(state, filterToApiParams(parseFilter(new URLSearchParams(searchKey), now)));
+  const build = (at: number) => {
+    const p = logQueryToApiParams(state, filterToApiParams(parseFilter(new URLSearchParams(searchKey), at)));
     p.delete("type");
     for (const t of tab.types) p.append("type", t);
     for (const f of tabFields(tab, sub)) p.append("f", `${f.field}${f.op === "ne" ? "!" : ""}:${f.value}`);
     if (tab.id !== "all" && state.cols.length === 0) p.set("columns", tab.columns.join(","));
     return p;
-  }, [state, searchKey, now, tab, sub]);
-  const key = `${params.toString()}|${pageSize}`;
+  };
+  const params = useMemo(() => build(now), [state, searchKey, now, tab, sub]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rowParams = useMemo(() => (rowsNow === now ? params : build(rowsNow)), [params, rowsNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  const key = `${rowParams.toString()}|${pageSize}`;
+  // Zaman dışında aynı süzgeç: canlı yenilemede önceki satırlar yenisi gelene dek kalır.
+  const sameKey = `${searchKey}|${pageSize}`;
   const { filter, setCustomRange, setDevids } = useGlobalFilter();
   const [facetsOpen, setFacetsOpen] = useState(true);
   const facetInclude = useCallback(
@@ -151,19 +162,40 @@ export function LogsPage() {
   const cursor = stack[stack.length - 1];
   const page = stack.length;
   const query = useQuery({
-    queryKey: ["logs", key, cursor],
+    queryKey: ["logs", key, cursor, sameKey],
     queryFn: () => {
-      const p = new URLSearchParams(params);
+      const p = new URLSearchParams(rowParams);
       p.set("limit", String(pageSize));
       if (cursor) p.set("cursor", cursor);
       return apiGet<{ data: LogPage }>("/api/logs", p).then((r) => r.data);
     },
     // Sayfa değişirken önceki sayfa görünür kalır; süzgeç değişince eski sonuç gösterilmez.
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === key ? keepPreviousData(prev) : undefined),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === key || (live && prevQuery?.queryKey[3] === sameKey) ? keepPreviousData(prev) : undefined),
+    gcTime: live ? 30_000 : undefined,
     retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 1,
   });
 
   const rows = useMemo(() => query.data?.rows ?? [], [query.data]);
+  const fixedRange = filter.range === undefined; // başı sonu belli aralıkta yeni kayıt olmaz
+  const tableBox = useRef<HTMLDivElement>(null);
+  const waiting = useLive(fixedRange ? 0 : live, {
+    busy: () => query.isFetching,
+    paused: () => page > 1 || selected !== null || (tableBox.current?.querySelector(".vtable-scroll")?.scrollTop ?? 0) > 0,
+    onTick: () => {
+      const at = Date.now();
+      if (at - now >= SLOW_EVERY) setRefreshTick((n) => n + 1);
+      else setLiveNow(at);
+    },
+  });
+  const seen = useRef<{ key: string; ids: string[] }>({ key: "", ids: [] });
+  const [fresh, setFresh] = useState<{ n: number; more: boolean; at: number } | null>(null);
+  useEffect(() => {
+    if (query.isPlaceholderData || !query.data || page > 1) return;
+    const ids = query.data.rows.map(rowKey);
+    const p = seen.current;
+    seen.current = { key: sameKey, ids };
+    setFresh(live && p.key === sameKey ? { ...freshCount(p.ids, ids), at: query.dataUpdatedAt } : null);
+  }, [query.data, query.dataUpdatedAt, query.isPlaceholderData, sameKey, page]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = query.data?.next ?? "";
   const { isPlaceholderData } = query;
   const rangeFrom = (page - 1) * pageSize + 1;
@@ -298,6 +330,12 @@ export function LogsPage() {
               <RefreshCw size={14} aria-hidden="true" />
               {t("common.refresh")}
             </Button>
+            <div className="w-36 shrink-0">
+              <NativeSelect aria-label={t("live.label")} title={t(fixedRange ? "live.fixed" : "live.title")} disabled={fixedRange} value={fixedRange ? 0 : live} onChange={(e) => setLive(Number(e.target.value))} className="h-8 text-sm">
+                <option value={0}>{t("live.off")}</option>
+                {LIVE_STEPS.map((n) => <option key={n} value={n}>{t("live.every", { n })}</option>)}
+              </NativeSelect>
+            </div>
             <Button variant="outline" size="sm" disabled={exporting || !hasRows} onClick={() => void runExport()}>
               <Download size={14} aria-hidden="true" />
               {t("log.export")}
@@ -317,6 +355,12 @@ export function LogsPage() {
           </>
         }
       />
+      {live > 0 && !fixedRange && (
+        <p data-testid="live-status" className="m-0 flex items-center gap-2 text-sm text-muted">
+          <span aria-hidden="true" className={`size-2 rounded-full ${waiting ? "bg-muted" : "animate-pulse bg-success motion-reduce:animate-none"}`} />
+          {waiting ? t("live.waiting") : fresh ? t("live.status", { time: formatDateTime(fresh.at).slice(-8), n: `${formatInt(fresh.n)}${fresh.more ? "+" : ""}` }) : t("live.started", { n: live })}
+        </p>
+      )}
       <Histogram params={params} onBrush={setCustomRange} />
       <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start">
         {facetsOpen && (
@@ -362,7 +406,7 @@ export function LogsPage() {
               )
             ) : (
               <DataTableCard>
-                <div className="h-[calc(100vh-26rem)] min-h-[360px]">
+                <div ref={tableBox} className="h-[calc(100vh-26rem)] min-h-[360px]">
                   <VirtualTable
                     columns={columns}
                     labelOf={(c) => columnLabel(c, t)}

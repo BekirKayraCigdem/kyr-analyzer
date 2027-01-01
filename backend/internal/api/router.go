@@ -64,7 +64,7 @@ type Store interface {
 	DeviceSpans(ctx context.Context, f query.Filter, src query.Source, min time.Duration) ([]store.DeviceSpan, error)
 	DevicePerf(ctx context.Context, f query.Filter, step time.Duration) ([]store.PerfPoint, error)
 	Coverage(ctx context.Context, from time.Time) ([]store.CoverageRow, error)
-	RuleStats(ctx context.Context, from time.Time, devids []string) ([]store.RuleStat, error)
+	RuleStats(ctx context.Context, from, now time.Time, devids []string) ([]store.RuleStat, error)
 	System(ctx context.Context, now time.Time) (store.SystemInfo, error)
 	DiskTotal(ctx context.Context) (uint64, error)
 	Storage(ctx context.Context, now time.Time) (store.StorageRaw, error)

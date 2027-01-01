@@ -129,19 +129,20 @@ func (s *server) anomalySuggestions(w http.ResponseWriter, r *http.Request) {
 const qualityDays = 30
 
 type qualityJSON struct {
-	Kind       string `json:"kind"`
-	Verdict    string `json:"verdict"`
-	Total      uint64 `json:"total"`
-	Active     uint64 `json:"active"`
-	FalseAlarm uint64 `json:"false_alarm"`
-	Handled    uint64 `json:"handled"`
-	Closed     uint64 `json:"closed"`
-	Repeats    uint64 `json:"repeats"`
-	Subjects   uint64 `json:"subjects"`
-	TopEntity  string `json:"top_entity"`
-	TopCount   uint64 `json:"top_count"`
-	Exceptions int    `json:"exceptions"`
-	Last       int64  `json:"last"`
+	Kind       string    `json:"kind"`
+	Verdict    string    `json:"verdict"`
+	Total      uint64    `json:"total"`
+	Active     uint64    `json:"active"`
+	FalseAlarm uint64    `json:"false_alarm"`
+	Handled    uint64    `json:"handled"`
+	Closed     uint64    `json:"closed"`
+	Repeats    uint64    `json:"repeats"`
+	Subjects   uint64    `json:"subjects"`
+	TopEntity  string    `json:"top_entity"`
+	TopCount   uint64    `json:"top_count"`
+	Exceptions int       `json:"exceptions"`
+	Last       int64     `json:"last"`
+	Daily      [7]uint64 `json:"daily"` // 0: son 24 saat
 }
 
 // anomalyQuality her tespit kuralının son 30 gündeki sonucunu ve karnesini verir; seçili zaman aralığına bağlı değildir.
@@ -153,7 +154,7 @@ func (s *server) anomalyQuality(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := s.ctx(r)
 	defer cancel()
-	stats, err := s.Store.RuleStats(ctx, s.Now().Add(-qualityDays*24*time.Hour), f.Devids)
+	stats, err := s.Store.RuleStats(ctx, s.Now().Add(-qualityDays*24*time.Hour), s.Now(), f.Devids)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -172,7 +173,7 @@ func (s *server) anomalyQuality(w http.ResponseWriter, r *http.Request) {
 		if q.Total > 0 {
 			last = ms(q.Last)
 		}
-		out = append(out, qualityJSON{q.Kind, q.Verdict, q.Total, q.Active, q.FalseAlarm, q.Handled, q.Closed, q.Repeats, q.Subjects, q.TopEntity, q.TopCount, q.Exceptions, last})
+		out = append(out, qualityJSON{q.Kind, q.Verdict, q.Total, q.Active, q.FalseAlarm, q.Handled, q.Closed, q.Repeats, q.Subjects, q.TopEntity, q.TopCount, q.Exceptions, last, q.Days})
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"days": qualityDays, "rules": out}})
 }

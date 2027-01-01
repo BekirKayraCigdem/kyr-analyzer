@@ -14,8 +14,9 @@ func TestVerdict(t *testing.T) {
 		QualityQuiet:  {{}},
 		QualityNoisy:  {{Total: 9, FalseAlarm: 2, Closed: 7}, {Total: 4, FalseAlarm: 2, Handled: 2}},
 		QualityUseful: {{Total: 9, Handled: 1, FalseAlarm: 1}, {Total: 50, Handled: 3, FalseAlarm: 2, Closed: 45}},
-		QualityBusy:   {{Total: 20, Closed: 18, Active: 2}},
-		QualityReview: {{Total: 19, Closed: 19}, {Total: 1, FalseAlarm: 1}, {Total: 40, Closed: 40, Heavy: 5}, {Total: 40, Closed: 20, Active: 20}},
+		QualityBusy:   {{Total: 20, Closed: 18, Active: 2, Days: [7]uint64{3, 3, 3, 3, 3, 3, 2}}, {Total: 90, Closed: 90, Days: [7]uint64{0, 6, 15}}},
+		QualityCalmed: {{Total: 75, Closed: 75, Days: [7]uint64{0, 0, 6, 6, 10, 6}}},
+		QualityReview: {{Total: 19, Closed: 19}, {Total: 1, FalseAlarm: 1}, {Total: 40, Closed: 40, Heavy: 5, Days: [7]uint64{40}}, {Total: 40, Closed: 20, Active: 20, Days: [7]uint64{40}}, {Total: 400, Closed: 400, Days: [7]uint64{2}}},
 	} {
 		for _, s := range list {
 			if got := verdict(s); got != want {
@@ -26,7 +27,7 @@ func TestVerdict(t *testing.T) {
 }
 
 func TestQuality(t *testing.T) {
-	got := Quality([]store.RuleStat{{Kind: PortScan, Total: 5, FalseAlarm: 3}, {Kind: Beacon, Total: 2}, {Kind: Lateral, Total: 30, Closed: 30}, {Kind: "silinmis", Total: 4}},
+	got := Quality([]store.RuleStat{{Kind: PortScan, Total: 5, FalseAlarm: 3}, {Kind: Beacon, Total: 2}, {Kind: Lateral, Total: 30, Closed: 30, Days: [7]uint64{30}}, {Kind: "silinmis", Total: 4}},
 		[]store.SecurityItem{{Type: Exception, Kind: PortScan, Value: "10.0.0.1"}, {Type: Exception, Kind: Beacon}, {Type: Exception, Kind: HostSweep, Devid: "FG1"}, {Type: Exception, Value: "10.0.0.2"}, {Type: Watch, Kind: DNSTunnel}})
 	if len(got) != len(Kinds) {
 		t.Fatalf("%d tür, beklenen %d", len(got), len(Kinds))

@@ -170,7 +170,7 @@ func TestRuleStats(t *testing.T) {
 	if err := s.Put(ctx, first,
 		rec("port_scan", "FG1", "10.0.0.1", "high", "resolved", "", `{"repeats":3}`, 2*time.Hour),
 		rec("port_scan", "FG2", "10.0.0.2", "low", "resolved", "admin", "{}", 3*time.Hour),
-		rec("port_scan", "FG1", "10.0.0.3", "low", "ack", "admin", "{}", 3*time.Hour),
+		rec("port_scan", "FG1", "10.0.0.3", "low", "ack", "admin", "{}", 60*time.Hour),
 		rec("beacon", "FG1", "10.0.0.3", "low", "open", "", "{}", 50*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -179,12 +179,12 @@ func TestRuleStats(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := NewReader(conn)
-	l, err := r.RuleStats(ctx, now.Add(-30*24*time.Hour), nil)
-	want := RuleStat{Kind: "port_scan", Total: 4, Active: 1, FalseAlarm: 1, Handled: 1, Closed: 1, Heavy: 1, Repeats: 3, Subjects: 3, TopEntity: "10.0.0.1", TopCount: 2, Last: now.Add(-time.Hour)}
+	l, err := r.RuleStats(ctx, now.Add(-30*24*time.Hour), now, nil)
+	want := RuleStat{Kind: "port_scan", Total: 4, Active: 1, FalseAlarm: 1, Handled: 1, Closed: 1, Heavy: 1, Repeats: 3, Subjects: 3, TopEntity: "10.0.0.1", TopCount: 2, Last: now.Add(-time.Hour), Days: [7]uint64{3, 0, 1}}
 	if err != nil || len(l) != 1 || l[0] != want {
 		t.Errorf("RuleStats: %+v %v\nbeklenen %+v", l, err, want)
 	}
-	if l, err := r.RuleStats(ctx, now.Add(-30*24*time.Hour), []string{"FG2"}); err != nil || len(l) != 1 || l[0].Total != 1 {
+	if l, err := r.RuleStats(ctx, now.Add(-30*24*time.Hour), now, []string{"FG2"}); err != nil || len(l) != 1 || l[0].Total != 1 {
 		t.Errorf("cihaz süzgeci: %+v %v", l, err)
 	}
 }

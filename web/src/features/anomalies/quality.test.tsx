@@ -7,15 +7,18 @@ import { AnomaliesPage } from "./AnomaliesPage";
 import { current, type Anomaly } from "./anomaly";
 import { missingFamily, topShare, type RuleQuality } from "./quality";
 
+vi.mock("../../components/ui/viz/SparkArea", () => ({ SparkArea: (p: { data: number[] }) => <i data-testid="spark">{p.data.join()}</i> }));
+
 const NOW = Date.now();
 const MIN = 60_000;
 const env = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
-const rule = (o: Partial<RuleQuality>): RuleQuality => ({ kind: "port_scan", verdict: "review", total: 0, active: 0, false_alarm: 0, handled: 0, closed: 0, repeats: 0, subjects: 0, top_entity: "", top_count: 0, exceptions: 0, last: 0, ...o });
+const rule = (o: Partial<RuleQuality>): RuleQuality => ({ kind: "port_scan", verdict: "review", total: 0, active: 0, false_alarm: 0, handled: 0, closed: 0, repeats: 0, subjects: 0, top_entity: "", top_count: 0, exceptions: 0, last: 0, daily: [0, 0, 0, 0, 0, 0, 0], ...o });
 const RULES = [
-  rule({ verdict: "noisy", total: 10, active: 1, false_alarm: 4, handled: 1, closed: 4, top_entity: "10.0.0.9", top_count: 8, exceptions: 2, last: NOW - 5 * MIN }),
+  rule({ verdict: "noisy", total: 10, active: 1, false_alarm: 4, handled: 1, closed: 4, top_entity: "10.0.0.9", top_count: 8, exceptions: 2, last: NOW - 5 * MIN, daily: [1, 2, 0, 0, 0, 0, 4] }),
   rule({ kind: "password_spray", verdict: "busy", total: 30, closed: 30, top_entity: "vpn", top_count: 30, last: NOW }),
   rule({ kind: "beacon", verdict: "quiet" }),
   rule({ kind: "outbreak", verdict: "quiet" }),
+  rule({ kind: "resource_high", verdict: "quiet" }),
   rule({ kind: "host_sweep", verdict: "off", exceptions: 1 }),
 ];
 const item = (o: Partial<Anomaly>): Anomaly => ({
@@ -32,7 +35,7 @@ function setup(url: string, items: Anomaly[] = []) {
     calls.push(u);
     const path = u.split("?")[0];
     if (path === "/api/auth/me") return env({ username: "u", role: "izleyici" });
-    if (path === "/api/devices") return env([{ devid: "FG1", devname: "Merkez" }]);
+    if (path === "/api/devices") return env([{ devid: "FG1", devname: "Merkez", vendor: "paloalto" }]);
     if (path === "/api/coverage") return env({ days: 7, devices: { FG1: { traffic: { count: 1, last: NOW } } } });
     if (path === "/api/anomalies/quality") return env({ days: 30, rules: RULES });
     return env({ items, risk: 5, enabled: true, last_scan: NOW, failed: false });
@@ -54,6 +57,8 @@ describe("Kural kalitesi", () => {
     expect(noisy).toHaveTextContent("Karar verdiğiniz 5 kaydın 4 tanesi yanlış alarm.");
     expect(noisy).toHaveTextContent("Kayıtların %80 kadarı tek konudan: 10.0.0.9. Olağan işiyse istisna ekleyin.");
     expect(noisy).toHaveTextContent("2 istisna tanımlı.");
+    expect(noisy).toHaveTextContent("7 yeni, son 24 saatte 1");
+    expect(within(noisy).getByTestId("spark")).toHaveTextContent("4,0,0,0,0,2,1"); // eskiden yeniye
     expect(screen.getByTestId("q-password_spray")).toHaveTextContent("VPN girişi");
     expect(screen.getByTestId("q-password_spray")).not.toHaveTextContent("istisna ekleyin");
     expect(calls).toContain("/api/anomalies/quality?devid=FG1"); // zaman aralığı gönderilmez
@@ -63,6 +68,7 @@ describe("Kural kalitesi", () => {
     setup("/anomalies?tab=quality");
     const box = await screen.findByTestId("quality-silent");
     await waitFor(() => expect(within(box).getByTestId("q-outbreak")).toHaveTextContent("Log gelmiyor: Saldırı ve virüs"));
+    await waitFor(() => expect(within(box).getByTestId("q-resource_high")).toHaveTextContent("Palo Alto göndermez"));
     expect(within(box).getByTestId("q-beacon")).toHaveTextContent("Durum görülmedi");
     expect(within(box).getByTestId("q-host_sweep")).toHaveTextContent("İstisnayla kapatılmış");
   });

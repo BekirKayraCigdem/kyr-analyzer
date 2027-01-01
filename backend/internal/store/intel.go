@@ -176,7 +176,8 @@ const (
 	intelWeak    = "(proto IN (1, 58) OR dstport = 123)"
 	intelService = "multiIf(proto IN (1, 58), 'PING', dstport = 123, 'NTP', concat(toString(dstport), if(proto = 17, '/UDP', '/TCP')))"
 	// intelSilent: trafik kaydı var ama karşılık yok. TCP'de 200 bayta kadarı yalnız el sıkışmadır (bkz. exposed_1d).
-	intelSilent  = "(countIf(type = 'traffic') > 0 AND countIf(type = 'traffic' AND rcvdbyte > if(proto = 6, 200, 0)) = 0)"
+	// IPsec kapısı (UDP 500/4500) soran herkese birkaç paketle yanıt verir; kurulan tünel bundan çok veri taşır.
+	intelSilent  = "(countIf(type = 'traffic') > 0 AND countIf(type = 'traffic' AND rcvdbyte > multiIf(proto = 6, 200, proto = 17 AND dstport IN (500, 4500), 10000, 0)) = 0)"
 	intelOuter   = "any(u), count() AS n, countIf(b = 0) AS passed, countIf(w = 0), arrayStringConcat(arraySort(arraySlice(arrayDistinct(arrayFlatten(groupArray(20)(svc))), 1, 4)), ', '), max(last)"
 	intelSession = "anyIf(user, user != '') AS u, max(" + intelBlocked + ") AS b, max(" + intelWeak + ") AS w, groupUniqArrayIf(2)(" + intelService + ", proto IN (1, 6, 17, 58)) AS svc, max(ts) AS last"
 )

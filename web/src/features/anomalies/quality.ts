@@ -1,6 +1,6 @@
 import type { Coverage, Family } from "../health/coverage";
 
-export type Verdict = "noisy" | "busy" | "review" | "useful" | "off" | "quiet";
+export type Verdict = "noisy" | "busy" | "calmed" | "review" | "useful" | "off" | "quiet";
 export type RuleQuality = {
   kind: string;
   verdict: Verdict;
@@ -15,6 +15,7 @@ export type RuleQuality = {
   top_count: number;
   exceptions: number;
   last: number;
+  daily: number[]; // yeni kayıtlar; 0 son 24 saat
 };
 export type QualityData = { days: number; rules: RuleQuality[] };
 
