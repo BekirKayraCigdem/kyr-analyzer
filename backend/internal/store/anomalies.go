@@ -168,7 +168,7 @@ func (r *Reader) deviceCounts(ctx context.Context, sel, table, col string, from,
 	return out, rows.Err()
 }
 
-// Upload bir iç IP'nin pencere içindeki gönderimi ve geçmiş saatlik en yükseğidir.
+// Upload bir iç IP'nin pencere içinde internete gönderdiği ve geçmişte bir saatte gönderebildiği en çok veridir.
 type Upload struct {
 	Devid, IP       string
 	Bytes, PastPeak uint64
@@ -176,17 +176,23 @@ type Upload struct {
 
 const tsRange = "ts >= fromUnixTimestamp64Milli(?, 'UTC') AND ts < fromUnixTimestamp64Milli(?, 'UTC')"
 
-// Uploads pencerede en az minBytes gönderen kaynakları, baseFrom'dan pencereye dek saatlik en yüksek gönderimleriyle verir.
+// Uploads pencerede internete en az minBytes gönderen yerel cihazları verir. Saatlik özet (ips_1h) iç trafiği de
+// saydığı için geçmişin en yükseği, internete gönderimin günlük toplamıyla (uploads_1d, pencere hariç) sınırlanır:
+// yoksa yedekleme gibi iç aktarımlar gerçek bir sızıntıyı olağan gösterirdi.
 func (r *Reader) Uploads(ctx context.Context, baseFrom, from, to time.Time, minBytes uint64) ([]Upload, error) {
-	rows, err := r.conn.Query(ctx, `SELECT w.devid, w.ip, w.b, p.peak FROM
-		(SELECT devid, srcip AS ip, sum(sentdelta) AS b FROM logs WHERE type = 'traffic' AND `+tsRange+`
-			GROUP BY devid, ip HAVING b >= ? ORDER BY b DESC LIMIT 100) AS w
+	rows, err := r.conn.Query(ctx, `WITH w AS (SELECT devid, srcip AS ip, sum(sentdelta) AS wb FROM logs WHERE `+uploadLive+` AND `+tsRange+`
+			AND `+privateIP("srcip")+` AND `+publicIP("dstip")+` GROUP BY devid, ip HAVING wb >= ? ORDER BY wb DESC LIMIT 100)
+		SELECT toString(w.devid), w.ip, w.wb, least(p.peak, greatest(d.old, if(d.today > w.wb, d.today - w.wb, 0))) FROM w
 		LEFT JOIN (SELECT devid, ip, max(b) AS peak FROM
 			(SELECT devid, ip, hour, sum(sent_bytes) AS b FROM ips_1h
 			 WHERE side = 'src' AND hour >= fromUnixTimestamp64Milli(?, 'UTC') AND hour < toStartOfHour(fromUnixTimestamp64Milli(?, 'UTC'))
-			 GROUP BY devid, ip, hour) GROUP BY devid, ip) AS p
-		ON w.devid = p.devid AND w.ip = p.ip ORDER BY w.b DESC`,
-		from.UnixMilli(), to.UnixMilli(), minBytes, baseFrom.UnixMilli(), from.UnixMilli())
+			 GROUP BY devid, ip, hour) GROUP BY devid, ip) AS p ON w.devid = p.devid AND w.ip = p.ip
+		LEFT JOIN (SELECT devid, src, maxIf(b, day < toDate(?)) AS old, maxIf(b, day = toDate(?)) AS today FROM
+			(SELECT devid, src, day, sum(sent) AS b FROM uploads_1d WHERE day >= toDate(?) AND src IN (SELECT ip FROM w) GROUP BY devid, src, day)
+			GROUP BY devid, src) AS d ON w.devid = d.devid AND w.ip = d.src
+		ORDER BY w.wb DESC`,
+		from.UnixMilli(), to.UnixMilli(), minBytes, baseFrom.UnixMilli(), from.UnixMilli(),
+		to.UTC().Format(time.DateOnly), to.UTC().Format(time.DateOnly), baseFrom.UTC().Format(time.DateOnly))
 	if err != nil {
 		return nil, fmt.Errorf("gönderim sorgusu: %w", err)
 	}

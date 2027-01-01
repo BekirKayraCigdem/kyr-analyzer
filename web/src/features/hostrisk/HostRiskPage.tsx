@@ -83,11 +83,11 @@ function DetailBox({ h, days, device }: { h: RiskHost; days: number; device: (id
       {h.anomalies.length > 0 && (
         <div className="min-w-0 text-sm">
           <H k="attackers.findings" />
-          {h.anomalies.slice(0, 10).map((a) => (
-            <div key={a.id} className="flex flex-wrap items-center gap-2 py-0.5" data-testid="host-finding">
+          {h.anomalies.map((a) => (
+            <div key={a.kind} className="flex flex-wrap items-center gap-2 py-0.5" data-testid="host-finding">
               <SeverityBadge level={a.severity} />
-              <span>{kindTitle(a.kind, t)}</span>
-              <span className="text-muted">{t(`anom.st.${a.status}` as TKey)} · {formatDateTime(a.last_seen)}</span>
+              <span>{kindTitle(a.kind, t)}{a.count > 1 && ` (${formatInt(a.count)})`}</span>
+              <span className="text-muted">{t(`anom.st.${a.status}` as TKey)} · {formatDateTime(a.last)}</span>
             </div>
           ))}
           <Link to="/anomalies">{t("accounts.openFindings")}</Link>

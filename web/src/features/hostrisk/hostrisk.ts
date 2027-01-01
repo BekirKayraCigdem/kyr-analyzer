@@ -1,12 +1,13 @@
 import type { TKey } from "../../i18n";
-import { kindTitle, type Anomaly } from "../anomalies/anomaly";
+import { kindTitle } from "../anomalies/anomaly";
 import { typeKey, type Incident } from "../incidents/incident";
 
 export type Level = "high" | "medium" | "low";
 export type Reason = { type: "incident" | "anomaly" | "exposed" | "threats"; key: string; severity: string; count: number; points: number; past: boolean };
 export type Service = { port: number; proto: string; ports: number; service: string; risk: Level; answered: boolean; last: number };
+export type Finding = { kind: string; severity: string; status: string; count: number; last: number };
 export type RiskHost = {
-  ip: string; name: string; users: string[]; devids: string[]; score: number; level: Level; reasons: Reason[]; incidents: Incident[]; anomalies: Anomaly[]; services: Service[];
+  ip: string; name: string; users: string[]; devids: string[]; score: number; level: Level; reasons: Reason[]; incidents: Incident[]; anomalies: Finding[]; services: Service[];
   attacks: number; passed: number; handled: number; sent: number; prev: number; last: number;
 };
 export type RiskHosts = { days: number; hosts: RiskHost[]; total: number; counts: { high: number; medium: number; incident: number; exposed: number }; has_prev: boolean };

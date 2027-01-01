@@ -1024,7 +1024,7 @@ export const tr = {
   "anom.k.threat_spike.why": "Güvenlik modülleri olağandan çok daha fazla saldırı yakaladı.",
   "anom.k.threat_spike.do": "Güvenlik olayları sayfasında imzaları ve hedef alınan cihazları inceleyin.",
   "anom.k.upload_spike": "Olağan dışı veri gönderimi",
-  "anom.k.upload_spike.why": "Yerel ağdaki bir cihaz, daha önceki en yüksek değerinin çok üzerinde veri gönderdi.",
+  "anom.k.upload_spike.why": "Yerel ağdaki bir cihaz, internete, daha önceki en yüksek değerinin çok üzerinde veri gönderdi.",
   "anom.k.upload_spike.do": "Gönderimin yedekleme gibi beklenen bir iş olup olmadığını doğrulayın. Değilse veri sızıntısı olasılığını araştırın.",
   "anom.k.port_scan": "Port taraması",
   "anom.k.port_scan.why": "Bir kaynak, kısa sürede aynı hedefin çok sayıda portunu denedi.",

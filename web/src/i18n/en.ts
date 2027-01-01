@@ -1026,7 +1026,7 @@ export const en: Record<TKey, string> = {
   "anom.k.threat_spike.why": "The security modules caught far more attacks than usual.",
   "anom.k.threat_spike.do": "Review the signatures and targeted devices on the Security events page.",
   "anom.k.upload_spike": "Unusual data upload",
-  "anom.k.upload_spike.why": "A device on the local network sent far more data than its previous peak.",
+  "anom.k.upload_spike.why": "A device on the local network sent far more data to the internet than its previous peak.",
   "anom.k.upload_spike.do": "Confirm whether this was an expected job such as a backup. If not, investigate a possible data leak.",
   "anom.k.port_scan": "Port scan",
   "anom.k.port_scan.why": "One source tried many ports on the same target in a short time.",

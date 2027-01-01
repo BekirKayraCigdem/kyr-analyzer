@@ -19,7 +19,7 @@ const LIST = [
       { type: "incident", key: "i1", severity: "high", count: 1, points: 60, past: false }, { type: "anomaly", key: "host_sweep", severity: "high", count: 2, points: 16, past: true },
       { type: "threats", key: "src", severity: "medium", count: 7, points: 12, past: false }, { type: "threats", key: "passed", severity: "medium", count: 3, points: 4, past: false },
     ],
-    anomalies: [{ id: "a1", kind: "host_sweep", devid: "FG1", entity: "10.0.0.5", severity: "high", status: "resolved", score: 1, observed: 9, expected: 0, details: {}, note: "", updated_by: "", first_seen: now, last_seen: now }],
+    anomalies: [{ kind: "host_sweep", severity: "high", status: "resolved", count: 10, last: now }],
   }),
   host({}),
 ];
@@ -59,7 +59,7 @@ describe("Riskli iç cihazlar", () => {
     for (const x of ["60 puan", "engellenmeyen 3 saldırı", "2 bulgu puana girmedi", "önceki dönem"]) expect(box).toHaveTextContent(x);
     expect(within(within(box).getByTestId("host-incident")).getByRole("link")).toHaveAttribute("href", "/incidents/i1");
     expect(within(box).getByRole("link", { name: "Cihaza gelen kayıtlar" }).getAttribute("href")).toContain("f=dstip%3A10.0.0.5");
-    expect(within(box).getByTestId("host-finding")).toHaveTextContent("Kapandı");
+    expect(within(box).getByTestId("host-finding")).toHaveTextContent(/\(10\)Kapandı/);
     fireEvent.click(screen.getByRole("button", { name: "10.0.0.9 ayrıntısı" }));
     expect(screen.getByTestId("host-service")).toHaveTextContent("Düşük443/tcpHTTPSyanıt veriyor");
   });

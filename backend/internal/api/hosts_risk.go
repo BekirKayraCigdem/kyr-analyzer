@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"kyr-analyzer/backend/internal/anomaly"
 	"kyr-analyzer/backend/internal/hostrisk"
 	"kyr-analyzer/backend/internal/posture"
 	"kyr-analyzer/backend/internal/query"
@@ -16,7 +17,7 @@ const (
 	riskHostLimit    = 1000
 	riskHostFindings = 5000 // dış tarayıcıların bulguları iç cihazlarınkini liste dışına itmesin
 	riskHostThreats  = 5000
-	riskHostItems    = 20 // cihaz başına listelenen bulgu ve servis
+	riskHostItems    = 20 // cihaz başına listelenen servis
 )
 
 type riskReasonJSON struct {
@@ -26,6 +27,37 @@ type riskReasonJSON struct {
 	Count    uint64 `json:"count"`
 	Points   int    `json:"points"`
 	Past     bool   `json:"past"`
+}
+
+// riskFindingJSON cihazın aynı türden bulgularıdır: önem en ağırın, durum (sürüyorsa) sürenin, yoksa en yeninindir.
+type riskFindingJSON struct {
+	Kind     string `json:"kind"`
+	Severity string `json:"severity"`
+	Status   string `json:"status"`
+	Count    int    `json:"count"`
+	Last     int64  `json:"last"`
+}
+
+// groupFindings en yeniden eskiye sıralı bulguları türe göre toplar.
+func groupFindings(list []store.Anomaly) []riskFindingJSON {
+	rank := []string{anomaly.Low, anomaly.Medium, anomaly.High, anomaly.Critical}
+	out := []riskFindingJSON{}
+	for _, a := range list {
+		i := slices.IndexFunc(out, func(x riskFindingJSON) bool { return x.Kind == a.Kind })
+		if i < 0 {
+			out = append(out, riskFindingJSON{a.Kind, a.Severity, a.Status, 1, ms(a.LastSeen)})
+			continue
+		}
+		x := &out[i]
+		x.Count++
+		if slices.Index(rank, a.Severity) > slices.Index(rank, x.Severity) {
+			x.Severity = a.Severity
+		}
+		if x.Status == anomaly.Resolved {
+			x.Status = a.Status
+		}
+	}
+	return out
 }
 
 type riskServiceJSON struct {
@@ -47,7 +79,7 @@ type riskHostJSON struct {
 	Level     string            `json:"level"`
 	Reasons   []riskReasonJSON  `json:"reasons"`
 	Incidents []incidentJSON    `json:"incidents"`
-	Anomalies []anomalyJSON     `json:"anomalies"`
+	Anomalies []riskFindingJSON `json:"anomalies"`
 	Services  []riskServiceJSON `json:"services"`
 	Attacks   uint64            `json:"attacks"` // cihazdan çıkan kayıtlar
 	Passed    uint64            `json:"passed"`
@@ -132,7 +164,7 @@ func (s *server) riskHosts(w http.ResponseWriter, r *http.Request) {
 		}
 		u := sent[h.IP]
 		j := riskHostJSON{IP: h.IP, Name: s.Directory.Host(h.IP), Users: orEmpty(u.Users), Devids: h.Devids, Score: h.Score, Level: level, Reasons: []riskReasonJSON{}, Incidents: []incidentJSON{},
-			Anomalies: []anomalyJSON{}, Services: []riskServiceJSON{}, Attacks: h.Threats.AsSrc, Passed: h.Threats.Passed, Handled: h.Handled, Sent: u.Bytes, Prev: u.Prev, Last: ms(h.Last)}
+			Anomalies: groupFindings(h.Anomalies), Services: []riskServiceJSON{}, Attacks: h.Threats.AsSrc, Passed: h.Threats.Passed, Handled: h.Handled, Sent: u.Bytes, Prev: u.Prev, Last: ms(h.Last)}
 		for _, d := range u.Devids {
 			if !slices.Contains(j.Devids, d) {
 				j.Devids = append(j.Devids, d)
@@ -147,9 +179,6 @@ func (s *server) riskHosts(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, x := range h.Incidents {
 			j.Incidents = append(j.Incidents, toIncident(x))
-		}
-		for _, a := range h.Anomalies[:min(len(h.Anomalies), riskHostItems)] {
-			j.Anomalies = append(j.Anomalies, toAnomaly(a))
 		}
 		for _, x := range h.Services[:min(len(h.Services), riskHostItems)] {
 			name := ""

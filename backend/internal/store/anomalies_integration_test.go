@@ -42,8 +42,8 @@ func TestAnomalyQueries(t *testing.T) {
 		add(in, scan)
 	}
 	for i := 0; i < 3; i++ {
-		add(in, model.Log{Type: "traffic", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstPort: 443, DstCountry: "Brazil", SentDelta: 100})
-		add(in, model.Log{Type: "traffic", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstPort: 443, DstCountry: "Germany"})
+		add(in, model.Log{Type: "traffic", Subtype: "forward", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstPort: 443, DstCountry: "Brazil", SentDelta: 100})
+		add(in, model.Log{Type: "traffic", Subtype: "forward", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstPort: 443, DstCountry: "Germany"})
 		add(in, model.Log{Type: "event", Subtype: "system", Action: "perf-stats", Extra: map[string]string{"cpu": "90", "mem": "33"}})
 		add(in, model.Log{Type: "event", Subtype: "system", Action: "login", User: "admin", SrcIP: ip("5.6.7.8"), Extra: map[string]string{"status": "failed"}})
 		// FortiCloud'un kendi giriş denemeleri: kaynak ve durum yok, sayılmamalı.
@@ -53,7 +53,10 @@ func TestAnomalyQueries(t *testing.T) {
 	add(in.Add(time.Minute), model.Log{Type: "event", Subtype: "system", Action: "login", User: "admin", SrcIP: ip("5.6.7.8"), Extra: map[string]string{"status": "success"}})
 	add(in, model.Log{Type: "event", Subtype: "system", Action: "login", User: "admin", SrcIP: ip("10.0.0.2"), Extra: map[string]string{"status": "success"}})
 	add(old, model.Log{Type: "event", Subtype: "system", Action: "login", User: "admin", SrcIP: ip("10.0.0.2"), Extra: map[string]string{"status": "success"}})
-	add(old, model.Log{Type: "traffic", Action: "accept", SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstCountry: "Germany", SentDelta: 40})
+	add(old, model.Log{Type: "traffic", Subtype: "forward", Action: "accept", SrcIP: ip("10.0.0.9"), DstIP: ip("8.8.8.8"), DstCountry: "Germany", SentDelta: 40})
+	// İç ağdaki yedekleme ne bulgu olur ne de internete gönderimin geçmişini yükseltir.
+	add(old, model.Log{Type: "traffic", Subtype: "forward", Action: "accept", SrcIP: ip("10.0.0.9"), DstIP: ip("10.0.0.50"), SentDelta: 5000})
+	add(in, model.Log{Type: "traffic", Subtype: "forward", Action: "accept", SrcIP: ip("10.0.0.60"), DstIP: ip("10.0.0.50"), SentDelta: 9000})
 	add(in, model.Log{Type: "utm", Subtype: "ips", Action: "dropped", Severity: "critical", Attack: "Yeni.Imza", SrcIP: ip("1.1.1.1")})
 	add(in, model.Log{Type: "utm", Subtype: "ips", Action: "dropped", Severity: "high", Attack: "Eski.Imza", SrcIP: ip("1.1.1.1")})
 	add(old, model.Log{Type: "utm", Subtype: "ips", Action: "dropped", Severity: "high", Attack: "Eski.Imza", SrcIP: ip("1.1.1.1")})
@@ -95,7 +98,7 @@ func TestAnomalyQueries(t *testing.T) {
 	if g, err := r.DeviceWindow(ctx, from, to); err != nil || len(g) != 1 || g[0].Blocked != 52 || g[0].Threat != 2 {
 		t.Errorf("DeviceWindow: %+v %v", g, err)
 	}
-	if g, err := r.DeviceHours(ctx, base, from); err != nil || len(g) != 1 || g[0].Logs != 3 || !g[0].Hour.Equal(old.Truncate(time.Hour)) {
+	if g, err := r.DeviceHours(ctx, base, from); err != nil || len(g) != 1 || g[0].Logs != 4 || !g[0].Hour.Equal(old.Truncate(time.Hour)) {
 		t.Errorf("DeviceHours: %+v %v", g, err)
 	}
 }

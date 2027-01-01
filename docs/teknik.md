@@ -388,7 +388,7 @@ Ayarlar ve gizli bilgiler `/var/lib/kyr-analyzer/alerts/config.json` dosyasında
 
 ## Anomaliler
 
-API süreci logları 5 dakikada bir tarar (`backend/internal/anomaly`) ve bulguları `anomalies` tablosunda 180 gün saklar. Saatlik log, engelleme ve tehdit sayıları cihazın kendi geçmişiyle (medyan ve MAD) karşılaştırılır. Ayrıca olağan dışı veri gönderimi, port ve ağ taraması, tekrarlanan başarısız giriş, yeni adresten yönetici girişi, ilk kez görülen ülke ya da tehdit ve yüksek CPU/bellek kullanımı aranır. Geçmişe dayanan denetimler yeterli geçmiş birikene kadar bulgu üretmez. İlk açılışta son 72 saat taranır.
+API süreci logları 5 dakikada bir tarar (`backend/internal/anomaly`) ve bulguları `anomalies` tablosunda 180 gün saklar. Saatlik log, engelleme ve tehdit sayıları cihazın kendi geçmişiyle (medyan ve MAD) karşılaştırılır. Ayrıca internete olağan dışı veri gönderimi (iç ağdaki yedekleme ve kopyalama sayılmaz), port ve ağ taraması, tekrarlanan başarısız giriş, yeni adresten yönetici girişi, ilk kez görülen ülke ya da tehdit ve yüksek CPU/bellek kullanımı aranır. Geçmişe dayanan denetimler yeterli geçmiş birikene kadar bulgu üretmez. İlk açılışta son 72 saat taranır.
 
 Güvenlik denetimleri:
 
