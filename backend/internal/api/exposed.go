@@ -12,11 +12,6 @@ import (
 	"kyr-analyzer/backend/internal/store"
 )
 
-const (
-	exposedNew  = 14 * day // bundan kısa süre önce ilk kez görülen servis yenidir
-	exposedBase = 7 * day  // cihazın geçmişi, servis açılmadan en az bu kadar önce başlamalı
-)
-
 var exposedPeriods = []int{7, 30, 90}
 
 type exposedPolicy struct {
@@ -82,8 +77,7 @@ func (s *server) exposed(w http.ResponseWriter, r *http.Request) {
 			n, _ := strconv.ParseUint(id, 10, 32)
 			j.Policies = append(j.Policies, exposedPolicy{uint32(n), name})
 		}
-		start, ok := since[x.Devid]
-		j.New = ok && now.Sub(x.First) < exposedNew && x.First.Sub(start) >= exposedBase
+		j.New = posture.ExposedNew(x, since[x.Devid], now)
 		out = append(out, j)
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"days": days, "services": out}})

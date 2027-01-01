@@ -73,6 +73,19 @@ type UploadReport struct {
 	Dests                  []UploadDest
 }
 
+// newDestAge: hedefin "yeni" sayılması için ağın gönderim kaydı bundan daha önce başlamış olmalıdır.
+const newDestAge = 7 * 24 * time.Hour
+
+// NewDest hedefe ilk kez from'da başlayan dönemde mi gönderildi?
+func (r UploadReport) NewDest(d UploadDest, from time.Time) bool {
+	return d.Key != "" && !d.First.Before(from) && d.First.Sub(r.Since) >= newDestAge
+}
+
+// HasPrev: önceki eşit dönem ancak kayıtlar onu tümüyle kapsıyorsa karşılaştırılır.
+func (r UploadReport) HasPrev(from time.Time, days int) bool {
+	return !r.Since.IsZero() && !r.Since.After(from.Add(-time.Duration(days-1)*24*time.Hour))
+}
+
 // uploadPeriod [from günü, now günü] dönemi ve ondan önceki eşit dönem için koşulları verir.
 func uploadPeriod(from, now time.Time, devids []string) (cur, both string, args []any) {
 	days := int(now.Sub(from)/(24*time.Hour)) - 1

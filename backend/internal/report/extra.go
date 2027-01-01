@@ -17,6 +17,9 @@ type Extra struct {
 	Bans func(ctx context.Context, since time.Time) ([]store.Ban, error)
 	User func(account string) (store.DirUser, bool)
 	Host func(ip string) string
+
+	Posture  Posture
+	Scanning func(ctx context.Context) bool // anomali taraması açık
 }
 
 const (
@@ -233,6 +236,9 @@ func (d *Data) collectExtra(ctx context.Context, src Source, ex Extra) error {
 		}
 		d.HasBans = true
 	}
+	if err := d.collectSecurity(ctx, src, ex); err != nil {
+		return err
+	}
 	if sp.has(SecAdvice) {
 		d.Advice = d.advise()
 	}
@@ -313,6 +319,15 @@ func (d *Data) advise() []advice {
 	if n := open[anomaly.ThreatPassed]; n > 0 {
 		add("a.passed", n)
 	}
+	risky := 0
+	for _, x := range d.Exposed {
+		if x.risk == "high" {
+			risky++
+		}
+	}
+	if risky > 0 {
+		add("a.exposed", risky)
+	}
 	if n := open[anomaly.BruteForce]; n > 0 {
 		add("a.brute", n)
 	}
@@ -362,7 +377,7 @@ func (d *Data) hosts(rows []store.TopRow) []item {
 func webItems(rows []store.WebRow) []item {
 	out := make([]item, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, item{r.Key, float64(r.Count)})
+		out = append(out, item{name: r.Key, v: float64(r.Count)})
 	}
 	return out
 }
@@ -481,16 +496,8 @@ func (p *pdf) profile() {
 		p.text(margin+42, y, p.fit(r[1], bodyW-50), "L")
 	}
 	p.y += h + 5
-	const w = (bodyW - 12) / 4
-	for i, k := range [][2]string{{"col.visits", l.num(float64(u.Web.Count))}, {"col.site", l.num(float64(u.Web.Sites))}, {"blocked", l.num(float64(u.Web.Blocked))}, {"traffic", l.bytes(float64(u.Bytes))}} {
-		x := margin + (w+4)*float64(i)
-		p.card(x, p.y, w, 17)
-		p.font("", 8, muted)
-		p.text(x+4, p.y+6, l.t(k[0]), "L")
-		p.font("B", 13, ink)
-		p.text(x+4, p.y+13, k[1], "L")
-	}
-	p.y += 32
+	p.stats([4][2]string{{l.t("col.visits"), l.num(float64(u.Web.Count))}, {l.t("col.site"), l.num(float64(u.Web.Sites))}, {l.t("blocked"), l.num(float64(u.Web.Blocked))}, {l.t("traffic"), l.bytes(float64(u.Bytes))}})
+	p.y += 10
 }
 
 func (p *pdf) urls() {
@@ -586,7 +593,7 @@ func (p *pdf) threatDetail() {
 	lands := func(rows []store.CountryRow) []item {
 		var out []item
 		for _, r := range rows[:min(len(rows), 8)] {
-			out = append(out, item{country(l, r.CC), float64(r.Events)})
+			out = append(out, item{name: country(l, r.CC), v: float64(r.Events)})
 		}
 		return out
 	}

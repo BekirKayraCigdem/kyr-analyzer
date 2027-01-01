@@ -36,11 +36,15 @@ const (
 	SecThreats   = "threats"
 	SecAnomalies = "anomalies"
 	SecLogs      = "logs"
+	SecPosture   = "posture"
+	SecExposed   = "exposed"
+	SecAccounts  = "accounts"
+	SecUploads   = "uploads"
 )
 
 // AllSections geçerli bölümlerdir.
-var AllSections = []string{SecProfile, SecSummary, SecAdvice, SecTrend, SecHeatmap, SecBreakdown, SecDevices, SecTalkers, SecApps, SecWeb, SecURLs, SecUsers,
-	SecThreats, SecPorts, SecAnomalies, SecBans, SecAdmin, SecLogs}
+var AllSections = []string{SecProfile, SecSummary, SecPosture, SecAdvice, SecTrend, SecHeatmap, SecBreakdown, SecDevices, SecTalkers, SecApps, SecWeb, SecURLs, SecUsers,
+	SecThreats, SecPorts, SecExposed, SecAccounts, SecUploads, SecAnomalies, SecBans, SecAdmin, SecLogs}
 
 const (
 	// MaxRows log tablosunun en çok satır sayısıdır.
@@ -116,6 +120,9 @@ type Source interface {
 	ThreatUsers(ctx context.Context, f query.Filter, src query.Source, limit int) ([]store.ThreatUser, error)
 	WebTotals(ctx context.Context, q store.WebQuery) (store.WebRow, error)
 	WebTop(ctx context.Context, q store.WebQuery, dim string, byBytes bool, limit int) ([]store.WebRow, error)
+	Exposed(ctx context.Context, from, now time.Time, devids []string) ([]store.ExposedService, map[string]time.Time, error)
+	Accounts(ctx context.Context, from, now time.Time, devids []string) ([]store.Account, error)
+	UploadReport(ctx context.Context, from, now time.Time, devids []string) (store.UploadReport, error)
 }
 
 var _ Source = (*store.Reader)(nil)
@@ -163,6 +170,15 @@ type Data struct {
 	Bans                  []store.Ban
 	HasBans               bool
 
+	Posture  *postureData
+	Exposed  []exposedRow // en riskli önce
+	Accounts []accountRow // en riskli önce
+	Uploads  store.UploadReport
+	UpStart  time.Time
+	UpDays   int
+	NewDests int
+	UpFound  map[string][]string // cihaz adresi -> açık bulgu türleri
+
 	webKinds map[string]uint64
 	host     func(string) string
 	lookup   func(string) (store.DirUser, bool)
@@ -178,6 +194,9 @@ var logColumns = strings.Fields("ts devname type subtype level action srcip srcp
 // Collect isteğin gerektirdiği sorguları sırayla çalıştırır; herhangi birinin hatası raporu durdurur
 // (eksik veriyle sessizce rapor üretilmez).
 func Collect(ctx context.Context, src Source, ex Extra, sp Spec, now time.Time, loc *time.Location, user string) (*Data, error) {
+	if sp.Filter.Who != "" {
+		sp.Sections = slices.DeleteFunc(slices.Clone(sp.Sections), func(s string) bool { return slices.Contains(panelSections, s) })
+	}
 	d := &Data{Spec: sp, User: user, Now: now, Loc: loc, names: map[string]string{}}
 	f := sp.Filter
 	devs, err := src.Devices(ctx, now)

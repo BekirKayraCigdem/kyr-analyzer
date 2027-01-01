@@ -57,7 +57,7 @@ Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzg�
 | **İşlem kaydı** | Kim giriş yaptı, hangi ayarı değiştirdi, neyi engelledi, yedeği kim indirdi; eski ve yeni değerlerle, 2 yıl saklanır |
 | **Tehdit listeleri** | Bilinen zararlı adresler her gün indirilir ve loglarla sunucuda karşılaştırılır; hangi cihazın bağlandığı ve bağlantının engellenip engellenmediği görünür |
 | **Web kullanımı** | Kim hangi siteye, kaç kez girmiş ve ne kadar trafik harcamış |
-| **PDF raporlar** | Yönetici, güvenlik, web, kullanıcı ve tam rapor; istendiğinde ya da zamanlanmış e-postayla |
+| **PDF raporlar** | Yönetici, güvenlik, web, kullanıcı ve tam rapor; güvenlik puanı, dışa açık servisler, riskli hesaplar ve veri gönderimiyle; istendiğinde ya da zamanlanmış e-postayla |
 | **Engelleme** | FortiGate'in External Connector olarak okuduğu engel listelerini yayımlar. Güvenlik duvarında yönetici yetkisi istemez |
 | **IP sorgulama** | Adresin ülkesi, ağ sahibi, ilk ve son görülmesi, portları ve konuştuğu adresler |
 | **Adres yerine ad** | Cihaz adları loglardan, DNS'ten ya da Active Directory'den gelir |

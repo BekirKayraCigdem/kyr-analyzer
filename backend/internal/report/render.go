@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	_ "embed"
 	"fmt"
 	"io"
@@ -156,9 +157,9 @@ func Render(w io.Writer, d *Data) error {
 		sec  string
 		draw func()
 	}{
-		{SecProfile, p.profile}, {SecSummary, p.summary}, {SecAdvice, p.advice}, {SecTrend, p.trend}, {SecHeatmap, p.heatmap}, {SecBreakdown, p.breakdown}, {SecDevices, p.devices},
+		{SecProfile, p.profile}, {SecSummary, p.summary}, {SecPosture, p.posture}, {SecAdvice, p.advice}, {SecTrend, p.trend}, {SecHeatmap, p.heatmap}, {SecBreakdown, p.breakdown}, {SecDevices, p.devices},
 		{SecTalkers, p.talkers}, {SecApps, p.apps}, {SecWeb, p.web}, {SecURLs, p.urls}, {SecUsers, p.users}, {SecThreats, func() { p.threats(); p.badUsers(); p.threatDetail() }},
-		{SecPorts, p.ports}, {SecAnomalies, p.anomalies}, {SecBans, p.bans}, {SecAdmin, p.admin}, {SecLogs, p.logs},
+		{SecPorts, p.ports}, {SecExposed, p.exposed}, {SecAccounts, p.accounts}, {SecUploads, p.uploads}, {SecAnomalies, p.anomalies}, {SecBans, p.bans}, {SecAdmin, p.admin}, {SecLogs, p.logs},
 	} {
 		if d.Spec.has(s.sec) {
 			s.draw()
@@ -358,16 +359,27 @@ func (p *pdf) ring(cx, cy, r0, r1, a0, a1 float64, c rgb) {
 	p.Polygon(pts, "F")
 }
 
+// gauge kapağın göstergesidir: güvenlik durumu bölümü varsa güvenlik puanı, yoksa anomalilerin risk puanı.
 func (p *pdf) gauge(cx, cy, r float64) {
 	key, c := riskLevel(p.d.Risk)
-	p.ring(cx, cy, r-4, r, -130, 130, rgb{44, 64, 104})
-	p.ring(cx, cy, r-4, r, -130, -130+260*float64(max(p.d.Risk, 1))/100, c)
-	p.font("B", 28, white)
-	p.text(cx, cy+3.5, fmt.Sprint(p.d.Risk), "C")
-	p.font("S", 9.5, c)
-	p.text(cx, cy+10, p.l.t(key), "C")
+	n, name := p.d.Risk, "risk"
+	if s := p.d.Posture; s != nil && s.HasData {
+		n, name, key = s.Score, "post.score", "post."+s.Level
+		c = mix(levelColor[s.Level], white, 0.35)
+	}
+	p.dial(cx, cy, r, n, p.l.t(key), c, white, rgb{44, 64, 104})
 	p.font("", 8.5, rgb{186, 206, 235})
-	p.text(cx, cy+r+1, p.l.t("risk"), "C")
+	p.text(cx, cy+r+1, p.l.t(name), "C")
+}
+
+// dial 0-100 arası puanı yay göstergesiyle çizer.
+func (p *pdf) dial(cx, cy, r float64, n int, label string, c, num, track rgb) {
+	p.ring(cx, cy, r-4, r, -130, 130, track)
+	p.ring(cx, cy, r-4, r, -130, -130+260*float64(max(n, 1))/100, c)
+	p.font("B", 28*r/21, num)
+	p.text(cx, cy+3.5, fmt.Sprint(n), "C")
+	p.font("S", 9.5*r/21, c)
+	p.text(cx, cy+10*r/21, label, "C")
 }
 
 func (p *pdf) header() {
@@ -614,14 +626,16 @@ func (p *pdf) heatmap() {
 }
 
 type item struct {
-	name string
-	v    float64
+	name  string
+	v     float64
+	label string  // boşsa v yazılır
+	full  float64 // çubuğun tamamı; 0 ise listedeki en büyük değer
 }
 
 func items(rows []store.TopRow) []item {
 	out := make([]item, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, item{r.Key, float64(r.Logs)})
+		out = append(out, item{name: r.Key, v: float64(r.Logs)})
 	}
 	return out
 }
@@ -645,15 +659,15 @@ func (p *pdf) bars(x, y, w float64, title string, list []item, col func(i int, i
 	for i, it := range list {
 		yy := y + 13 + rh*float64(i)
 		p.font("S", 8, ink)
-		val := p.l.num(it.v)
+		val := first(it.label, p.l.num(it.v))
 		p.text(x+w-4.5, yy, val, "R")
 		vw := p.GetStringWidth(val)
 		p.font("", 8, ink)
 		p.text(x+4.5, yy, p.fit(it.name, w-14-vw), "L")
 		p.box(x+4.5, yy+1.5, w-9, 1.7, 0.85, line)
-		if bw := (w - 9) * it.v / peak; bw > 1.7 {
+		if bw := (w - 9) * it.v / cmp.Or(it.full, peak); bw > 1.7 {
 			p.box(x+4.5, yy+1.5, bw, 1.7, 0.85, col(i, it))
-		} else {
+		} else if it.v > 0 {
 			p.fill(col(i, it))
 			p.Circle(x+5.35, yy+2.35, 0.85, "F")
 		}
@@ -774,7 +788,7 @@ func (p *pdf) table(cols []column, n int, rh float64, cell func(i, c int) (strin
 		x := margin
 		for _, c := range cols {
 			p.font("S", 7.5, white)
-			p.text(x+2, p.y+4.7, c.title, "L")
+			p.text(x+2, p.y+4.7, p.fit(c.title, c.w-2.5), "L")
 			x += c.w
 		}
 		p.y += 7

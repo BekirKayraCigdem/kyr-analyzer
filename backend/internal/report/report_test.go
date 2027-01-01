@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"kyr-analyzer/backend/internal/posture"
 	"kyr-analyzer/backend/internal/query"
 	"kyr-analyzer/backend/internal/store"
 )
@@ -93,7 +95,39 @@ func (f *fakeSource) WebTop(_ context.Context, q store.WebQuery, dim string, _ b
 	return []store.WebRow{{Key: key, Count: 7, Blocked: 1, Users: 1, Sites: 2, Sent: 1000, Rcvd: 5000, Cat: "News", IPs: []string{"10.0.0.5"}, Last: now}}, nil
 }
 
+func (f *fakeSource) Exposed(_ context.Context, from, to time.Time, _ []string) ([]store.ExposedService, map[string]time.Time, error) {
+	f.calls = append(f.calls, "exposed")
+	return []store.ExposedService{{Devid: "FG1", IP: "10.0.0.7", Port: 443, Services: []string{"HTTPS"}, Public: []string{"203.0.113.5:443"}, Answered: 90, Srcs: 40, First: now.AddDate(0, 0, -60)},
+		{Devid: "FG1", IP: "10.0.0.9", Port: 3389, Public: []string{"203.0.113.5:50389"}, Answered: 5, Srcs: 3, Attacks: 4, AttacksPassed: 1, First: now.AddDate(0, 0, -2)},
+		{Devid: "FG1", Local: true, IP: "203.0.113.5", Port: 22, First: now.AddDate(0, 0, -60)}}, map[string]time.Time{"FG1": now.AddDate(0, 0, -60)}, nil
+}
+func (f *fakeSource) Accounts(context.Context, time.Time, time.Time, []string) ([]store.Account, error) {
+	f.calls = append(f.calls, "accounts")
+	return []store.Account{{User: "mehmet", Kinds: []string{"vpn"}, OK: 9, Countries: []string{"TR"}}, {User: "ayse", Kinds: []string{"admin"}, OK: 4, Fail: 900, Countries: []string{"DE", "TR"}}}, nil
+}
+func (f *fakeSource) UploadReport(_ context.Context, from, to time.Time, _ []string) (store.UploadReport, error) {
+	f.calls = append(f.calls, "uploads:"+from.Format("0102")+"-"+to.Format("0102"))
+	first := to.Truncate(24 * time.Hour)
+	return store.UploadReport{Total: 9 << 30, Prev: 6 << 30, HostCount: 2, Since: now.AddDate(0, 0, -60).Truncate(24 * time.Hour), Days: []store.UploadDay{{Day: first, Bytes: 5 << 30}, {Day: first.AddDate(0, 0, -1), Bytes: 4 << 30}},
+		Channels: []store.Named{{Name: "storage", Bytes: 6 << 30}, {Name: "web", Bytes: 3 << 30}},
+		Hosts:    []store.UploadHost{{IP: "10.0.0.9", Users: []string{"ayse"}, Bytes: 8 << 30, Prev: 9 << 30, TopDest: "Google LLC"}, {IP: "10.0.0.5", Bytes: 1 << 30}},
+		Dests:    []store.UploadDest{{Key: "Google LLC", Org: "Google LLC", Bytes: 8 << 30, First: first}, {Key: "1.2.3.4", Bytes: 1 << 30, First: now.AddDate(0, 0, -50)}, {Bytes: 5}}}, nil
+}
+
+// fakePosture tek cihazın sabit durumudur: internete açık RDP ve puan geçmişi.
+type fakePosture struct{}
+
+func (fakePosture) Load(context.Context) (posture.Input, error) {
+	return posture.Input{Now: now, Devices: []store.DeviceRow{{Devid: "FG1", LastSeen: now}, {Devid: "FG2", LastSeen: now.Add(-time.Hour)}},
+		Exposed: []store.ExposedService{{Devid: "FG1", IP: "10.0.0.9", Port: 3389, Answered: 5}}}, nil
+}
+func (fakePosture) History(_ context.Context, devid string, days int) ([]store.PostureDay, error) {
+	return []store.PostureDay{{Day: "2026-12-10", Score: 70}, {Day: "2026-12-16", Score: 60}, {Day: "2026-12-22", Score: 1}}, nil
+}
+func (fakePosture) Today() string { return "2026-12-22" }
+
 var extra = Extra{
+	Posture: fakePosture{},
 	Bans: func(context.Context, time.Time) ([]store.Ban, error) {
 		return []store.Ban{{IP: "5.5.5.5", Kind: "port_scan", Source: "auto", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)},
 			{IP: "5.5.5.6", Source: "manual", Note: "elle", CreatedAt: now.Add(-time.Hour)}, {IP: "5.5.5.7", Kind: "beacon", CreatedAt: now.Add(-3 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
@@ -156,6 +190,68 @@ func TestCollectAndRender(t *testing.T) {
 	}
 }
 
+func TestSecuritySections(t *testing.T) {
+	get := func(v url.Values) (*Data, *fakeSource) {
+		t.Helper()
+		src := &fakeSource{}
+		sp, err := ParseSpec(v, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp.Filter.From, sp.Filter.To = time.Date(2026, 12, 15, 0, 0, 0, 0, ist), time.Date(2026, 12, 22, 0, 0, 0, 0, ist)
+		d, err := Collect(context.Background(), src, extra, sp, now, ist, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, src
+	}
+	d, src := get(url.Values{"sections": {"summary,posture,advice,exposed,accounts,uploads"}})
+	s := d.Posture
+	if s == nil || s.Score >= 100 || len(s.Devices) != 2 || s.Devices[0].score > s.Devices[1].score || len(s.History) != 30 {
+		t.Fatalf("durum: %+v", s)
+	}
+	// Dönem içindeki ilk puan 16 Aralık; bugünün saklanan puanı yerine güncel olan çizilir.
+	if s.Since != "2026-12-16" || s.Before != 60 || s.History[29] != float64(s.Score) || s.History[23] != 60 || !math.IsNaN(s.History[24]) {
+		t.Errorf("geçmiş: %s %d %v", s.Since, s.Before, s.History)
+	}
+	if x := d.Exposed; len(x) != 3 || x[0].Port != 3389 || !x[0].isNew || x[0].risk != "high" || x[1].risk != "medium" || x[2].isNew {
+		t.Errorf("servisler: %+v", x)
+	}
+	if a := d.Accounts; len(a) != 2 || a[0].User != "ayse" || a[0].Score == 0 || a[0].name != "Ayşe Yılmaz" {
+		t.Errorf("hesaplar: %+v", a)
+	}
+	// Yerel 15-21 Aralık: yedi takvim günü; son günün ertesi alınmaz.
+	if d.UpDays != 7 || d.UpStart.Format(time.DateOnly) != "2026-12-15" || d.NewDests != 1 || !strings.Contains(strings.Join(src.calls, ","), "uploads:1214-1221") || !d.Uploads.HasPrev(d.UpStart.Add(-12*time.Hour), 7) {
+		t.Errorf("gönderim: %d %s %d %v", d.UpDays, d.UpStart, d.NewDests, src.calls)
+	}
+	if d.Advice[0].key != "a.exposed" || !strings.Contains(d.insights()[0], "100 üzerinden") {
+		t.Errorf("öneri: %v, öne çıkan: %v", d.Advice, d.insights())
+	}
+	if d, _ = get(url.Values{"sections": {"posture"}, "devid": {"FG2"}}); len(d.Posture.Devices) != 1 || d.Posture.Reasons[0].Kind != posture.DeviceSilent {
+		t.Errorf("tek cihaz: %+v", d.Posture)
+	}
+	if d, _ = get(url.Values{"sections": {"posture"}, "devid": {"FG1", "FG2"}}); !d.Posture.Multi || d.Posture.History != nil {
+		t.Errorf("iki cihaz: %+v", d.Posture)
+	}
+}
+
+// Puana giren her nedenin ve alanın rapor metni olmalı.
+func TestPostureTexts(t *testing.T) {
+	keys := []string{"k." + posture.ExposedHigh, "k." + posture.ExposedMedium, "k." + posture.RuleBroad, "k." + posture.RuleUnused, "k." + posture.DeviceSilent,
+		"post." + posture.Good, "post." + posture.Fair, "post." + posture.Weak, "post." + posture.CritLvl, "exp." + store.RiskRemote, "exp." + store.RiskFiles, "exp." + store.RiskDB}
+	for _, a := range posture.Areas {
+		keys = append(keys, "post.a."+a.Name)
+	}
+	for _, c := range []string{"storage", "transfer", "mail", "p2p", "tunnel", "remote", "web", "other"} {
+		keys = append(keys, "up."+c)
+	}
+	for _, k := range keys {
+		if _, ok := texts[k]; !ok {
+			t.Errorf("metin yok: %s", k)
+		}
+	}
+}
+
 func TestUserReport(t *testing.T) {
 	src := &fakeSource{oldest: now.AddDate(0, 0, -30), rows: 5}
 	sp, err := ParseSpec(url.Values{"who": {"AYSE"}, "from": {"1797750000000"}, "to": {"1797900000000"}}, now)
@@ -172,6 +268,9 @@ func TestUserReport(t *testing.T) {
 	// 10.0.0.9'un anomalisi ve başkalarının engelleri bu kişinin raporuna girmez.
 	if len(d.Anomalies) != 0 || d.Risk != 0 || len(d.Bans) != 0 || len(d.BadUsers) != 0 {
 		t.Errorf("başkasının kaydı: %d anomali, %d engel, %d kullanıcı", len(d.Anomalies), len(d.Bans), len(d.BadUsers))
+	}
+	if c := strings.Join(src.calls, ","); d.Posture != nil || strings.Contains(c, "exposed") || strings.Contains(c, "accounts") || strings.Contains(c, "uploads") {
+		t.Errorf("cihaz geneli bölüm kullanıcı raporuna girdi: %s", c)
 	}
 	for _, q := range src.sums {
 		if q.Who != "ayse" {

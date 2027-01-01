@@ -23,7 +23,7 @@ import { useGlobalFilter } from "../../lib/useGlobalFilter";
 import { FilterBar } from "../logs/FilterBar";
 import { SavedSearches } from "../logs/SavedSearches";
 import { LOG_TABS, tabById } from "../logs/tabs";
-import { reportParams, ROW_OPTIONS, sameSections, SECTIONS, TEMPLATES, type ReportOptions, type Section, type TemplateId } from "./report";
+import { reportParams, ROW_OPTIONS, sameSections, PANEL_SECTIONS, SECTIONS, TEMPLATES, type ReportOptions, type Section, type TemplateId } from "./report";
 import { Schedules } from "./Schedules";
 import { UserPicker } from "./UserPicker";
 
@@ -78,7 +78,7 @@ export function ReportsPage() {
   const toggle = (s: Section, on: boolean) => set({ sections: on ? [...opts.sections, s] : opts.sections.filter((x) => x !== s) });
   const noUser = forUser && !who;
   const none = opts.sections.length === 0 || noUser;
-  const choices = SECTIONS.filter((s) => s !== "profile" || forUser);
+  const choices = SECTIONS.filter((s) => (forUser ? !PANEL_SECTIONS.includes(s) : s !== "profile"));
   const defaultTitle = opts.lang === "tr" ? (forUser ? `Kullanıcı Raporu: ${person || who || "…"}` : "Ağ Güvenliği Raporu") : forUser ? `User Report: ${person || who || "…"}` : "Network Security Report";
 
   const download = async () => {

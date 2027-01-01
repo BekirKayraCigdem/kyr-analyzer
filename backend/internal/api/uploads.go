@@ -5,7 +5,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"time"
 
 	"kyr-analyzer/backend/internal/anomaly"
 	"kyr-analyzer/backend/internal/query"
@@ -13,11 +12,6 @@ import (
 )
 
 const uploadFileRows = 500
-
-// newDestAge: hedefin "yeni" sayılması için ağın gönderim kaydı bundan daha önce başlamış olmalıdır.
-const newDestAge = 7 * day
-
-var uploadKinds = []string{anomaly.UploadSpike, anomaly.NewUploadDest, anomaly.SlowUpload, anomaly.DNSTunnel}
 
 type namedJSON struct {
 	Name  string `json:"name"`
@@ -102,7 +96,7 @@ func (s *server) uploads(w http.ResponseWriter, r *http.Request) {
 	}
 	by := map[string][]anomalyJSON{}
 	for _, a := range found {
-		if slices.Contains(uploadKinds, a.Kind) && (a.Status == anomaly.Open || a.Status == anomaly.Ack) {
+		if slices.Contains(anomaly.UploadKinds, a.Kind) && (a.Status == anomaly.Open || a.Status == anomaly.Ack) {
 			by[a.Entity] = append(by[a.Entity], toAnomaly(a))
 		}
 	}
@@ -118,11 +112,11 @@ func (s *server) uploads(w http.ResponseWriter, r *http.Request) {
 	dests := make([]uploadDestJSON, 0, len(rep.Dests))
 	for _, d := range rep.Dests {
 		j := toUploadDest(d)
-		j.New = d.Key != "" && !d.First.Before(from) && d.First.Sub(rep.Since) >= newDestAge
+		j.New = rep.NewDest(d, from)
 		dests = append(dests, j)
 	}
 	// Önceki dönem ancak kayıtlar onu tümüyle kapsıyorsa karşılaştırılır.
-	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"days": days, "total": rep.Total, "prev": rep.Prev, "has_prev": !rep.Since.IsZero() && !rep.Since.After(from.Add(-time.Duration(days-1)*day)),
+	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"days": days, "total": rep.Total, "prev": rep.Prev, "has_prev": rep.HasPrev(from, days),
 		"host_count": rep.HostCount, "daily": toUploadDays(rep.Days), "channels": toNamed(rep.Channels), "hosts": hosts, "dests": dests}})
 }
 

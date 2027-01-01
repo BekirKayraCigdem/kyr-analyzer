@@ -53,6 +53,16 @@ func PolicyFinding(p store.Policy, dev Span, period time.Duration) string {
 	return ""
 }
 
+const (
+	exposedNew  = 14 * day // bundan kısa süre önce ilk kez görülen servis yenidir
+	exposedBase = 7 * day  // cihazın geçmişi, servis açılmadan en az bu kadar önce başlamalı
+)
+
+// ExposedNew servis now'a göre yeni mi? since cihazın ilk kaydıdır; bilinmiyorsa sıfır.
+func ExposedNew(s store.ExposedService, since, now time.Time) bool {
+	return !since.IsZero() && now.Sub(s.First) < exposedNew && s.First.Sub(since) >= exposedBase
+}
+
 // ExposedRisk: yanıt veren hassas servis ya da engellenmeyen saldırı yüksek; yalnız biri eksikse orta.
 func ExposedRisk(s store.ExposedService, group string) string {
 	switch {

@@ -57,7 +57,7 @@ Later updates are installed from the **Update** page. If a new version does not 
 | **Audit log** | Who signed in, changed a setting, blocked an address or downloaded a backup, with old and new values; kept for 2 years |
 | **Threat lists** | Known malicious addresses are downloaded daily and matched against your logs on the server, showing which device connected and whether it was blocked |
 | **Web usage** | Who visited which site, how often and how much traffic it used |
-| **PDF reports** | Executive, security, web, user and full reports, on demand or by email on a schedule |
+| **PDF reports** | Executive, security, web, user and full reports with the security score, exposed services, risky accounts and data uploads, on demand or by email on a schedule |
 | **Bans** | Publishes block lists that FortiGate reads as an External Connector. No administrator access to the firewall is needed |
 | **IP lookup** | Country, network owner, first and last activity, ports and peers of any address |
 | **Names, not just addresses** | Device names come from the logs, DNS or Active Directory |

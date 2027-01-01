@@ -220,6 +220,86 @@ var texts = map[string][2]string{
 	"i.nothr":  {"Saldırı kaydı yok. Kurum kurallarına takılan güvenlik kaydı: %s.", "No attack records. Security records from company rules: %s."},
 	"i.anom":   {"%d anomali bulundu, %d tanesi hâlâ açık.", "%d anomalies were found, %d still open."},
 	"i.noanom": {"Anomali bulunmadı.", "No anomalies were found."},
+
+	"today":         {"Bugün", "Today"},
+	"col.risk":      {"Risk", "Risk"},
+	"col.first":     {"İlk görülme", "First seen"},
+	"post":          {"Güvenlik durumu", "Security posture"},
+	"post.sub":      {"Raporun hazırlandığı andaki durum (log süzgecinden bağımsız)", "State at the time of the report (regardless of the log filter)"},
+	"post.score":    {"Güvenlik puanı", "Security score"},
+	"post.best":     {"100 en iyi", "100 is best"},
+	"post.good":     {"İyi", "Good"},
+	"post.fair":     {"Geliştirilmeli", "Needs improvement"},
+	"post.critical": {"Kritik", "Critical"},
+	"post.weak":     {"Riskli", "At risk"},
+	"post.critopen": {"Açık bir kritik bulgu var.", "A critical finding is open."},
+	"post.scanoff":  {"Anomali taraması kapalı: puan yalnız servis, kural ve cihaz durumuna bakıyor.", "Anomaly scanning is off: the score only covers services, policies and devices."},
+	"post.history":  {"Puanın geçmişi", "Score history"},
+	"post.multi":    {"Geçmiş, tek cihaz ya da bütün cihazlar için tutulur.", "History is kept for one device or for all devices."},
+	"post.short":    {"Geçmiş için henüz yeterli kayıt yok.", "Not enough history yet."},
+	"post.up":       {"%s gününden beri %d puan yükseldi", "Since %s: up %d points"},
+	"post.down":     {"%s gününden beri %d puan düştü", "Since %s: down %d points"},
+	"post.same":     {"%s gününden beri değişmedi", "Unchanged since %s"},
+	"post.areas":    {"Alanlara göre kaybedilen puan", "Points lost by area"},
+	"post.devs":     {"Güvenlik duvarlarının puanı", "Score of each firewall"},
+	"post.points":   {"Puan", "Points"},
+	"post.reason":   {"Puanı düşüren neden", "What lowers the score"},
+	"post.count":    {"Adet", "Count"},
+	"post.where":    {"Nerede", "Where"},
+	"post.clean":    {"Puanı düşüren bir sorun yok.", "Nothing is lowering the score."},
+	"i.score":       {"Güvenlik puanı 100 üzerinden %d: %s.", "The security score is %d out of 100: %s."},
+	"a.exposed":     {"İnternetten ulaşılan %d riskli servis var. Gerekmiyorsa dışarıya kapatın; gerekiyorsa VPN arkasına alın ya da bilinen adreslerle sınırlayın.", "%d risky services are reachable from the internet. Close them if they are not needed; otherwise put them behind a VPN or limit them to known addresses."},
+
+	"post.a.attack": {"Saldırı belirtileri", "Signs of attack"}, "post.a.accounts": {"Hesaplar ve yönetim erişimi", "Accounts and admin access"}, "post.a.data": {"Veri sızıntısı", "Data leaks"},
+	"post.a.exposure": {"Dışa açık servisler", "Exposed services"}, "post.a.rules": {"Güvenlik duvarı kuralları", "Firewall policies"}, "post.a.devices": {"Cihazlar ve kayıt akışı", "Devices and log flow"},
+	"k.exposed_high": {"İnternete açık riskli servis", "Risky service open to the internet"}, "k.exposed_medium": {"Saldırı alan ya da kısmen açık servis", "Service under attack or partly open"},
+	"k.rule_broad": {"Çok geniş kural", "Overly broad policy"}, "k.rule_unused": {"Kullanılmayan kural", "Unused policy"}, "k.device_silent": {"Kayıt göndermeyen cihaz", "Device not sending logs"},
+
+	"exp":           {"Dışa açık servisler", "Exposed services"},
+	"exp.sub":       {"Dönemde internetten ulaşılan servisler, en riskli üstte (log süzgecinden bağımsız)", "Services reached from the internet in the period, riskiest first (regardless of the log filter)"},
+	"exp.none":      {"Bu dönemde internetten ulaşılan servis yok.", "No service was reached from the internet in this period."},
+	"exp.total":     {"Açık servis", "Open services"},
+	"exp.high":      {"Yüksek riskli", "High risk"},
+	"exp.new":       {"Son 14 günde açılan", "Opened in the last 14 days"},
+	"exp.passedall": {"Engellenmeyen saldırı", "Attacks not blocked"},
+	"exp.public":    {"Dış adres", "Public address"},
+	"exp.server":    {"Sunucu", "Server"},
+	"exp.firewall":  {"güvenlik duvarı", "firewall"},
+	"exp.srcs":      {"Kaynak", "Sources"},
+	"exp.isnew":     {"Yeni", "New"},
+	"exp.passed":    {"%s saldırı engellenmedi", "%s attacks not blocked"},
+	"exp.blocked":   {"%s saldırı engellendi", "%s attacks blocked"},
+	"exp.remote":    {"uzak yönetim", "remote access"},
+	"exp.files":     {"dosya paylaşımı", "file sharing"},
+	"exp.db":        {"veritabanı ya da dizin", "database or directory"},
+	"exp.silent":    {"yanıt yok", "no answer"},
+
+	"acc":        {"Hesap güvenliği", "Account security"},
+	"acc.sub":    {"VPN'e ve güvenlik duvarı yönetimine giren hesaplar, en riskli üstte (log süzgecinden bağımsız)", "Accounts signing in to VPN and firewall administration, riskiest first (regardless of the log filter)"},
+	"acc.none":   {"Bu dönemde giriş yapan hesap yok.", "No account signed in during this period."},
+	"acc.total":  {"Giriş yapan hesap", "Accounts signed in"},
+	"acc.risky":  {"Riskli hesap", "Accounts at risk"},
+	"acc.admins": {"Yönetici hesabı", "Administrator accounts"},
+	"acc.fails":  {"Başarısız deneme", "Failed attempts"},
+	"acc.clean":  {"Yok", "None"},
+	"acc.found":  {"Bulgular", "Findings"},
+	"acc.logins": {"Giriş", "Sign-ins"},
+	"acc.failed": {"Başarısız", "Failed"},
+	"acc.lands":  {"Ülkeler", "Countries"},
+
+	"up":          {"Dışarıya gönderilen veri", "Data sent out"},
+	"up.sub":      {"Yerel ağdan internete gönderim; günler UTC'ye göredir (log süzgecinden bağımsız)", "Uploads from the local network to the internet; days are in UTC (regardless of the log filter)"},
+	"up.none":     {"Bu dönemde dışarıya veri gönderimi kaydı yok.", "No upload records in this period."},
+	"up.total":    {"Gönderilen veri", "Data sent"},
+	"up.change":   {"Değişim", "Change"},
+	"up.hosts":    {"Gönderen cihaz", "Sending devices"},
+	"up.new":      {"Yeni hedef", "New destinations"},
+	"up.daily":    {"Günlük gönderim", "Daily upload"},
+	"up.channels": {"Gönderim yolu", "How it was sent"},
+	"up.dests":    {"En çok gönderilen kurumlar", "Top destinations"},
+	"up.top":      {"En çok gönderdiği", "Top destination"},
+	"up.storage":  {"Bulut depolama", "Cloud storage"}, "up.transfer": {"Dosya aktarımı (FTP, SSH, SMB)", "File transfer (FTP, SSH, SMB)"}, "up.mail": {"E-posta", "Email"}, "up.p2p": {"Eşler arası paylaşım", "Peer-to-peer"},
+	"up.tunnel": {"VPN ve vekil sunucu", "VPN and proxy"}, "up.remote": {"Uzak masaüstü", "Remote desktop"}, "up.web": {"Web", "Web"}, "up.other": {"Diğer", "Other"},
 }
 
 var months = [2][12]string{
@@ -352,6 +432,9 @@ func (d *Data) insights() []string {
 		return []string{l.t("i.empty")}
 	}
 	var out []string
+	if s := d.Posture; s != nil && s.HasData {
+		out = append(out, l.t("i.score", s.Score, l.t("post."+s.Level)))
+	}
 	if d.HasPrev && d.Prev.Logs > 0 {
 		c := total/float64(d.Prev.Logs) - 1
 		if c >= 0.05 {

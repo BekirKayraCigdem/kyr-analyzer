@@ -110,6 +110,9 @@ func accounts(ctx context.Context, src Source, now time.Time, l Limits) ([]Findi
 	return out, nil
 }
 
+// UploadKinds dışarıya veri gönderimiyle ilgili bulgulardır; konuları gönderen cihazdır.
+var UploadKinds = []string{UploadSpike, NewUploadDest, SlowUpload, DNSTunnel}
+
 // AccountRisk bir hesabın etkin bulgular ve başarısız denemelerden çıkan riskidir.
 type AccountRisk struct {
 	Score     int

@@ -217,7 +217,12 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("DEVICE_DEFAULT_TZ: %w", err)
 	}
-	reports := &report.Service{Src: reader, Extra: report.Extra{Bans: bans.Store.List, User: dir.User, Host: dir.Host}, Path: filepath.Join(cfg.AlertsDir, "reports.json"), Loc: loc, Now: time.Now, Log: log,
+	marks := store.NewPolicyMarkStore(wconn)
+	post := &posture.Service{Src: reader, Hist: store.NewPostureStore(wconn), Marks: marks.List, Loc: loc, Now: time.Now, Log: log}
+	go post.Run(sigCtx, ready.Load)
+
+	reports := &report.Service{Src: reader, Extra: report.Extra{Bans: bans.Store.List, User: dir.User, Host: dir.Host,
+		Posture: post, Scanning: func(ctx context.Context) bool { return anom.Status(ctx).Enabled }}, Path: filepath.Join(cfg.AlertsDir, "reports.json"), Loc: loc, Now: time.Now, Log: log,
 		Mail: func(ctx context.Context, to []string, subject, text, name string, pdf []byte) error {
 			c := loadAlerts(log, alertStore).Email
 			if !c.Enabled || c.Host == "" {
@@ -229,10 +234,6 @@ func run(log *slog.Logger) error {
 			return alerts.SendFile(ctx, c, subject, text, name, pdf)
 		}}
 	go reports.Run(sigCtx, ready.Load)
-
-	marks := store.NewPolicyMarkStore(wconn)
-	post := &posture.Service{Src: reader, Hist: store.NewPostureStore(wconn), Marks: marks.List, Loc: loc, Now: time.Now, Log: log}
-	go post.Run(sigCtx, ready.Load)
 
 	auditLog := &audit.Log{Store: store.NewAuditStore(wconn, conn), Log: log}
 	go auditLog.Run(sigCtx)
