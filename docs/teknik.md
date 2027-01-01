@@ -499,7 +499,7 @@ Uygulama FortiGate'e bağlanmaz ve yönetici yetkisi istemez. Üç düz metin li
 - **İç adresler:** otomatik engel kapalı gelir; adresler "karar bekleyen" olarak listelenir.
 - **Olaylar:** açık, yüksek ya da kritik bir olayın son 2 saatte görülen dış saldırganı engellenir. Saldırgan olduğu kesin olmayan dış adres (örneğin veri gönderilen kurum) ve olaydaki iç cihaz engellenmez, onayınıza sunulur. Kurallar sayfasından kapatılabilir (`incidents`).
 - **Yinelenen ağır saldırı:** 2 saatte en az 3 yüksek ya da kritik IPS, WAF veya virüs kaydı üreten dış adres engellenir (`attacks`). Bu kuralların hepsi "Dış adresler" otomatik engeli açıkken çalışır ve açık gelir.
-- **Engelin etkisi:** her etkin engel için engelden sonra durdurulan ve yine de geçen kayıtlar sayılır. İlk 5 dakika sayılmaz; bir günden eski engelde ilk saatin kalanı da sayılmaz. Uyarı yalnız son 24 saatte trafiği geçen engelde çıkar ve kaydı geçiren güvenlik duvarını gösterir. Ağ (CIDR) engelleri ölçülmez.
+- **Engelin etkisi:** her etkin engel için engelden sonra durdurulan ve yine de geçen kayıtlar sayılır. İlk 5 dakika sayılmaz; bir günden eski engelde ilk saatin kalanı da sayılmaz. Uyarı yalnız son 24 saatte trafiği geçen engelde çıkar ve kaydı geçiren güvenlik duvarını gösterir. /24 ağ engelinde ağın bütün adresleri sayılır; başka büyüklükteki ağlar ölçülmez.
 - **Engelle düğmesi** IP kartında, anomali ayrıntısında, olayda, Saldırganlar ve Riskli iç cihazlar sayfalarında da vardır.
 - **Süre:** 1 saat, tekrarında 24 saat, 7 gün, sonra kalıcı (son 90 gündeki engeller sayılır). Basamaklar değiştirilebilir.
 - **Korunanlar:** izin listesi, FortiGate adresleri, bu sunucu, AD/DNS sunucuları, sunucu işletim sistemli cihazlar ve yönetici girişi yapılan adresler hiç engellenmez.

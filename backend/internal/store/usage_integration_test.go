@@ -405,6 +405,11 @@ func TestBanEffects(t *testing.T) {
 	if e := got["5.5.5.5"]; err != nil || len(got) != 1 || e.Blocked != 4 || e.Passed != 1 || e.Recent != 1 || fmt.Sprint(e.Devids) != "[FG2]" {
 		t.Fatalf("etki=%+v %v", got, err)
 	}
+	// /24 engeli ağdaki bütün adresleri sayar; komşu ağ ve ölçülemeyen ağ karışmaz.
+	got, err = r.BanEffects(ctx, map[string]time.Time{"5.5.5.0/24": start, "6.6.6.0/24": start, "5.5.6.0/24": start, "5.5.0.0/16": start, "5.5.5.5": start}, now)
+	if e := got["5.5.5.0/24"]; err != nil || len(got) != 3 || e.Blocked != 4 || e.Passed != 1 || fmt.Sprint(e.Devids) != "[FG2]" || got["6.6.6.0/24"].Blocked != 3 || got["5.5.5.5"].Blocked != 4 {
+		t.Fatalf("ağ etkisi=%+v %v", got, err)
+	}
 	// Bir gün sonra eski geçiş sayılır ama yeni sayılmaz.
 	got, err = r.BanEffects(ctx, map[string]time.Time{"5.5.5.5": start}, now.Add(30*time.Hour))
 	if e := got["5.5.5.5"]; err != nil || e.Passed != 1 || e.Recent != 0 || len(e.Devids) != 0 {

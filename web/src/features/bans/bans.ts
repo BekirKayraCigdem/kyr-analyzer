@@ -13,7 +13,7 @@ export type BanState = {
   feed: { user: string; ready: boolean; pulls: Partial<Record<FeedName, { at: number; ip: string }>> };
 };
 // Engelden sonra durdurulan ve yine de geçen kayıtlar; recent son 24 saatte geçenlerdir, uyarı yalnız ona bakar.
-// anahtar engelin kimliğidir. Ağ (CIDR) engelleri yoktur.
+// anahtar engelin kimliğidir. /24 dışındaki ağlar yoktur.
 export type BanEffect = { blocked: number; passed: number; recent: number; devids: string[] };
 export type BanEffects = Record<string, BanEffect>;
 export const BANS_KEY = ["bans"];

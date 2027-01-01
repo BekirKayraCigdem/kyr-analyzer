@@ -232,8 +232,44 @@ const (
 	banDetail = 24 * time.Hour  // bundan genç engellerin ilk saati ham kayıttan sayılır
 )
 
-// BanEffects tek adreslik engellerin etkisini adrese göre verir. since her adresin engellendiği andır.
+// Measurable engelin etkisi ölçülebilir mi: tek adresler ve IPv4 /24 ağları.
+func Measurable(ban string) bool {
+	if _, err := netip.ParseAddr(ban); err == nil {
+		return true
+	}
+	p, err := netip.ParsePrefix(ban)
+	return err == nil && p.Addr().Is4() && p.Bits() == 24
+}
+
+// BanEffects engellerin etkisini engele göre verir. since her adresin ya da /24 ağının engellendiği andır.
 func (r *Reader) BanEffects(ctx context.Context, since map[string]time.Time, now time.Time) (map[string]BanEffect, error) {
+	hosts, nets := map[string]time.Time{}, map[string]time.Time{}
+	var ranges []string
+	for ban, at := range since {
+		if p, err := netip.ParsePrefix(ban); err == nil && Measurable(ban) {
+			base := p.Masked().Addr()
+			nets[base.String()] = at
+			last := base.As4()
+			last[3] = 255
+			ranges = append(ranges, "%[1]s BETWEEN toIPv6('::ffff:"+base.String()+"') AND toIPv6('::ffff:"+netip.AddrFrom4(last).String()+"')")
+		} else if err != nil {
+			hosts[ban] = at
+		}
+	}
+	out, err := r.banEffects(ctx, hosts, now, func(col string) string { return col }, "")
+	if err != nil || len(nets) == 0 {
+		return out, err
+	}
+	// Aralık koşulu sıralama anahtarını kullanır; ağ adresi hesabı yalnız kalan satırlarda yapılır.
+	got, err := r.banEffects(ctx, nets, now, func(col string) string { return "tupleElement(IPv6CIDRToRange(" + col + ", 120), 1)" }, " AND ("+strings.Join(ranges, " OR ")+")")
+	for ip, e := range got {
+		out[ip+"/24"] = e
+	}
+	return out, err
+}
+
+// banEffects key(sütun) değeri since'teki bir adrese eşit olan kayıtları sayar; limit sütuna ek koşuldur.
+func (r *Reader) banEffects(ctx context.Context, since map[string]time.Time, now time.Time, key func(string) string, limit string) (map[string]BanEffect, error) {
 	out := map[string]BanEffect{}
 	var ips, young []string
 	var hours, from, to []int64
@@ -275,20 +311,26 @@ func (r *Reader) BanEffects(ctx context.Context, since map[string]time.Time, now
 		}
 		return rows.Err()
 	}
-	const in = " IN (SELECT toIPv6(arrayJoin(?)))"
+	in := func(col string) string {
+		s := key(col) + " IN (SELECT toIPv6(arrayJoin(?)))"
+		if limit != "" {
+			s += fmt.Sprintf(limit, col)
+		}
+		return s
+	}
 	const passed = "action NOT IN " + blockedActions + " AND action != ''"
 	const late = passed + " AND hour >= fromUnixTimestamp(?)"
 	recent := now.Add(-banDetail).Unix()
-	if err := read("SELECT "+ipText("ip")+", sumIf(cnt, action IN "+blockedActions+"), sumIf(cnt, "+passed+"), sumIf(cnt, "+late+"), groupUniqArrayIf(20)(toString(devid), "+late+") FROM ips_1h WHERE hour >= fromUnixTimestamp(?) AND ip"+in+
-		" AND toInt64(toUnixTimestamp(hour)) >= transform(toString(ip), ?, ?, toInt64(9000000000)) GROUP BY ip", recent, recent, slices.Min(hours), ips, ips, hours); err != nil {
+	if err := read("SELECT "+ipText("addr")+", sumIf(cnt, action IN "+blockedActions+"), sumIf(cnt, "+passed+"), sumIf(cnt, "+late+"), groupUniqArrayIf(20)(toString(devid), "+late+") FROM (SELECT "+key("ip")+" AS addr, hour, action, devid, cnt FROM ips_1h WHERE hour >= fromUnixTimestamp(?) AND "+in("ip")+
+		") WHERE toInt64(toUnixTimestamp(hour)) >= transform(toString(addr), ?, ?, toInt64(9000000000)) GROUP BY addr", recent, recent, slices.Min(hours), ips, ips, hours); err != nil {
 		return nil, err
 	}
 	if len(young) == 0 {
 		return out, nil
 	}
 	side := func(col string) string {
-		return "SELECT " + col + " AS ip, action, devid FROM logs WHERE type != 'unparsed' AND ts >= fromUnixTimestamp64Milli(?, 'UTC') AND " + col + in +
-			" AND toUnixTimestamp64Milli(ts) >= transform(toString(" + col + "), ?, ?, toInt64(9000000000000)) AND toUnixTimestamp64Milli(ts) < transform(toString(" + col + "), ?, ?, toInt64(0))"
+		return "SELECT " + key(col) + " AS ip, action, devid FROM logs WHERE type != 'unparsed' AND ts >= fromUnixTimestamp64Milli(?, 'UTC') AND " + in(col) +
+			" AND toUnixTimestamp64Milli(ts) >= transform(toString(" + key(col) + "), ?, ?, toInt64(9000000000000)) AND toUnixTimestamp64Milli(ts) < transform(toString(" + key(col) + "), ?, ?, toInt64(0))"
 	}
 	args := []any{slices.Min(from), young, young, from, young, to}
 	err := read("SELECT "+ipText("ip")+", countIf(action IN "+blockedActions+"), countIf("+passed+"), countIf("+passed+"), groupUniqArrayIf(20)(toString(devid), "+passed+") FROM ("+side("srcip")+" UNION ALL "+side("dstip")+") GROUP BY ip", slices.Concat(args, args)...)

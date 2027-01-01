@@ -366,11 +366,11 @@ func TestIncidentsAndAttacks(t *testing.T) {
 
 func TestEffects(t *testing.T) {
 	f := setup(t)
-	if _, err := f.e.Add(context.Background(), []string{"5.5.5.5", "6.6.6.6", "7.7.7.0/24"}, 1, "", "admin"); err != nil {
+	if _, err := f.e.Add(context.Background(), []string{"5.5.5.5", "6.6.6.6", "7.7.7.0/24", "9.9.0.0/16"}, 1, "", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := f.e.Effects(context.Background())
-	if err != nil || len(got) != 2 || got[f.bans[0].ID].Blocked != 2 || got[f.bans[1].ID].Blocked != 0 {
+	if err != nil || len(got) != 3 || got[f.bans[0].ID].Blocked != 3 || got[f.bans[1].ID].Blocked != 0 {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

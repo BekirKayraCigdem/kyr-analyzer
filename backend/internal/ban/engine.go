@@ -825,7 +825,7 @@ func (e *Engine) Effects(ctx context.Context) (map[string]store.BanEffect, error
 	}
 	since, ids := map[string]time.Time{}, map[string]string{}
 	for _, b := range bans {
-		if _, err := netip.ParseAddr(b.IP); err == nil && b.Active(now) && len(since) < maxEffects {
+		if store.Measurable(b.IP) && b.Active(now) && len(since) < maxEffects {
 			since[b.IP], ids[b.IP] = b.CreatedAt, b.ID
 		}
 	}
