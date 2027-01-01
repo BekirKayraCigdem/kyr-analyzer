@@ -253,13 +253,10 @@ func intelHits(ctx context.Context, src Source, now time.Time, l Limits) ([]Find
 		} else if a, err := netip.ParseAddr(s.Value); err == nil {
 			m, ok = set.IP(a)
 		}
-		if !ok || l.skip != nil && l.skip(kind, s.Devid, s.Value) {
-			continue
+		if !ok || s.Weak() || l.skip != nil && l.skip(kind, s.Devid, s.Value) {
+			continue // zayıf temaslar yalnız tehdit istihbaratı sayfasında görünür
 		}
 		sev := intelSeverity(kind, m.Kind, s.Passed)
-		if s.Weak() {
-			sev = Low
-		}
 		k := kind + "|" + s.Devid + "|" + s.Host
 		g := by[k]
 		if g == nil {

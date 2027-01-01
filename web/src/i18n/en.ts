@@ -409,7 +409,7 @@ export const en: Record<TKey, string> = {
   "anom.k.intel_contact.why": "A device on your network tried to connect to an address known to be malicious.",
   "anom.k.intel_contact.do": "If the connection was not blocked, block the address and scan the device for malware. If the address is safe, add it to Exceptions.",
   "anom.k.intel_inbound": "Connection from a listed threat address",
-  "anom.k.intel_inbound.why": "A connection from an address known to be malicious passed the firewall.",
+  "anom.k.intel_inbound.why": "A connection from an address known to be malicious passed the firewall and got an answer.",
   "anom.k.intel_inbound.do": "Check whether this server needs to be reachable from the internet. If it does, attach an IPS profile to the rule and block the address.",
   "threats.empty.attack": "No attack records in this range",
   "threats.empty.policy": "No policy blocks in this range",

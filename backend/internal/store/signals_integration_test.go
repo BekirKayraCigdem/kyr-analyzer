@@ -225,7 +225,14 @@ func TestIntelContactSessions(t *testing.T) {
 	add(5, "10.0.0.8", "6.6.6.6", "traffic", "forward", "accept", 17, 123, nil)
 	add(6, "10.0.0.8", "6.6.6.6", "traffic", "forward", "close", 6, 443, nil)
 	add(7, "6.6.6.6", "10.0.0.9", "traffic", "forward", "accept", 6, 443, nil)
+	logs[len(logs)-1].RcvdByte = 900
 	add(8, "6.6.6.6", "10.0.0.10", "traffic", "forward", "deny", 6, 443, nil)
+	add(9, "6.6.6.6", "10.0.0.11", "traffic", "local", "accept", 17, 500, nil) // yanıtsız tarama
+	add(10, "6.6.6.6", "10.0.0.12", "traffic", "local", "accept", 17, 500, nil)
+	logs[len(logs)-1].RcvdByte = 148 // VPN servisi yanıt verdi
+	add(11, "6.6.6.6", "10.0.0.13", "traffic", "forward", "timeout", 6, 443, nil)
+	logs[len(logs)-1].RcvdByte = 60                                        // yalnız el sıkışma
+	add(12, "6.6.6.6", "10.0.0.14", "utm", "ips", "detected", 6, 443, nil) // trafik kaydı henüz yok
 	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
 		t.Fatal(err)
 	}
@@ -243,11 +250,14 @@ func TestIntelContactSessions(t *testing.T) {
 	}
 	f := query.Filter{From: from, To: to}
 	want := map[string]string{"10.0.0.5": "true 1/0/1 80/TCP ayse", "10.0.0.6": "true 1/0/1 443/TCP ayse", "10.0.0.7": "true 2/2/0 NTP, PING ayse",
-		"10.0.0.8": "true 2/2/1 443/TCP, NTP ayse", "10.0.0.9": "false 1/1/1 443/TCP ayse"}
+		"10.0.0.8": "true 2/2/1 443/TCP, NTP ayse", "10.0.0.9": "false 1/1/1 443/TCP ayse",
+		"10.0.0.11": "false 1/1/0 500/UDP ayse", "10.0.0.12": "false 1/1/1 500/UDP ayse", "10.0.0.13": "false 1/1/0 443/TCP ayse", "10.0.0.14": "false 1/1/1 443/TCP ayse"}
 	if got := run(f, true); !maps.Equal(got, want) {
 		t.Errorf("%v", got)
 	}
-	delete(want, "10.0.0.9")
+	for _, h := range []string{"10.0.0.9", "10.0.0.11", "10.0.0.12", "10.0.0.13", "10.0.0.14"} {
+		delete(want, h)
+	}
 	if got := run(f, false); !maps.Equal(got, want) {
 		t.Errorf("yalnız giden: %v", got)
 	}

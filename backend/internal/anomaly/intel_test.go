@@ -29,7 +29,8 @@ func TestIntelHits(t *testing.T) {
 		{Devid: "FG1", Host: "10.0.0.80", Value: "7.7.7.2", Domain: false, Out: false, Sessions: 3, Real: 3, Passed: 3},
 		{Devid: "FG1", Host: "10.0.0.81", Value: "6.6.6.6", Domain: false, Out: false, Sessions: 1, Real: 1, Passed: 1},
 		{Devid: "FG1", Host: "10.0.0.9", Value: "9.9.9.9", Domain: false, Out: true, Sessions: 1, Real: 1, Passed: 1}, // artık listede değil
-		{Devid: "FG1", Host: "10.0.0.33", Value: "6.6.6.6", Out: true, Sessions: 40, Passed: 40, Services: "NTP"},     // yalnız saat eşitleme
+		{Devid: "FG1", Host: "10.0.0.33", Value: "6.6.6.6", Out: true, Sessions: 40, Passed: 40, Services: "NTP"},     // yalnız saat eşitleme: bulgu değil
+		{Devid: "FG1", Host: "10.0.0.82", Value: "6.6.6.6", Sessions: 5, Passed: 5, Services: "500/UDP"},              // yanıtsız tarama: bulgu değil
 	}}
 	rules := []store.SecurityItem{}
 	l := Limits{intel: set, skip: func(k, d, v string) bool { return exceptedValue(rules, k, d, v) }}
@@ -45,17 +46,14 @@ func TestIntelHits(t *testing.T) {
 		return m
 	}
 	got := run()
-	for k, sev := range map[string]string{"intel_contact/10.0.0.5": Critical, "intel_contact/10.0.0.6": High, "intel_contact/10.0.0.7": High, "intel_contact/10.0.0.33": Low, "intel_inbound/10.0.0.80": Low, "intel_inbound/10.0.0.81": Medium} {
+	for k, sev := range map[string]string{"intel_contact/10.0.0.5": Critical, "intel_contact/10.0.0.6": High, "intel_contact/10.0.0.7": High, "intel_inbound/10.0.0.80": Low, "intel_inbound/10.0.0.81": Medium} {
 		if got[k].Severity != sev {
 			t.Errorf("%s: %q, want %q", k, got[k].Severity, sev)
 		}
 	}
 	f := got["intel_contact/10.0.0.5"]
-	if len(got) != 6 || f.Observed != 11 || f.Details["peer"] != "6.6.6.6" || f.Details["peers"] != "7.7.7.1" || f.Details["lists"] != "C2, Tarayan" || f.Details["targets"] != 2 {
+	if len(got) != 5 || f.Observed != 11 || f.Details["peer"] != "6.6.6.6" || f.Details["peers"] != "7.7.7.1" || f.Details["lists"] != "C2, Tarayan" || f.Details["targets"] != 2 {
 		t.Errorf("%d bulgu, %+v", len(got), f)
-	}
-	if got["intel_contact/10.0.0.33"].Details["ports"] != "NTP" {
-		t.Errorf("servis: %+v", got["intel_contact/10.0.0.33"])
 	}
 	// Listedeki adrese yazılan istisna o eşleşmeyi düşürür; diğer eşleşmeler kalır.
 	rules = append(rules, store.SecurityItem{Type: Exception, Value: "6.6.6.6"}, store.SecurityItem{Type: Exception, Kind: Beacon})

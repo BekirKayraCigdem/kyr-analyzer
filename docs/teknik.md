@@ -416,7 +416,7 @@ Güvenlik denetimleri:
 | `dns_tunnel` | Tek alan adının altında çok sayıda uzun ve farklı sorgu (FortiGate DNS filtresi logları gerekir) |
 | `config_change` | Yönetici, kural, VPN, arayüz ya da log ayarı değişikliği |
 | `watchlist_hit` | İzleme listesindeki IP, ağ ya da alan adıyla trafik |
-| `intel_contact` | İç cihazın tehdit listesindeki bir adrese ya da alan adına bağlantısı (engellense de) |
+| `intel_contact` | İç cihazın tehdit listesindeki bir adrese ya da alan adına bağlantısı (engellense de). Yalnız saat eşitleme (NTP) ya da ping bulgu sayılmaz; Tehdit istihbaratı sayfasında "düşük risk" olarak görünür |
 | `password_spray` | Bir saatte en az 8 adresten (orta duyarlılık; düşük 20, yüksek 5) ve en az 24 denemeyle parola saldırısı. İki biçimi vardır: son 90 günde hiç giriş yapmamış adların denenmesi ya da tek hesabın bu kadar adresten denenmesi. Cihaz başına VPN ve yönetim girişi için birer kayıt açılır (`vpn`, `admin`), 6 saat sessizlikten sonra kapanır. 40 adres ya da 3 gerçek hesap yüksek; en az 3 başka ad denemiş bir adresin sonradan giriş yapması kritiktir |
 | `service_brute` | İnternetteki bir adresin, yayındaki bir oturum açma servisine (RDP, SSH, FTP, Telnet, VNC, WinRM, veritabanı) bir saatte açtığı çok sayıda kısa bağlantı. Adres son 30 günün en az 3 gününde de görüldüyse düşük önemdedir |
 | `outbreak` | Aynı virüsün ya da yüksek/kritik IPS imzasının 6 saatte en az 3 iç cihazdan çıkması |
@@ -426,7 +426,7 @@ Güvenlik denetimleri:
 | `new_upload_dest` | Cihazın son 30 günde veri göndermediği bir kuruma bir saatte 100 MB (orta duyarlılık) ve üzeri gönderim. Cihazın en az 3 gün gönderim geçmişi olmalı. En az 5 başka cihazın veri gönderdiği kurum bildirilmez; bulut depolama, dosya aktarımı, eşler arası, VPN ve uzak masaüstü yolları bunun dışındadır |
 | `slow_upload` | Güne yayılmış gönderim: günlük toplam 500 MB'ı (orta duyarlılık) ve son 30 günün en yüksek gününün 3 katını geçer, ama yarısından çoğu tek saatte değildir. En az 7 günlük geçmiş gerekir |
 | `new_exposure` | Sunucunun ya da güvenlik duvarının son 30 günde görülmeyen bir porttan internete yanıt vermesi; uzak yönetim, dosya paylaşımı ve veritabanı portlarında yüksek, ötekilerde orta önem. Cihazın en az 3 günlük geçmişi olmalı |
-| `intel_inbound` | Tehdit listesindeki bir adresten gelip engellenmeyen bağlantı; hedef sunucu başına tek kayıt |
+| `intel_inbound` | Tehdit listesindeki bir adresten gelip engellenmeyen ve yanıt alan bağlantı (TCP'de 200 bayttan çok); hedef sunucu başına tek kayıt. Yanıtsız kalan tarama paketleri ve ping sayılmaz |
 
 Bu denetimler FortiGate'in gönderdiği loglara dayanır: ilgili güvenlik profili ya da log türü kapalıysa bulgu çıkmaz. Bulgular MITRE ATT&CK tekniklerine eşlenir (`web/src/features/anomalies/mitre.ts`).
 

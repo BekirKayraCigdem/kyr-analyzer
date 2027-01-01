@@ -407,7 +407,7 @@ export const tr = {
   "anom.k.intel_contact.why": "İç ağdaki bir cihaz, tehdit istihbaratı listelerinde zararlı olarak bilinen bir adrese bağlanmaya çalıştı.",
   "anom.k.intel_contact.do": "Bağlantı engellenmediyse karşı adresi engelleyin ve cihazı zararlı yazılıma karşı tarayın. Adres güvenliyse İstisnalar listesine ekleyin.",
   "anom.k.intel_inbound": "Tehdit istihbaratındaki adresten bağlantı",
-  "anom.k.intel_inbound.why": "Zararlı olarak bilinen bir adresten gelen bağlantı güvenlik duvarından geçti.",
+  "anom.k.intel_inbound.why": "Zararlı olarak bilinen bir adresten gelen bağlantı güvenlik duvarından geçti ve yanıt aldı.",
   "anom.k.intel_inbound.do": "Bu sunucunun internete açık olması gerekiyor mu denetleyin. Gerekiyorsa kurala saldırı önleme (IPS) profili bağlayın ve karşı adresi engelleyin.",
   "threats.empty.attack": "Bu aralıkta saldırı kaydı yok",
   "threats.empty.policy": "Bu aralıkta politika engeli yok",

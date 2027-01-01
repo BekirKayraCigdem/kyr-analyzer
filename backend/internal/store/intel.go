@@ -157,7 +157,8 @@ func (r *Reader) intelIPs(ctx context.Context, by map[string]*IntelSeen, nets []
 
 // IntelContact listedeki bir değerle konuşan adrestir. Out: Host ona bağlandı, değilse o Host'a bağlandı.
 // Sayılar kayıt değil oturumdur: aynı oturumun trafik, uygulama ve web süzgeci kayıtları bir kez sayılır ve
-// herhangi biri engel diyorsa oturum engellenmiştir. Real, saat eşitleme (NTP) ve ping dışındaki oturumlardır.
+// herhangi biri engel diyorsa oturum engellenmiştir. Real, saat eşitleme (NTP) ve ping dışındaki oturumlardır;
+// gelen bağlantıda Host'un yanıt vermiş olması da gerekir.
 type IntelContact struct {
 	Devid, Host, User, Value string
 	Domain, Out              bool
@@ -166,13 +167,16 @@ type IntelContact struct {
 	Last                     time.Time
 }
 
-// Weak yalnız NTP ya da ping görüldüğünü söyler: ortak zaman sunucusu havuzları listeli ağlarda da olabilir.
+// Weak bağlantının kanıt sayılmayacağını söyler: yalnız NTP ya da ping (ortak zaman sunucusu havuzları listeli
+// ağlarda da olabilir) ya da internetteki bir tarayıcının yanıtsız kalan paketi.
 func (c IntelContact) Weak() bool { return !c.Domain && c.Real == 0 }
 
 const (
 	intelBlocked = "(action IN " + blockedActions + " OR extra['utmaction'] IN ('block', 'blocked', 'reset'))"
 	intelWeak    = "(proto IN (1, 58) OR dstport = 123)"
 	intelService = "multiIf(proto IN (1, 58), 'PING', dstport = 123, 'NTP', concat(toString(dstport), if(proto = 17, '/UDP', '/TCP')))"
+	// intelSilent: trafik kaydı var ama karşılık yok. TCP'de 200 bayta kadarı yalnız el sıkışmadır (bkz. exposed_1d).
+	intelSilent  = "(countIf(type = 'traffic') > 0 AND countIf(type = 'traffic' AND rcvdbyte > if(proto = 6, 200, 0)) = 0)"
 	intelOuter   = "any(u), count() AS n, countIf(b = 0) AS passed, countIf(w = 0), arrayStringConcat(arraySort(arraySlice(arrayDistinct(arrayFlatten(groupArray(20)(svc))), 1, 4)), ', '), max(last)"
 	intelSession = "anyIf(user, user != '') AS u, max(" + intelBlocked + ") AS b, max(" + intelWeak + ") AS w, groupUniqArrayIf(2)(" + intelService + ", proto IN (1, 6, 17, 58)) AS svc, max(ts) AS last"
 )
@@ -226,8 +230,8 @@ func (r *Reader) IntelContacts(ctx context.Context, f query.Filter, nets []netip
 		if inbound {
 			cond = "(" + cond + " OR srcip" + in + ")"
 		}
-		if err := read(false, "SELECT devid, "+ipText("if(o, srcip, dstip)")+" AS host, "+ipText("if(o, dstip, srcip)")+" AS hit, toUInt8(o), "+intelOuter+
-			" FROM (SELECT devid, srcip, dstip, dstip"+in+" AS o, "+intelSession+" FROM logs WHERE type IN ('traffic', 'utm') AND "+tsRange+dev+" AND "+cond+
+		if err := read(false, "SELECT devid, "+ipText("if(o, srcip, dstip)")+" AS host, "+ipText("if(o, dstip, srcip)")+" AS hit, toUInt8(o), "+strings.Replace(intelOuter, "countIf(w = 0)", "countIf(w = 0 AND (o OR NOT silent))", 1)+
+			" FROM (SELECT devid, srcip, dstip, dstip"+in+" AS o, "+intelSession+", "+intelSilent+" AS silent FROM logs WHERE type IN ('traffic', 'utm') AND "+tsRange+dev+" AND "+cond+
 			" GROUP BY devid, srcip, dstip, sessionid) GROUP BY devid, host, hit, o HAVING o OR passed > 0 ORDER BY passed DESC, n DESC LIMIT 5000", args...); err != nil {
 			return nil, err
 		}
