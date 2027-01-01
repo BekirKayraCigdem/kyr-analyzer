@@ -32,14 +32,14 @@ const NO_DEVICES: Device[] = [];
 const country = (cc: string) => `${countryFlag(cc)} ${countryName(cc)}`.trim();
 const dayText = (ms: number) => new Date(ms).toISOString().slice(0, 10).split("-").reverse().join(".");
 
-function DayBars({ list, days, label }: { list: Day[]; days: number; label: string }) {
+function DayBars({ list, days, label, tall = false }: { list: Day[]; days: number; label: string; tall?: boolean }) {
   const { t } = useT();
   const all = fillDays(list, days, useNow(60_000));
   const max = Math.max(1, ...all.map((d) => d.bytes));
   const top = all.reduce((a, b) => (b.bytes > a.bytes ? b : a));
   return (
     <div role="img" aria-label={`${label}. ${t("uploads.peak", { day: dayText(top.day), size: formatBytes(top.bytes) })}`}>
-      <div className="flex h-24 items-end gap-0.5 border-b border-border">
+      <div className={`flex ${tall ? "h-44" : "h-24"} items-end gap-0.5 border-b border-border`}>
         {all.map((d) => (
           <div key={d.day} title={`${dayText(d.day)}: ${formatBytes(d.bytes)}`} className="flex h-full flex-1 items-end">
             <div className="w-full rounded-t-sm bg-accent" style={{ height: `${(d.bytes / max) * 100}%` }} />
@@ -249,7 +249,7 @@ export function UploadsPage() {
       </div>
       {d && d.total > 0 && (
         <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-          <Panel title={t("uploads.daily")} description={t("uploads.dailyDesc")}><DayBars list={d.daily} days={days} label={t("uploads.daily")} /></Panel>
+          <Panel title={t("uploads.daily")} description={t("uploads.dailyDesc")}><DayBars tall list={d.daily} days={days} label={t("uploads.daily")} /></Panel>
           <Panel title={t("uploads.channels")} description={t("uploads.channelsDesc")}>
             <BarList aria-label={t("uploads.channels")} data={d.channels.map((c) => ({ id: c.name, name: t(channelKey(c.name)), value: c.bytes }))} valueFormatter={formatBytes} />
           </Panel>

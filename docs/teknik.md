@@ -499,6 +499,7 @@ Ağın durumunu 0-100 arası tek puanda toplar ve puanı neyin düşürdüğün�
 - **Ağırlık:** kritik 40, yüksek 20, orta 8, düşük 3. Aynı türden bulgular birleşir ve sayıyla logaritmik ağırlaşır. Alanın kaybı `pay × (1 − e^(−toplam/40))` olur.
 - **Az etkileyenler:** kayıt, engelleme ve saldırı sayısı artışı ile ilk kez görülen tehdit ve ülke, önemi ne olursa olsun en çok orta ağırlıkta sayılır.
 - **Veri:** açık ve üstlenilmiş anomaliler, son 7 günün dışa açık servisleri, son 30 günün geniş ve kullanılmayan kuralları (incelendi işareti olanlar hariç), 30 dakikadan uzun süredir susan cihazlar. Engellenmiş ya da hiç kayıt göndermemiş cihazlar sayılmaz.
+- **Sakin günler:** `log_drop`, hacim aynı saatin sakin günlerindeki (hafta sonu, tatil) düzeyin yarısından azsa üretilir; tatilde olağan azalma düşüş sayılmaz.
 - **İki kez sayılmayanlar:** `new_exposure` bulgusu (servisin kendisi sayılır) ve susan cihazın `log_drop` bulgusu.
 - **Düzey:** 85 ve üstü iyi, 65-84 geliştirilmeli, 40-64 riskli, altı kritik. Açık kritik bulgu varken düzey en iyi "riskli" olur.
 - **Geçmiş:** `posture_1d` tablosunda (migration 0039) toplam ve cihaz başına günde bir puan, 400 gün saklanır. Yarım saatte bir yazılır, günün sonuncusu kalır; gün `DEVICE_DEFAULT_TZ` dilimine göredir. Kurulumdan önceki günler hesaplanmaz.

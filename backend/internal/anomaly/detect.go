@@ -196,6 +196,22 @@ func samples(hours map[time.Time]store.DeviceHour, winStart time.Time, pick func
 	return nil
 }
 
+// quietLevel geçmişteki sakin günlerin (hafta sonu, tatil) düzeyidir: boş saatler dışındaki örneklerin
+// alt onda biri. Boş saatler kesintidir, sakinlik sayılmaz.
+func quietLevel(v []float64) float64 {
+	var s []float64
+	for _, x := range v {
+		if x > 0 {
+			s = append(s, x)
+		}
+	}
+	if len(s) == 0 {
+		return 0
+	}
+	sort.Float64s(s)
+	return s[len(s)/10]
+}
+
 // volume cihaz başına log, engelleme ve tehdit sayılarını taban çizgisiyle karşılaştırır.
 func volume(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
 	start := now.Add(-window)
@@ -247,7 +263,8 @@ func volume(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding
 				out = append(out, Finding{Kind: m.kind, Devid: dev, Severity: severityOf(z, ratio, l), Score: round2(z), Observed: x, Expected: med,
 					Details: map[string]any{"ratio": round2(ratio), "samples": len(s)}})
 			}
-			if m.kind == LogSpike && med >= 50 && x <= med*l.DropTo {
+			// Hacim sakin günlerin düzeyindeyse düşüş değil, hafta sonu ya da tatildir.
+			if m.kind == LogSpike && med >= 50 && x <= med*l.DropTo && x < quietLevel(s)/2 {
 				sev := Medium
 				if x == 0 {
 					sev = High

@@ -208,6 +208,39 @@ func TestVolumeSeasonal(t *testing.T) {
 	}
 }
 
+func TestVolumeQuietDay(t *testing.T) {
+	// Hafta sonu hacmi hafta içinin onda biri. Salı gününe denk gelen tatilde aynı düzey düşüş sayılmaz,
+	// bunun çok altı ve tam sessizlik sayılır. Geçmişteki bir günlük kesinti sakinlik sanılmaz.
+	hist := func(outage bool) []store.DeviceHour {
+		var h []store.DeviceHour
+		for x := t0.Add(-14 * 24 * time.Hour); x.Before(t0.Add(-time.Hour)); x = x.Add(time.Hour) {
+			n := uint64(130000)
+			if d := x.Weekday(); d == time.Saturday || d == time.Sunday {
+				n = 14000
+			}
+			if outage && x.After(t0.Add(-5*24*time.Hour)) && x.Before(t0.Add(-4*24*time.Hour)) {
+				continue
+			}
+			h = append(h, store.DeviceHour{Devid: "FG1", Hour: x, Logs: n})
+		}
+		return h
+	}
+	for _, c := range []struct {
+		logs   uint64
+		outage bool
+		want   string
+	}{{13400, false, ""}, {13400, true, ""}, {3000, false, Medium}, {3000, true, Medium}, {0, false, High}} {
+		src := &fakeSrc{hours: hist(c.outage)}
+		if c.logs > 0 {
+			src.win = []store.DeviceHour{{Devid: "FG1", Logs: c.logs}}
+		}
+		f, err := volume(context.Background(), src, t0, LimitsFor("medium"))
+		if err != nil || kinds(f)[LogDrop].Severity != c.want {
+			t.Errorf("%+v: %+v %v", c, f, err)
+		}
+	}
+}
+
 func TestOtherDetectors(t *testing.T) {
 	src := &fakeSrc{
 		hours: steady(5, 250, 0), win: []store.DeviceHour{{Devid: "FG1", Logs: 250}},
