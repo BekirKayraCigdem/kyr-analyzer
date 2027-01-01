@@ -507,7 +507,7 @@ var (
 	reForUser    = regexp.MustCompile(`(?i)(?:for user|User name:) '?([^',]+)'?`)
 	reFrom       = regexp.MustCompile(`(?i)\b(?:From|Login from): ?([0-9a-fA-F:.]+)`)
 	reDHCPLease  = regexp.MustCompile(`(?i)^DHCP lease (?:started|renewed) ip (\S+) --> mac ([0-9a-f:]+)(?: - hostname ([^,]*))?`)
-	reIKEPeer    = regexp.MustCompile(`(?i)\bpeer IP ([0-9a-f.:]+)`)
+	reIKEPeer    = regexp.MustCompile(`(?i)(?:\bpeer IP |\bSA: [0-9a-f.:]+\[\d+\]-)([0-9a-f.:]+)`) // SA: yerel[500]-karşı[500]
 	rePanVsys    = regexp.MustCompile(`(?i)vsys '?vsys\d`)
 )
 

@@ -7,6 +7,9 @@ import { formatAgo, formatCount } from "../../lib/format";
 import { deviceName } from "../dashboard/deviceStatus";
 import { FAMILIES, useCoverage } from "./coverage";
 
+// last saatlik özetin başlangıcıdır: içinde bulunulan saatte dakika yazmak akan kaydı gecikmiş gösterirdi.
+const HOUR = 3_600_000;
+
 // Hangi log türü geliyor, hangisi gelmiyor ve gelmeyenin hangi tespitleri kör bıraktığı.
 export function CoveragePanel({ device, now }: { device: Device; now: number }) {
   const { t } = useT();
@@ -32,7 +35,7 @@ export function CoveragePanel({ device, now }: { device: Device; now: number }) 
               <TableRow key={f} data-testid={`cov-${f}`}>
                 <TableCell className="align-top font-medium">{t(`cov.f.${f}`)}</TableCell>
                 <TableCell className="align-top"><Badge variant={x ? "success" : f === "vpn" ? "neutral" : "warning"}>{t(x ? "cov.on" : "cov.off")}</Badge></TableCell>
-                <TableCell className="num whitespace-nowrap text-right align-top text-muted">{x ? <>{formatCount(x.count)}<span className="block text-xs">{formatAgo(x.last, now)}</span></> : "–"}</TableCell>
+                <TableCell className="num whitespace-nowrap text-right align-top text-muted">{x ? <>{formatCount(x.count)}<span className="block text-xs">{now - x.last < HOUR ? t("cov.hour") : formatAgo(x.last, now)}</span></> : "–"}</TableCell>
                 <TableCell className="min-w-72 align-top text-sm">
                   {t(`cov.uses.${f}`)}
                   {!x && vendor && f !== "traffic" && <span className="mt-1 block max-w-prose text-xs text-muted">{t(`cov.fix.${vendor}.${f}`)}</span>}

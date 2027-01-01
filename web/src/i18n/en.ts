@@ -1577,6 +1577,7 @@ export const en: Record<TKey, string> = {
   "cov.col.uses": "Detections that rely on it",
   "cov.on": "Received",
   "cov.off": "No records",
+  "cov.hour": "within the last hour",
   "cov.f.traffic": "Allowed and blocked traffic",
   "cov.f.denied": "Blocked traffic",
   "cov.f.threat": "Attacks and viruses (IPS, antivirus)",

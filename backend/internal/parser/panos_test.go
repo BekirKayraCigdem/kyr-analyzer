@@ -165,6 +165,8 @@ func TestPANEvents(t *testing.T) {
 	lease = sys("dhcp", "lease-start", "informational", "DHCP lease started ip 192.168.1.82 --> mac 6a:eb:02:37:b0:9e, interface ae1")
 	check(t, "adsız dhcp", lease.SrcIP.String()+"|"+lease.Extra["srcname"], "192.168.1.82|")
 	check(t, "ike", sys("vpn", "ike-nego-p1-fail-common", "informational", "IKE phase-1 negotiation is failed. Couldn't find configuration for IKE phase-1 request for peer IP 203.0.113.95[53444], ID email:test.").Extra["remip"], "203.0.113.95")
+	check(t, "ike sa", sys("vpn", "ike-nego-p2-succ", "informational", "IKE phase-2 negotiation is succeeded as initiator, quick mode. Established SA: 198.51.100.5[500]-203.0.113.95[500] message id:0x1, SPI:0x1/0x2.").Extra["remip"], "203.0.113.95")
+	check(t, "ike adressiz", sys("vpn", "ike-send-p2-delete", "informational", "IKE protocol IPSec SA delete message sent to peer. SPI:0xBC38289F.").Extra["remip"], "")
 
 	cfg := Parse(msgOf(panLine("CONFIG", "0", 28, map[int]string{7: "10.0.0.5", 9: "set", 10: "admin", 11: "Web", 12: "Succeeded", 13: " vsys  vsys1 rulebase security rules Yeni", 14: "123", 21: "PA-MERKEZ"})), time.UTC)
 	check(t, "ayar", strings.Join([]string{cfg.Subtype, cfg.Action, cfg.User, cfg.SrcIP.String(), cfg.Extra["cfgpath"], cfg.Extra["cfgobj"], cfg.DevName}, "|"), "system|Edit|admin|10.0.0.5|firewall.policy|Yeni|PA-MERKEZ")

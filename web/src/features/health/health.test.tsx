@@ -23,7 +23,7 @@ const HEALTH: HealthData = {
   },
 };
 const PERF: PerfData = { step: 5 * MIN, devices: { Merkez: { at: now, cpu: 92, mem: 40.5, sessions: 1234, boot: now - 26 * 60 * MIN, points: [[now, 92, 95, 40.5, 1234]] } } };
-const COVERAGE: Coverage = { days: 7, devices: { Sube: { traffic: { count: 900, last: now }, denied: { count: 4, last: now } }, Merkez: { traffic: { count: 5, last: now }, threat: { count: 1, last: now } } } };
+const COVERAGE: Coverage = { days: 7, devices: { Sube: { traffic: { count: 900, last: now - 50 * MIN }, denied: { count: 4, last: now - 125 * MIN } }, Merkez: { traffic: { count: 5, last: now }, threat: { count: 1, last: now } } } };
 
 function Loc() {
   return <output data-testid="loc">{useLocation().search}</output>;
@@ -66,6 +66,8 @@ describe("Cihaz sağlığı", () => {
     expect(threat).toHaveTextContent("Ele geçirilmiş cihaz");
     expect(threat).toHaveTextContent("Vulnerability Protection");
     expect(screen.getByTestId("cov-traffic")).toHaveTextContent("Geliyor");
+    expect(screen.getByTestId("cov-traffic")).toHaveTextContent("son 1 saat içinde");
+    expect(screen.getByTestId("cov-denied")).toHaveTextContent("2 sa önce");
   });
 
   it("kör cihaz: trafik var, saldırı kaydı yok, en az bir günlük", () => {

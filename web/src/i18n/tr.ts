@@ -1575,6 +1575,7 @@ export const tr = {
   "cov.col.uses": "Bu kayda dayanan tespitler",
   "cov.on": "Geliyor",
   "cov.off": "Kayıt yok",
+  "cov.hour": "son 1 saat içinde",
   "cov.f.traffic": "İzin verilen ve engellenen trafik",
   "cov.f.denied": "Engellenen trafik",
   "cov.f.threat": "Saldırı ve virüs (IPS, antivirüs)",
