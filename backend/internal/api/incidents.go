@@ -43,6 +43,7 @@ type incidentJSON struct {
 
 type incidentDetailJSON struct {
 	incidentJSON
+	Previous  []incidentJSON       `json:"previous"` // aynı adres ya da kullanıcının öbür olayları
 	Actors    []string             `json:"actors"`
 	Victims   []string             `json:"victims"`
 	Anomalies []anomalyJSON        `json:"anomalies"`
@@ -129,7 +130,7 @@ func (s *server) incidentOf(ctx context.Context, w http.ResponseWriter, r *http.
 }
 
 func incidentDetail(x store.Incident, list []store.Anomaly) incidentDetailJSON {
-	out := incidentDetailJSON{incidentJSON: toIncident(x), Actors: some(x.Actors), Victims: some(x.Victims), History: x.History, Anomalies: make([]anomalyJSON, 0, len(list))}
+	out := incidentDetailJSON{incidentJSON: toIncident(x), Actors: some(x.Actors), Victims: some(x.Victims), History: x.History, Previous: []incidentJSON{}, Anomalies: make([]anomalyJSON, 0, len(list))}
 	if out.History == nil {
 		out.History = []store.IncidentStep{}
 	}
@@ -146,7 +147,16 @@ func (s *server) incidentGet(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.ctx(r)
 	defer cancel()
 	if x, list, ok := s.incidentOf(ctx, w, r); ok {
-		writeJSON(w, http.StatusOK, envelope{Data: incidentDetail(x, list)})
+		all, err := s.Incidents.Store.Since(ctx, s.Now().Add(-180*24*time.Hour))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		out := incidentDetail(x, list)
+		for _, o := range incident.Previous(x, all, 10) {
+			out.Previous = append(out.Previous, toIncident(o))
+		}
+		writeJSON(w, http.StatusOK, envelope{Data: out})
 	}
 }
 

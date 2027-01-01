@@ -16,6 +16,7 @@ const LIST = [inc({}), inc({ id: "i2", number: 2, type: "attack", subject: "8.8.
 const DETAIL: IncidentDetail = {
   ...inc({ kinds: ["beacon", "port_scan"] }), actors: ["8.8.8.8", "10.0.0.5", "user:ali"], victims: ["10.0.0.5"],
   anomalies: [an("a1", "port_scan", 5, "8.8.8.8"), an("a2", "beacon", 2)],
+  previous: [inc({ id: "i9", number: 9, type: "recon", severity: "low", status: "closed", resolution: "quiet" })],
   history: [{ at: now - 5 * H, by: "", kind: "created", text: "" }, { at: now - 4 * H, by: "admin", kind: "note", text: "bakıyorum" }, { at: now - 3 * H, by: "admin", kind: "status", text: "closed:handled" }],
 };
 const ATTACKS: Attack[] = [{ src: "8.8.8.8", dst: "10.0.0.5", signature: "Log4Shell", severity: "critical", events: 12, passed: 3, first: now - 4 * H, last: now }];
@@ -77,6 +78,14 @@ describe("Olaylar", () => {
     expect(screen.getByTestId("incident-scope")).toHaveTextContent("Keşif");
     fireEvent.click(within(tl).getByRole("button", { name: "Port taraması (port scan)" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Port taraması");
+  });
+
+  it("aynı adresin önceki olayını ve otomatik kapanışın nedenini gösterir", async () => {
+    setup("/incidents/i1", { over: { "/api/incidents/i1": { ...DETAIL, status: "closed", resolution: "quiet" } } });
+    const prev = await screen.findByTestId("incident-previous");
+    expect(within(prev).getByRole("link", { name: "#9 Keşif aşaması" })).toHaveAttribute("href", "/incidents/i9");
+    expect(prev).toHaveTextContent("Kapandı: Etkinlik durdu");
+    expect(screen.getByText(/3 gün boyunca yeni bulgu gelmedi/)).toBeInTheDocument();
   });
 
   it("incelemeye alırken sorumluyu atar, not ekler ve sonuçla kapatır", async () => {

@@ -3,7 +3,7 @@ import type { Anomaly } from "../anomalies/anomaly";
 import { TACTICS, techniqueOf, type Tactic } from "../anomalies/mitre";
 
 export type IncidentStatus = "new" | "investigating" | "closed";
-export type Resolution = "handled" | "false_positive";
+export type Resolution = "handled" | "false_positive" | "quiet";
 export type Incident = {
   id: string;
   number: number;
@@ -20,7 +20,7 @@ export type Incident = {
   last_seen: number;
 };
 export type Step = { at: number; by: string; kind: string; text: string };
-export type IncidentDetail = Incident & { actors: string[]; victims: string[]; anomalies: Anomaly[]; history: Step[] };
+export type IncidentDetail = Incident & { actors: string[]; victims: string[]; anomalies: Anomaly[]; history: Step[]; previous: Incident[] };
 export type Attack = { src: string; dst: string; signature: string; severity: string; events: number; passed: number; first: number; last: number };
 
 export const INCIDENTS = "/api/incidents";

@@ -278,3 +278,61 @@ func TestNewIncidentAfterClose(t *testing.T) {
 		t.Fatalf("olaylar = %+v", m.inc)
 	}
 }
+
+// Kimsenin bakmadığı orta önemdeki olay sessiz kalınca kapanır; yüksek, sürmekte olan ya da dokunulmuş olay kapanmaz.
+func TestQuietIncidentCloses(t *testing.T) {
+	for name, c := range map[string]struct {
+		sev   string
+		after time.Duration
+		prep  func(*mem)
+		quiet bool
+	}{
+		"sessiz":    {anomaly.Medium, 80 * time.Hour, nil, true},
+		"henüz":     {anomaly.Medium, 70 * time.Hour, nil, false},
+		"yüksek":    {anomaly.High, 80 * time.Hour, nil, false},
+		"süren":     {anomaly.Medium, 80 * time.Hour, func(m *mem) { m.anoms[0].Status = anomaly.Open }, false},
+		"incelenen": {anomaly.Medium, 80 * time.Hour, func(m *mem) { m.inc[0].Status = Investigating }, false},
+		"atanan":    {anomaly.Medium, 80 * time.Hour, func(m *mem) { m.inc[0].Assignee = "ali" }, false},
+		"not yazılı": {anomaly.Medium, 80 * time.Hour, func(m *mem) {
+			m.inc[0].History = append(m.inc[0].History, store.IncidentStep{By: "ali", Kind: StepNote})
+		}, false},
+		"eski": {anomaly.Medium, 9 * 24 * time.Hour, func(m *mem) { m.anoms = nil }, true}, // bulgular artık okunmuyor
+	} {
+		m := &mem{}
+		m.an(anomaly.PortScan, "10.0.0.5", c.sev, `{"target":"10.0.0.9"}`, 0)
+		m.an(anomaly.UploadSpike, "10.0.0.5", anomaly.Medium, `{}`, 1)
+		e := engine(m)
+		update(t, e)
+		if len(m.inc) != 1 {
+			t.Fatalf("%s: %+v", name, m.inc)
+		}
+		for i := range m.anoms {
+			m.anoms[i].Status = anomaly.Resolved
+		}
+		if c.prep != nil {
+			c.prep(m)
+		}
+		last := m.inc[0].LastSeen
+		e.Now = func() time.Time { return last.Add(c.after) }
+		update(t, e)
+		if x := m.inc[0]; (x.Status == Closed && x.Resolution == Quiet) != c.quiet {
+			t.Errorf("%s: %+v", name, x)
+		}
+		n := m.puts
+		update(t, e)
+		if m.puts != n {
+			t.Errorf("%s: değişmeyen olay yeniden yazıldı", name)
+		}
+	}
+}
+
+func TestPrevious(t *testing.T) {
+	x := store.Incident{ID: "x", Actors: []string{"10.0.0.5", "user:ali"}}
+	all := []store.Incident{x, {ID: "a", Actors: []string{"10.0.0.5"}, LastSeen: t0}, {ID: "b", Actors: []string{"user:ali"}, LastSeen: t0.Add(time.Hour)}, {ID: "c", Actors: []string{"10.0.0.6"}}}
+	if got := Previous(x, all, 10); len(got) != 2 || got[0].ID != "b" || got[1].ID != "a" {
+		t.Errorf("%+v", got)
+	}
+	if got := Previous(x, all, 1); len(got) != 1 {
+		t.Errorf("sınır: %+v", got)
+	}
+}

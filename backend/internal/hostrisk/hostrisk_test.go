@@ -54,3 +54,20 @@ func TestBuild(t *testing.T) {
 		t.Errorf("dışa açık %+v", r)
 	}
 }
+
+// Kendiliğinden kapanan olayın bulgusu puanda kalır: kimse gereğini yapmamıştır.
+func TestQuietIncidentStillCounts(t *testing.T) {
+	for res, n := range map[string]int{"quiet": 1, "handled": 0} {
+		list := Build(Input{
+			Incidents: []store.Incident{{ID: "i1", Severity: "medium", Status: "closed", Resolution: res, Actors: []string{"10.0.0.1"}, Anomalies: []string{"a1"}}},
+			Anomalies: []store.Anomaly{{ID: "a1", Kind: anomaly.UploadSpike, Devid: "FG1", Entity: "10.0.0.1", Severity: "high", Status: "resolved", Details: "{}"}},
+		})
+		got := 0
+		for _, h := range list {
+			got += len(h.Anomalies)
+		}
+		if got != n {
+			t.Errorf("%s: %+v", res, list)
+		}
+	}
+}

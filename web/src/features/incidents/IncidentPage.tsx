@@ -261,6 +261,7 @@ export function IncidentPage() {
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge level={x.severity} />
         <Badge variant={STATUS_VARIANT[x.status]}>{statusText(x, t)}</Badge>
+        {x.status === "closed" && x.resolution === "quiet" && <span className="text-sm text-muted">{t("inc.quietNote")}</span>}
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <Panel title={t("inc.timeline")} description={t("inc.timeline.desc")}>
@@ -282,6 +283,21 @@ export function IncidentPage() {
               {stages.length > 0 && <Row label={t("inc.stages")}>{stages.map((s) => <Badge key={s}>{t(tacticKey(s))}</Badge>)}</Row>}
             </dl>
           </Panel>
+          {x.previous.length > 0 && (
+            <Panel title={t("inc.prev")} description={t("inc.prev.desc")} testId="incident-previous">
+              <ul className="m-0 grid list-none gap-3 p-0">
+                {x.previous.map((p) => (
+                  <li key={p.id} className="grid gap-1 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SeverityBadge level={p.severity} />
+                      <Link to={`/incidents/${encodeURIComponent(p.id)}`}>#{p.number} {t(typeKey(p.type))}</Link>
+                    </div>
+                    <div className="text-xs text-muted"><span className="num">{formatDateTime(p.last_seen)}</span> · {statusText(p, t)}</div>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
           <Panel title={t("inc.history")} testId="incident-history">
             <ol className="m-0 grid list-none gap-3 p-0">
               {[...x.history].reverse().map((s, i) => (

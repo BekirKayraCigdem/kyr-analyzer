@@ -1,6 +1,7 @@
 package incident
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -25,6 +26,7 @@ const (
 const (
 	Handled       = "handled"
 	FalsePositive = "false_positive"
+	Quiet         = "quiet" // kimse dokunmadan etkinliği durdu; yalnız motor verir
 )
 
 // Geçmiş satırı türleri.
@@ -39,6 +41,8 @@ const (
 const (
 	lookback   = 7 * 24 * time.Hour
 	maxHistory = 500
+	// quietAfter ipGap'ten kısa olamaz: daha erken kapanan olay, devamı sayılacak bulguyu alamazdı.
+	quietAfter = ipGap
 )
 
 var (
@@ -194,8 +198,35 @@ func (e *Engine) refresh(x *store.Incident, list []store.Anomaly, now time.Time)
 		x.Status, x.Resolution = Closed, FalsePositive
 		step(StepStatus, Closed+":"+FalsePositive)
 	}
+	if idle(x, list, now) {
+		x.Status, x.Resolution = Closed, Quiet
+		step(StepStatus, Closed+":"+Quiet)
+	}
 	return x.Status != before.Status || x.Severity != before.Severity || !x.LastSeen.Equal(before.LastSeen) || !x.FirstSeen.Equal(before.FirstSeen) ||
 		len(x.Actors) != len(before.Actors) || len(x.Victims) != len(before.Victims)
+}
+
+// idle olay kendi hâline bırakılabilir mi: en çok orta önemde, kimse dokunmamış, bütün bulguları bitmiş ve
+// quietAfter boyunca sessiz. Yüksek ve kritik olayı yalnız kullanıcı kapatır. Tarama durmuşsa bulgular açık
+// kalır, olay da kapanmaz.
+func idle(x *store.Incident, list []store.Anomaly, now time.Time) bool {
+	return x.Status == New && x.Assignee == "" && sevRank[x.Severity] <= sevRank[anomaly.Medium] && now.Sub(x.LastSeen) > quietAfter &&
+		!slices.ContainsFunc(x.History, func(s store.IncidentStep) bool { return s.By != "" }) &&
+		!slices.ContainsFunc(list, func(a store.Anomaly) bool { return a.Status == anomaly.Open || a.Status == anomaly.Ack })
+}
+
+// Previous aynı adres ya da kullanıcının öbür olaylarını en yeniden eskiye verir (en çok n).
+func Previous(x store.Incident, all []store.Incident, n int) []store.Incident {
+	var out []store.Incident
+	for _, o := range all {
+		if o.ID != x.ID && slices.ContainsFunc(o.Actors, func(k string) bool { return slices.Contains(x.Actors, k) }) {
+			out = append(out, o)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.Incident) int {
+		return cmp.Or(b.LastSeen.Compare(a.LastSeen), int(b.Number)-int(a.Number))
+	})
+	return out[:min(n, len(out))]
 }
 
 // cluster birbirine bağlı bulguları kümeler ve olay açmaya değenleri verir.

@@ -122,14 +122,16 @@ func Build(in Input) []Host {
 		}
 	}
 
-	// Açık olaydaki bulgular olayla birlikte sayılır, kapanan olaydakiler hiç sayılmaz.
+	// Açık olaydaki bulgular olayla birlikte sayılır, kullanıcının kapattığı olaydakiler hiç sayılmaz.
+	// Kendiliğinden kapanan olaya kimse bakmamıştır: bulguları tek başına sayılmayı sürdürür.
 	open, closed := map[string]bool{}, map[string]bool{}
 	for _, x := range in.Incidents {
 		for _, id := range x.Anomalies {
-			if x.Status == incident.Closed {
-				closed[id] = true
-			} else {
+			switch {
+			case x.Status != incident.Closed:
 				open[id] = true
+			case x.Resolution != incident.Quiet:
+				closed[id] = true
 			}
 		}
 		if x.Status == incident.Closed {

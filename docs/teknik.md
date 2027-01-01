@@ -219,7 +219,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `POST /api/anomalies/scan` | Taramayı şimdi çalıştırır; `204`, tarama sürüyorsa `409`. Yalnız `yonetici` |
 | `PATCH /api/anomalies/{id}` | `{"status":"open"\|"ack"\|"dismissed"\|"resolved","note":"..."}`; `200`, yoksa `404`. `dismissed` aynı durumu 7 gün susturur. Yalnız `yonetici` |
 | `GET /api/incidents` | Kapanmamış olayların tümü ve seçili aralıkla kesişen kapanmış olaylar; `devid` filtresi geçerlidir. Herkes |
-| `GET /api/incidents/{id}` | Olay, bulguları (`anomalies`) ve işlem geçmişi (`history`). Herkes |
+| `GET /api/incidents/{id}` | Olay, bulguları (`anomalies`), işlem geçmişi (`history`) ve aynı adresin öbür olayları (`previous`). Herkes |
 | `GET /api/incidents/{id}/attacks` | Olaydaki adreslerin saldırıları ile onlara ulaşıp engellenmeyen saldırıların özeti (en çok 50 satır, 7 gün). Herkes |
 | `GET /api/incidents/{id}/habits` | Olaydaki iç cihazların (en çok 5) son 7 gündeki davranışı: `role` (`scanner`, `dc`, `dns` ya da boş), yoklanan cihaz sayıları, son gün artış (`surged`), rolün açıkladığı (`covered`) ve açıklamadığı (`open`) bulgu türleri. Herkes |
 | `GET /api/incidents/{id}/pdf` | Olayın PDF belgesi, `lang` (`tr`/`en`). Herkes |
@@ -471,6 +471,8 @@ Her anomali taramasından sonra ilişkili bulgular tek olayda toplanır (`backen
 - **Açılma:** tek başına kritik bir bulgu ya da en az biri orta önemde iki farklı tür bulgu olay açar. Adresi ya da kullanıcısı olmayan bulgular (log artışı, kaynak kullanımı) olaya girmez.
 - **Önem:** en ağır bulgunun önemi; saldırı üç ya da daha çok aşamaya yayıldıysa bir derece yükselir.
 - **Kapanış:** "Gereği yapıldı" sonucunda süren bulgular `ack` olur ve yeni olay açmaz; durum ağırlaşırsa olay yeniden açılır. "Yanlış alarm" sonucunda açık bulgular `dismissed` olur. İstenirse olaydaki her uyarı türü aynı adres ya da kullanıcı için kalıcı istisnaya eklenir (parola saldırısı hariç). Bütün bulguları tek tek yanlış alarm sayılan olay kendiliğinden kapanır.
+- **Otomatik kapanış:** en çok orta önemdeki bir olay 72 saat sessiz kalırsa, bulgularının hepsi bittiyse ve kimse işlem yapmadıysa "etkinlik durdu" (`quiet`) sonucuyla kapanır. Yüksek ve kritik olaylar açık kalır. Bu olayların bulguları iç cihaz risk puanında sayılmaya devam eder.
+- **Önceki olaylar:** olay sayfası aynı adres ya da kullanıcının son 180 gündeki öbür olaylarını (en çok 10) listeler; yavaş yinelenen bir sorun böyle görünür.
 - **Tek bulguda yanlış alarm:** 7 gün susturmak ile bir daha hiç bildirmemek (istisna) arasında seçim sorulur.
 
 Ayarlar: `anomaly.enabled`, `anomaly.sensitivity`. Yüksek ve kritik bulgular `anomaly` uyarı kuralıyla bildirim kanallarına gider.

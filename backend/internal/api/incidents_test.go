@@ -44,7 +44,7 @@ func TestIncidentsAPI(t *testing.T) {
 	st := &fakeIncidents{m: map[string]store.Incident{
 		"i1": {ID: "i1", Number: 1, Status: "new", Severity: "high", Kinds: []string{"beacon"}, Devids: []string{"FG1"}, Actors: []string{"10.0.0.5", "user:ali"}, Victims: []string{"10.0.0.5", "10.0.0.6"},
 			Anomalies: []string{"a1"}, FirstSeen: fixedNow.Add(-20 * 24 * time.Hour), LastSeen: fixedNow},
-		"i2": {ID: "i2", Number: 2, Status: "closed", Resolution: "handled", Devids: []string{"FG2"}, FirstSeen: fixedNow.Add(-time.Hour), LastSeen: fixedNow},
+		"i2": {ID: "i2", Number: 2, Status: "closed", Resolution: "handled", Actors: []string{"user:ali"}, Devids: []string{"FG2"}, FirstSeen: fixedNow.Add(-time.Hour), LastSeen: fixedNow},
 	}}
 	set := map[string]string{}
 	e.inc = &incident.Engine{Store: st, Now: e.nowFn, SetAnomaly: func(_ context.Context, id, status, _, _ string) (store.Anomaly, error) {
@@ -61,6 +61,9 @@ func TestIncidentsAPI(t *testing.T) {
 		t.Errorf("cihaz süzgeci = %v", l)
 	}
 	d := decode(t, e.do("GET", "/api/incidents/i1", "", "", viewer))["data"].(map[string]any)
+	if l := d["previous"].([]any); len(l) != 1 || l[0].(map[string]any)["id"] != "i2" {
+		t.Errorf("önceki olaylar = %v", l)
+	}
 	if len(d["anomalies"].([]any)) != 1 || d["history"] == nil || len(d["victims"].([]any)) != 2 {
 		t.Errorf("ayrıntı = %v", d)
 	}
