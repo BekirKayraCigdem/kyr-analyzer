@@ -57,6 +57,8 @@ Palo Alto kayıtları panelde FortiGate terimlerine çevrilir, böylece filtrele
 | SYSTEM, CONFIG | `event` / `system` |
 | GLOBALPROTECT | `event` / `vpn` |
 
+Cihaz adları DHCP kayıtlarından (adresi Palo Alto dağıtıyorsa) ve GlobalProtect kayıtlarından öğrenilir. Hangi log türünün gelmediğini **Cihaz sağlığı > Tespit kapsamı** gösterir.
+
 ## Engel listesi
 
 Panelin engel listesini Palo Alto'ya bağlama adımları **Engelleme > Güvenlik duvarı bağlantısı > Palo Alto** altındadır. Palo Alto parolalı listeyi yalnız HTTPS ve sertifika profiliyle okur.

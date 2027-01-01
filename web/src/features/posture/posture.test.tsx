@@ -30,7 +30,7 @@ function setup(url = "/posture", over: Partial<Posture> = {}) {
     const x = new URL(u, "http://x");
     calls.push(x);
     const out = ({
-      "/api/devices": [{ devid: "FG1", devname: "Merkez-FG" }], "/api/posture": { ...DATA, ...over },
+      "/api/devices": [{ devid: "FG1", devname: "Merkez-FG", first_seen: 1, status: "active" }], "/api/coverage": { days: 7, devices: { FG1: { traffic: { count: 9, last: now } } } }, "/api/posture": { ...DATA, ...over },
       "/api/incidents": [incident({ id: "i0", number: 3, severity: "low" }), incident({}), incident({ id: "i2", number: 9, status: "closed" })],
       "/api/risk/entities": [{ ip: "8.8.8.8", internal: false, score: 90, anomalies: [], threats: 3 }, { ip: "10.0.0.5", internal: true, score: 61, anomalies: [anomaly], threats: 0 }],
       "/api/accounts": { days: 7, accounts: [{ user: "ali", name: "", score: 33, anomalies: [{ id: "b", kind: "odd_hour_login" }] }, { user: "veli", name: "", score: 5, anomalies: [] }] },
@@ -53,6 +53,13 @@ describe("Güvenlik durumu", () => {
     const h = [{ day: "2026-12-20", score: 10 }, { day: "2026-12-23", score: 60 }, { day: "2026-12-26", score: 90 }, { day: "2026-12-31", score: 1 }];
     expect(weekChange(h, 72)).toBe(12);
     expect([weekChange(h.slice(3), 72), weekChange([], 72)]).toEqual([null, null]);
+  });
+
+  it("saldırı kaydı göndermeyen cihazı söyler", async () => {
+    setup();
+    const note = await screen.findByTestId("posture-blind");
+    expect(note).toHaveTextContent("Merkez-FG son 7 günde hiç saldırı ya da virüs kaydı göndermedi");
+    expect(within(note).getByRole("link")).toHaveAttribute("href", "/health?dev=FG1");
   });
 
   it("bağlantılar", () => {

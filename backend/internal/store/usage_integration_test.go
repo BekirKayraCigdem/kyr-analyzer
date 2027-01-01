@@ -324,11 +324,21 @@ func TestLogHosts(t *testing.T) {
 	for i, n := range []string{"a", "b", "c", "d"} {
 		add("10.0.0.7", n, i)
 	}
+	event := func(ip, act, tunnel, name string) {
+		l := model.Log{Ts: at, ReceivedAt: at, DevID: "PA", Type: "event", Subtype: "system", Action: act, Extra: map[string]string{"srcname": name, "tunnelip": tunnel}}
+		if ip != "" {
+			l.SrcIP = netip.MustParseAddr(ip)
+		}
+		logs = append(logs, l)
+	}
+	event("10.0.0.8", "lease-start", "", "KYN24U")
+	event("", "tunnel-up", "10.9.0.4", "VPN-PC")
+	event("10.0.0.9", "login", "", "sayilmaz")
 	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
 		t.Fatal(err)
 	}
 	got, err := NewReader(conn).LogHosts(ctx, at, at.Add(time.Minute))
-	if err != nil || len(got) != 1 || got[0] != (DirHost{"10.0.0.5", "Creative-iMac", "macOS", "log"}) {
+	if err != nil || len(got) != 3 || got[0] != (DirHost{"10.0.0.5", "Creative-iMac", "macOS", "log"}) || got[1].IP+got[1].Name != "10.0.0.8KYN24U" || got[2].IP+got[2].Name != "10.9.0.4VPN-PC" {
 		t.Errorf("%+v %v", got, err)
 	}
 }

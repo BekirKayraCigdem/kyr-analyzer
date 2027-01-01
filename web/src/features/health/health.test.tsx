@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Device } from "../../api/types";
 import { formatDuration, formatPercent, setFormatLang } from "../../lib/format";
+import { blindDevices, type Coverage } from "./coverage";
 import { HealthPage } from "./HealthPage";
 import { flowRows, perfRows, sortDevices, type HealthData, type PerfData } from "./health";
 
@@ -22,6 +23,7 @@ const HEALTH: HealthData = {
   },
 };
 const PERF: PerfData = { step: 5 * MIN, devices: { Merkez: { at: now, cpu: 92, mem: 40.5, sessions: 1234, boot: now - 26 * 60 * MIN, points: [[now, 92, 95, 40.5, 1234]] } } };
+const COVERAGE: Coverage = { days: 7, devices: { Sube: { traffic: { count: 900, last: now }, denied: { count: 4, last: now } }, Merkez: { traffic: { count: 5, last: now }, threat: { count: 1, last: now } } } };
 
 function Loc() {
   return <output data-testid="loc">{useLocation().search}</output>;
@@ -33,7 +35,7 @@ function setup(over: Record<string, () => Response> = {}, url = "/health") {
     calls.push(u);
     const path = u.split("?")[0];
     if (over[path]) return over[path]();
-    return ok(path === "/api/devices" ? DEVICES : path === "/api/device-health" ? HEALTH : PERF);
+    return ok(path === "/api/devices" ? DEVICES : path === "/api/device-health" ? HEALTH : path === "/api/coverage" ? COVERAGE : PERF);
   }));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -55,6 +57,21 @@ describe("Cihaz sağlığı", () => {
     expect(rows[1]).toHaveTextContent("1 gün 2 sa");
     expect(await screen.findByText(/Palo Alto işlemci, bellek/)).toBeInTheDocument();
     expect(within(screen.getByTestId("health-gaps")).getByText("sürüyor")).toBeInTheDocument();
+  });
+
+  it("gelmeyen log türünü ve markaya göre nasıl açılacağını gösterir", async () => {
+    setup();
+    const threat = await screen.findByTestId("cov-threat");
+    expect(threat).toHaveTextContent("Kayıt yok");
+    expect(threat).toHaveTextContent("Ele geçirilmiş cihaz");
+    expect(threat).toHaveTextContent("Vulnerability Protection");
+    expect(screen.getByTestId("cov-traffic")).toHaveTextContent("Geliyor");
+  });
+
+  it("kör cihaz: trafik var, saldırı kaydı yok, en az bir günlük", () => {
+    const ids = (c: Coverage | undefined, o: Partial<Device> = {}) => blindDevices(DEVICES.map((d) => ({ ...d, ...o })), c, now).map((d) => d.devid);
+    expect(ids(COVERAGE)).toEqual(["Sube"]);
+    expect([ids(undefined), ids(COVERAGE, { first_seen: now - 60 * MIN }), ids(COVERAGE, { status: "blocked" })]).toEqual([[], [], []]);
   });
 
   it("satır seçilince o cihazın ayrıntısı açılır", async () => {

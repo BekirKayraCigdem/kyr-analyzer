@@ -506,6 +506,8 @@ var (
 	reAdminLogin = regexp.MustCompile(`(?i)^User (\S+) logged in via (\S+) from (\S+)`)
 	reForUser    = regexp.MustCompile(`(?i)(?:for user|User name:) '?([^',]+)'?`)
 	reFrom       = regexp.MustCompile(`(?i)\b(?:From|Login from): ?([0-9a-fA-F:.]+)`)
+	reDHCPLease  = regexp.MustCompile(`(?i)^DHCP lease (?:started|renewed) ip (\S+) --> mac ([0-9a-f:]+)(?: - hostname ([^,]*))?`)
+	reIKEPeer    = regexp.MustCompile(`(?i)\bpeer IP ([0-9a-f.:]+)`)
 	rePanVsys    = regexp.MustCompile(`(?i)vsys '?vsys\d`)
 )
 
@@ -550,6 +552,18 @@ func panSystem(l *model.Log, f panRow) {
 		put(l, "status", "success")
 		put(l, "method", strings.ToLower(m[2]))
 		return
+	}
+	// Trafik kaydı cihaz adı taşımaz; iç cihazların adı güvenlik duvarının dağıttığı adreslerden öğrenilir.
+	if m := reDHCPLease.FindStringSubmatch(msg); m != nil {
+		l.SrcIP = panFrom(m[1])
+		put(l, "srcmac", strings.ToLower(m[2]))
+		put(l, "srcname", strings.TrimSpace(m[3]))
+		return
+	}
+	if m := reIKEPeer.FindStringSubmatch(msg); m != nil && l.Subtype == "vpn" {
+		if a := panFrom(m[1]); a.IsValid() {
+			put(l, "remip", a.String())
+		}
 	}
 	switch {
 	case event == "auth-fail":

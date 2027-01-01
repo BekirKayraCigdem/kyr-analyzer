@@ -22,6 +22,7 @@ import type { EntityRisk } from "../anomalies/Entities";
 import { kindTitle, subject } from "../anomalies/anomaly";
 import { deviceName } from "../dashboard/deviceStatus";
 import { useDevices } from "../devices/useDevices";
+import { blindDevices, useCoverage } from "../health/coverage";
 import { INCIDENTS, keyText, typeKey, type Incident } from "../incidents/incident";
 import { useHostName } from "../ip/HostNames";
 import { IpLink } from "../ip/IpLink";
@@ -87,6 +88,7 @@ export function PosturePage() {
   const devs = useDevices().data?.data ?? NO_DEVICES;
   const names = useMemo(() => new Map(devs.map((d) => [d.devid, deviceName(d)])), [devs]);
   const device = (id: string) => names.get(id) ?? id;
+  const blind = blindDevices(devs, useCoverage().data?.data, now).filter((x) => filter.devids.length === 0 || filter.devids.includes(x.devid));
 
   const get = <T,>(path: string, extra: Record<string, string>) => {
     const p = new URLSearchParams(extra);
@@ -117,6 +119,11 @@ export function PosturePage() {
   return (
     <section className="page grid content-start gap-4">
       <PageHeader icon={ShieldCheck} title={t("nav.posture")} summary={t("posture.summary")} />
+      {blind.length > 0 && (
+        <p role="note" data-testid="posture-blind" className="m-0 rounded-control border border-border bg-surface-2 px-3 py-2 text-sm">
+          {t("posture.blind", { names: blind.map(deviceName).join(", ") })} <Link to={`/health?dev=${encodeURIComponent(blind[0].devid)}`}>{t("posture.blindLink")}</Link>
+        </p>
+      )}
       <div className="grid gap-4 lg:grid-cols-[1fr_2fr]">
         <Panel title={t("posture.score")} testId="posture-score" isLoading={q.isLoading} error={d ? null : q.error} onRetry={() => void q.refetch()} empty={!!d && !d.has_data} emptyText={t("posture.noData")}>
           {d && (

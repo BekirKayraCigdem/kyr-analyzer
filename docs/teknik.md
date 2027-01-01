@@ -179,6 +179,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `POST /api/policies/mark` | Bir bulguyu incelendi diye işaretler ya da işareti kaldırır (`devid`, `vd`, `key`, `finding`, `done`). `yonetici` |
 | `GET /api/device-health` | Cihaz sağlığı: seçilen aralıkta cihaz başına log akışı, sessiz dönemler (en az 10 dk; 7 günden uzun aralıkta 1 saat) ve hata düzeyindeki sistem olayı sayısı |
 | `GET /api/device-perf` | Cihaz başına işlemci, bellek, oturum ve son açılış zamanı. FortiGate `perf-stats` kayıtlarından okunur; Palo Alto bu bilgiyi syslog ile göndermez |
+| `GET /api/coverage` | Son 7 günde cihaz başına gelen log türleri (`traffic`, `denied`, `threat`, `web`, `dns`, `vpn`, `system`): kayıt sayısı ve son saat. Cihaz sağlığı sayfasındaki "Tespit kapsamı" ve Güvenlik durumu uyarısı bundan beslenir |
 | `GET /api/devices/unknown` | Kayıtsız (reddedilen) göndericiler (herkes): `source_ip`, `devid`, `devname`, `count`, `first_seen`, `last_seen`, `sample` |
 | `POST /api/devices` | Cihaz ekler (`devid` veya `source_ip`, `devname`, `note`, `status`); `201`, aynı anahtar varsa `409`. Yalnız `yonetici` |
 | `PATCH /api/devices/{devid}` | Ad, not ve durum (`active`/`blocked`) değiştirir; `204`, yoksa `404`. Yalnız `yonetici` |

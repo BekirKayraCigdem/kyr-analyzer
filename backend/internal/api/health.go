@@ -163,3 +163,28 @@ func (s *server) devicesPerf(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"step": step.Milliseconds(), "devices": out}})
 }
+
+const coverageDays = 7
+
+// coverage cihazların son bir haftada hangi log türlerini gönderdiğini verir.
+func (s *server) coverage(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := s.ctx(r)
+	defer cancel()
+	list, err := s.Store.Coverage(ctx, s.Now().Add(-coverageDays*24*time.Hour))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	type seen struct {
+		Count uint64 `json:"count"`
+		Last  int64  `json:"last"`
+	}
+	out := map[string]map[string]seen{}
+	for _, c := range list {
+		if out[c.Devid] == nil {
+			out[c.Devid] = map[string]seen{}
+		}
+		out[c.Devid][c.Family] = seen{c.Count, ms(c.Last)}
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"days": coverageDays, "devices": out}})
+}

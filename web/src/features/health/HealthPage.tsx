@@ -19,6 +19,7 @@ import { useNow } from "../../lib/useNow";
 import { vendorName } from "../../lib/vendor";
 import { deviceName, statusOf, type DevStatus } from "../dashboard/deviceStatus";
 import { useDevices } from "../devices/useDevices";
+import { CoveragePanel } from "./CoveragePanel";
 import { FlowChart, SessionChart, UsageChart } from "./charts";
 import { flowRows, sortDevices, usageTone, type DevicePerf, type HealthData, type PerfData } from "./health";
 
@@ -63,6 +64,7 @@ function Detail({ device, health, perf, perfQ, now, logsHref }: { device: Device
       >
         <FlowChart rows={flowRows(h, health, now)} gaps={h.gaps} range={range} step={health.step} label={t("health.flow", { name: deviceName(device) })} />
       </Panel>
+      <CoveragePanel device={device} now={now} />
       <Panel title={t("health.perf")} testId="health-perf" isLoading={perfQ.loading} error={perfQ.error} onRetry={perfQ.retry} description={perf?.boot ? t("health.boot", { time: formatDateTime(perf.boot) }) : undefined}>
         {perf ? (
           <div className="grid gap-4">

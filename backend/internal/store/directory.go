@@ -86,10 +86,11 @@ func (s *DirectoryStore) Hosts(ctx context.Context) ([]DirHost, error) {
 	return out, rows.Err()
 }
 
-// LogHosts [from, to) arasında FortiGate'in yerel adresler için bildirdiği en son cihaz adlarıdır. Kısa sürede
-// üçten çok ad taşıyan adres (NAT, paylaşımlı kablosuz) atlanır.
+// LogHosts [from, to) arasında güvenlik duvarının yerel adresler için bildirdiği en son cihaz adlarıdır. Kısa sürede
+// üçten çok ad taşıyan adres (NAT, paylaşımlı kablosuz) atlanır. FortiGate adı trafik kaydında, Palo Alto DHCP ve
+// GlobalProtect kaydında verir; VPN'de ad tünel adresine aittir.
 func (r *Reader) LogHosts(ctx context.Context, from, to time.Time) ([]DirHost, error) {
-	rows, err := r.conn.Query(ctx, "SELECT "+ipText("srcip")+", argMax(n, ts), argMax(extra['osname'], ts) FROM (SELECT srcip, ts, extra, extra['srcname'] AS n FROM logs WHERE type IN ('traffic', 'utm') AND "+tsRange+
+	rows, err := r.conn.Query(ctx, "SELECT "+ipText("srcip")+", argMax(n, ts), argMax(extra['osname'], ts) FROM (SELECT if(type = 'event' AND action = 'tunnel-up', toIPv6OrDefault(extra['tunnelip']), logs.srcip) AS srcip, ts, extra, extra['srcname'] AS n FROM logs WHERE (type IN ('traffic', 'utm') OR type = 'event' AND action IN ('lease-start', 'lease-renew', 'tunnel-up')) AND "+tsRange+
 		" AND "+privateIP("srcip")+") WHERE n != '' AND length(n) <= 64 AND toIPv6OrNull(n) IS NULL GROUP BY srcip HAVING uniqExact(n) <= 3 ORDER BY srcip LIMIT 20000 SETTINGS max_threads = 2", from.UnixMilli(), to.UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("log cihaz adları: %w", err)

@@ -83,3 +83,19 @@ func TestDevicesHealthAPI(t *testing.T) {
 		t.Errorf("oturumsuz = %d", w.Code)
 	}
 }
+
+func (f *fakeStore) Coverage(_ context.Context, from time.Time) ([]store.CoverageRow, error) {
+	return []store.CoverageRow{{Devid: "PA", Family: "denied", Count: 2, Last: from}, {Devid: "PA", Family: "traffic", Count: 9, Last: from}}, nil
+}
+
+func TestCoverage(t *testing.T) {
+	e := newEnv(t)
+	d := decode(t, e.do("GET", "/api/coverage", "", "", e.login(t)))["data"].(map[string]any)
+	pa := d["devices"].(map[string]any)["PA"].(map[string]any)
+	if x := pa["traffic"].(map[string]any); d["days"] != 7.0 || len(pa) != 2 || x["count"] != 9.0 || int64(x["last"].(float64)) != fixedNow.Add(-7*24*time.Hour).UnixMilli() {
+		t.Errorf("%+v", d)
+	}
+	if w := e.do("GET", "/api/coverage", "", "", nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("girişsiz = %d", w.Code)
+	}
+}

@@ -160,6 +160,12 @@ func TestPANEvents(t *testing.T) {
 	check(t, "ipsec tüneli", sys("vpn", "tunnel-status-down", "critical", "Tunnel Sube:1 is down").Action, "tunnel-down")
 	check(t, "eski GP", sum(sys("global-protect", "globalprotectportal-auth-fail", "medium", "GlobalProtect portal user authentication failed. Login from: 203.0.113.9, User name: veli, Reason: x.")), "event|vpn|ssl-login-fail||veli|203.0.113.9")
 
+	lease := sys("dhcp", "lease-start", "informational", "DHCP lease started ip 192.168.1.81 --> mac 6A:eb:02:37:b0:9d - hostname KYN24U, interface ae1")
+	check(t, "dhcp", strings.Join([]string{lease.SrcIP.String(), lease.Extra["srcmac"], lease.Extra["srcname"], lease.Action}, "|"), "192.168.1.81|6a:eb:02:37:b0:9d|KYN24U|lease-start")
+	lease = sys("dhcp", "lease-start", "informational", "DHCP lease started ip 192.168.1.82 --> mac 6a:eb:02:37:b0:9e, interface ae1")
+	check(t, "adsız dhcp", lease.SrcIP.String()+"|"+lease.Extra["srcname"], "192.168.1.82|")
+	check(t, "ike", sys("vpn", "ike-nego-p1-fail-common", "informational", "IKE phase-1 negotiation is failed. Couldn't find configuration for IKE phase-1 request for peer IP 203.0.113.95[53444], ID email:test.").Extra["remip"], "203.0.113.95")
+
 	cfg := Parse(msgOf(panLine("CONFIG", "0", 28, map[int]string{7: "10.0.0.5", 9: "set", 10: "admin", 11: "Web", 12: "Succeeded", 13: " vsys  vsys1 rulebase security rules Yeni", 14: "123", 21: "PA-MERKEZ"})), time.UTC)
 	check(t, "ayar", strings.Join([]string{cfg.Subtype, cfg.Action, cfg.User, cfg.SrcIP.String(), cfg.Extra["cfgpath"], cfg.Extra["cfgobj"], cfg.DevName}, "|"), "system|Edit|admin|10.0.0.5|firewall.policy|Yeni|PA-MERKEZ")
 	cfg = Parse(msgOf(panLine("CONFIG", "0", 28, map[int]string{9: "delete", 10: "admin", 12: "Unauthorized", 13: "mgt-config users x", 14: "önce", 16: "123", 23: "PA-MERKEZ"})), time.UTC)
