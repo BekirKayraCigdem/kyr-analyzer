@@ -129,7 +129,7 @@ func run(log *slog.Logger) error {
 	defer aconn.Close()
 
 	users := store.NewUserStore(wconn)
-	a := auth.New(auth.Config{SessionTTL: cfg.SessionTTL, Secure: cfg.CookieSecure}, users, time.Now)
+	a := auth.New(auth.Config{SessionTTL: cfg.SessionTTL, Secure: cfg.CookieSecure, Sessions: store.NewSessionStore(wconn)}, users, time.Now)
 
 	// Migration'ları collector uygular; API, şema + ilk yönetici + kullanıcı önbelleği
 	// hazır olana dek hazır sayılmaz.
@@ -335,6 +335,9 @@ func bootstrapUsers(ctx context.Context, log *slog.Logger, a *auth.Auth, user, h
 	}
 	if err := a.RefreshUsers(ctx); err != nil {
 		return fmt.Errorf("kullanıcılar yüklenemedi: %w", err)
+	}
+	if err := a.Restore(ctx); err != nil {
+		return fmt.Errorf("oturumlar yüklenemedi: %w", err)
 	}
 	return nil
 }

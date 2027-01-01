@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 const (
 	maxIncidentNote = 1000
 	incidentAttacks = 50
+	maxHabits       = 5                  // davranışı okunan en çok yerel adres
 	incidentSpan    = 7 * 24 * time.Hour // saldırı kayıtlarında geriye en çok bu kadar bakılır
 )
 
@@ -187,6 +189,50 @@ func (s *server) incidentAttacks(w http.ResponseWriter, r *http.Request) {
 	out := make([]attackJSON, 0, len(list))
 	for _, a := range list {
 		out = append(out, attackJSON{a.Src, a.Dst, a.Signature, a.Severity, a.Events, a.Passed, ms(a.First), ms(a.Last)})
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: out})
+}
+
+type habitJSON struct {
+	IP      string   `json:"ip"`
+	Role    string   `json:"role"`
+	Days    int      `json:"days"`
+	Targets uint64   `json:"targets"`
+	Today   uint64   `json:"today"`
+	Clients uint64   `json:"clients"`
+	Surged  bool     `json:"surged"`
+	Covered []string `json:"covered"`
+	Open    []string `json:"open"`
+}
+
+// incidentHabits olaydaki yerel cihazların alışılmış davranışını verir: her gün tarama yapan bir
+// envanter sunucusu ile bugün taramaya başlayan bir cihaz aynı görünmesin.
+func (s *server) incidentHabits(w http.ResponseWriter, r *http.Request) {
+	if !s.incidentsReady(w) {
+		return
+	}
+	ctx, cancel := s.ctx(r)
+	defer cancel()
+	x, list, ok := s.incidentOf(ctx, w, r)
+	if !ok {
+		return
+	}
+	out := []habitJSON{}
+	var ips []string
+	for _, k := range x.Actors {
+		if a, err := netip.ParseAddr(k); err == nil && a.IsPrivate() && len(ips) < maxHabits {
+			ips = append(ips, k)
+		}
+	}
+	if s.Anomalies != nil && len(ips) > 0 {
+		got, err := s.Anomalies.Habits(ctx, ips, list)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for _, h := range got {
+			out = append(out, habitJSON{h.Entity, h.Role, h.Days, h.Targets, h.Today, h.Clients, h.Surged, h.Covered, h.Open})
+		}
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: out})
 }

@@ -221,6 +221,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/incidents` | Kapanmamış olayların tümü ve seçili aralıkla kesişen kapanmış olaylar; `devid` süzgeci geçerlidir. Herkes |
 | `GET /api/incidents/{id}` | Olay, bulguları (`anomalies`) ve işlem geçmişi (`history`). Herkes |
 | `GET /api/incidents/{id}/attacks` | Olaydaki adreslerin saldırıları ile onlara ulaşıp engellenmeyen saldırıların özeti (en çok 50 satır, 7 gün). Herkes |
+| `GET /api/incidents/{id}/habits` | Olaydaki yerel cihazların (en çok 5) son 7 gündeki davranışı: `role` (`scanner`, `dc`, `dns` ya da boş), yoklanan cihaz sayıları, son gün artış (`surged`), rolün açıkladığı (`covered`) ve açıklamadığı (`open`) bulgu türleri. Herkes |
 | `GET /api/incidents/{id}/pdf` | Olayın PDF belgesi, `lang` (`tr`/`en`). Herkes |
 | `PATCH /api/incidents/{id}` | `{"status":"new"\|"investigating"\|"closed","resolution":"handled"\|"false_positive","assignee":"...","note":"..."}`; bütün alanlar isteğe bağlı, kapatırken `resolution` zorunlu. Yalnız `yonetici` |
 | `GET /api/threats/overview` | Seçili aralığın ve önceki eşit dönemin saldırı toplamları (`current`, `previous`), kaynak → hedef eşleşmeleri (`flows`) ve engellenmeyenler (`passed`). Yalnız IPS, virüs, anomali ve WAF kayıtları. Herkes |
@@ -680,6 +681,8 @@ Silerken iki seçenek vardır:
 ## Kullanıcılar ve roller
 
 İki rol vardır: `yonetici` (her şey) ve `izleyici` (yalnız okuma). Ayarlar > Kullanıcılar sekmesinde (yalnız `yonetici`) kullanıcı eklenir, rolü değiştirilir, devre dışı bırakılır, parolası sıfırlanır (yeni parola bir kez gösterilir) ve silinir. Kullanıcı adı `^[a-z0-9._-]{3,32}$`, parola en az 10 karakterdir. Silme, devre dışı bırakma, rol değişikliği ve parola sıfırlama o kullanıcının oturumlarını hemen düşürür. Son etkin `yonetici` silinemez, devre dışı bırakılamaz ve rolü düşürülemez (`409`). Giriş sınırlayıcısı (5 deneme / 15 dk / IP) aynen sürer.
+
+Oturumlar `sessions` tablosunda tutulur; panel güncellenince ya da API yeniden başlayınca kullanıcılar yeniden giriş yapmaz. Tabloya çerezdeki değer değil SHA-256 özeti yazılır. Kapatılan oturum geri açılmaz. `make restore` tabloyu boşaltır: yedekten dönünce herkes yeniden giriş yapar.
 
 `/etc/kyr-analyzer/kyr.env`'deki `KYR_ADMIN_USER` / `KYR_ADMIN_PASSWORD_HASH` yalnızca ilk açılışta, kullanıcı tablosu boşken bir `yonetici` oluşturmak için kullanılır. Değişkenler yine de `kyr.env`'de kalmalı ve `KYR_ADMIN_PASSWORD_HASH` geçerli bir bcrypt hash'i olmalıdır; aksi halde `api` ve `reset-password` komutu başlamaz. Parolasını unutan için (yalnız sunucu erişimi olan yapabilir):
 

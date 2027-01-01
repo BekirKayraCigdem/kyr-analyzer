@@ -236,3 +236,47 @@ func (e *Engine) traitsOf(ctx context.Context, hosts []string, now time.Time) (m
 	}
 	return out, nil
 }
+
+// Habit yerel bir cihazın son 7 gündeki alışılmış davranışıdır. Yalnız bilgidir, hiçbir bulguyu susturmaz.
+type Habit struct {
+	Entity, Role  string // Role boş: bilinen bir sunucu gibi davranmıyor
+	Days          int
+	Targets       uint64 // önceki günler dahil bir günde yoklanan en çok cihaz
+	Today         uint64 // son 24 saatte yoklanan cihaz
+	Clients       uint64
+	Surged        bool     // son gün önceki günlerden belirgin yüksek
+	Covered, Open []string // rolün açıklayabildiği ve açıklayamadığı bulgu türleri
+}
+
+// Habits adreslerin davranışını okur ve verilen bulguların hangilerini açıkladığını söyler. Son gün
+// belirgin artmışsa rol hiçbir bulguyu açıklamaz. Anlatacak davranışı olmayan adres dönmez.
+func (e *Engine) Habits(ctx context.Context, ips []string, list []store.Anomaly) ([]Habit, error) {
+	traits, err := e.traitsOf(ctx, ips, e.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	out := []Habit{}
+	for _, ip := range ips {
+		t := traits[ip]
+		h := Habit{Entity: ip, Surged: surged(t.Targets), Covered: []string{}, Open: []string{}}
+		h.Role, h.Days, h.Clients = roleOf(t)
+		if len(t.Targets) > 0 {
+			h.Targets, h.Today = slices.Max(t.Targets), t.Targets[0]
+		}
+		if h.Role == "" && h.Targets == 0 {
+			continue
+		}
+		for _, a := range list {
+			if a.Entity == ip && (h.Role == "" || h.Surged || !roleCovers(h.Role, a)) && !slices.Contains(h.Open, a.Kind) {
+				h.Open = append(h.Open, a.Kind)
+			}
+		}
+		for _, a := range list { // bir türün tek bulgusu bile açıkta kaldıysa tür açıklanmış sayılmaz
+			if a.Entity == ip && !slices.Contains(h.Open, a.Kind) && !slices.Contains(h.Covered, a.Kind) {
+				h.Covered = append(h.Covered, a.Kind)
+			}
+		}
+		out = append(out, h)
+	}
+	return out, nil
+}

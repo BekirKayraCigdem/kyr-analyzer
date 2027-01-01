@@ -277,6 +277,7 @@ func NewRouter(o Options) http.Handler {
 	route("GET", "/api/incidents/{id}", hf(s.incidentGet), authed)
 	route("PATCH", "/api/incidents/{id}", hf(s.incidentPatch), adminOnly)
 	route("GET", "/api/incidents/{id}/attacks", hf(s.incidentAttacks), authed)
+	route("GET", "/api/incidents/{id}/habits", hf(s.incidentHabits), authed)
 	route("GET", "/api/incidents/{id}/pdf", hf(s.incidentPDF), authed)
 	route("GET", "/api/threats/overview", hf(s.threatsOverview), authed)
 	route("GET", "/api/threats/countries", hf(s.threatCountries), authed)

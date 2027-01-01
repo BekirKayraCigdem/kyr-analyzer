@@ -4,7 +4,6 @@ package auth
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
@@ -58,6 +57,8 @@ type Config struct {
 	Secure     bool
 	// BcryptCost yeni parola özetlerinin maliyetidir; 0 ise 12 (testler düşürür).
 	BcryptCost int
+	// Sessions oturumları kalıcı tutar; nil ise oturumlar yalnız bellektedir.
+	Sessions SessionStore
 }
 
 type session struct {
@@ -99,8 +100,7 @@ type SessionInfo struct {
 
 // SessionID tokenın SHA-256 özetinin ilk 16 hex karakteridir.
 func SessionID(token string) string {
-	h := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(h[:])[:16]
+	return hashToken(token)[:16]
 }
 
 // Auth eşzamanlı kullanım için güvenlidir.
@@ -113,13 +113,17 @@ type Auth struct {
 
 	mu       sync.Mutex
 	users    map[string]User
-	sessions map[string]session     // token -> oturum
+	sessions map[string]session     // token özeti -> oturum
 	fails    map[string][]time.Time // IP -> pencere içindeki başarısız deneme zamanları
 
 	challenges map[string]challenge    // token -> TOTP giriş adımı
 	pending    map[string]pendingSetup // kullanıcı -> henüz onaylanmamış TOTP sırrı
 	usedSteps  map[stepKey]struct{}    // kabul edilmiş (kullanıcı, adım) çiftleri: tekrar kullanım engeli
 	gen        uint64                  // SetUser ile artar; eski bir RefreshUsers okumasının önbelleği ezmesini önler
+
+	unsaved  map[string]SessionRecord // depoya yazılmayı bekleyen oturum değişiklikleri
+	restored bool                     // kayıtlı oturumlar yüklendi
+	saveMu   sync.Mutex               // oturum yazımlarını sıralar; mu'dan önce alınır
 }
 
 type ctxKey struct{}
@@ -148,6 +152,7 @@ func New(cfg Config, users UserStore, now func() time.Time) *Auth {
 		challenges: map[string]challenge{},
 		pending:    map[string]pendingSetup{},
 		usedSteps:  map[stepKey]struct{}{},
+		unsaved:    map[string]SessionRecord{},
 	}
 }
 
@@ -208,6 +213,7 @@ func (a *Auth) Run(ctx context.Context) {
 			if err := a.RefreshUsers(ctx); err != nil {
 				slog.Warn("kullanıcı önbelleği yenilenemedi", "err", err)
 			}
+			a.persist()
 		}
 	}
 }
@@ -308,6 +314,7 @@ func (a *Auth) LoginWith(ctx context.Context, user, pass, clientIP, userAgent st
 		// Yalnızca parola doğru: oturum yok, IP sayacı sıfırlanmaz.
 		return LoginResult{Challenge: chal}, nil
 	}
+	a.persist()
 	a.finishLogin(ctx, user)
 	return LoginResult{Token: token}, nil
 }
@@ -347,7 +354,7 @@ func (a *Auth) revalidateAndIssue(user, hash, clientIP, ua string, second bool) 
 		a.challenges[token] = challenge{username: user, pwHash: hash, exp: now.Add(challengeTTL)}
 		return "", token, nil
 	}
-	a.sessions[token] = newSessionRec(user, now, a.cfg.SessionTTL, clientIP, ua)
+	a.put(token, newSessionRec(user, now, a.cfg.SessionTTL, clientIP, ua))
 	delete(a.fails, clientIP)
 	return token, "", nil
 }
@@ -450,6 +457,7 @@ func (a *Auth) CompleteLogin(ctx context.Context, chalToken, code, clientIP, ua 
 		return "", ErrBadCode
 	}
 	a.ClearAttempts(ukey)
+	a.persist()
 	a.finishLogin(ctx, c.username)
 	return token, nil
 }
@@ -558,14 +566,14 @@ func (a *Auth) ClearPendingTOTP(username string) {
 func (a *Auth) ListSessions(username string, all bool, currentToken string) []SessionInfo {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := a.now()
+	now, cur := a.now(), hashToken(currentToken)
 	out := []SessionInfo{}
-	for t, s := range a.sessions {
+	for h, s := range a.sessions {
 		if !now.Before(s.exp) || (!all && s.username != username) {
 			continue
 		}
-		out = append(out, SessionInfo{ID: SessionID(t), Username: s.username, CreatedAt: s.issued, LastSeen: s.lastSeen,
-			IP: s.ip, UserAgent: s.ua, Current: t == currentToken})
+		out = append(out, SessionInfo{ID: h[:16], Username: s.username, CreatedAt: s.issued, LastSeen: s.lastSeen,
+			IP: s.ip, UserAgent: s.ua, Current: h == cur})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
@@ -579,11 +587,12 @@ func (a *Auth) ListSessions(username string, all bool, currentToken string) []Se
 // RevokeSession public id'li oturumu siler; owner boş değilse yalnız o kullanıcının oturumu silinir.
 // Bulunamazsa false.
 func (a *Auth) RevokeSession(id, owner string) bool {
+	defer a.persist() // kilit bırakıldıktan sonra çalışır
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for t, s := range a.sessions {
-		if SessionID(t) == id && (owner == "" || s.username == owner) {
-			delete(a.sessions, t)
+	for h, s := range a.sessions {
+		if h[:16] == id && (owner == "" || s.username == owner) {
+			a.drop(h)
 			return true
 		}
 	}
@@ -592,11 +601,13 @@ func (a *Auth) RevokeSession(id, owner string) bool {
 
 // DropOtherSessions keepToken dışındaki tüm oturumları siler.
 func (a *Auth) DropOtherSessions(username, keepToken string) {
+	defer a.persist()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for t, s := range a.sessions {
-		if s.username == username && t != keepToken {
-			delete(a.sessions, t)
+	keep := hashToken(keepToken)
+	for h, s := range a.sessions {
+		if s.username == username && h != keep {
+			a.drop(h)
 		}
 	}
 }
@@ -616,18 +627,20 @@ func (a *Auth) newSession(username, ip, ua string) (string, error) {
 	}
 	token := hex.EncodeToString(b)
 	a.mu.Lock()
-	a.sessions[token] = newSessionRec(username, a.now(), a.cfg.SessionTTL, ip, ua)
+	a.put(token, newSessionRec(username, a.now(), a.cfg.SessionTTL, ip, ua))
 	a.mu.Unlock()
+	a.persist()
 	return token, nil
 }
 
 // DropSessions kullanıcının tüm oturumlarını siler.
 func (a *Auth) DropSessions(username string) {
+	defer a.persist()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for t, s := range a.sessions {
+	for h, s := range a.sessions {
 		if s.username == username {
-			delete(a.sessions, t)
+			a.drop(h)
 		}
 	}
 	for t, c := range a.challenges {
@@ -640,9 +653,10 @@ func (a *Auth) DropSessions(username string) {
 
 // Logout oturumu siler.
 func (a *Auth) Logout(token string) {
+	defer a.persist()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	delete(a.sessions, token)
+	a.drop(hashToken(token))
 }
 
 // lookup token'ı doğrular: oturum var ve süresi dolmamış, kullanıcı önbellekte ve
@@ -650,18 +664,19 @@ func (a *Auth) Logout(token string) {
 func (a *Auth) lookup(token string) (User, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s, ok := a.sessions[token]
+	h := hashToken(token)
+	s, ok := a.sessions[h]
 	if !ok {
 		return User{}, false
 	}
 	u, found := a.users[s.username]
 	if !a.now().Before(s.exp) || !found || u.Disabled || s.issued.Before(u.PasswordChangedAt) {
-		delete(a.sessions, token)
+		a.drop(h)
 		return User{}, false
 	}
 	if now := a.now(); now.Sub(s.lastSeen) >= lastSeenEvery {
 		s.lastSeen = now
-		a.sessions[token] = s
+		a.sessions[h] = s
 	}
 	return u, true
 }
@@ -725,6 +740,11 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if a.restoring() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"Panel açılıyor"}`))
+			return
+		}
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":"oturum gerekli"}`))
 	})

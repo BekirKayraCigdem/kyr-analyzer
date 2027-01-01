@@ -19,6 +19,7 @@ type AnomalyEngine interface {
 	Scan(ctx context.Context) error
 	Status(ctx context.Context) anomaly.Status
 	Suggest(ctx context.Context) ([]anomaly.Suggestion, error)
+	Habits(ctx context.Context, ips []string, list []store.Anomaly) ([]anomaly.Habit, error)
 	SetStatus(ctx context.Context, id, status, note, by string) (store.Anomaly, error)
 }
 

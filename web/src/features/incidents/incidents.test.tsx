@@ -121,6 +121,19 @@ describe("Olaylar", () => {
     expect(calls.some((c) => c.url.startsWith("/api/users"))).toBe(false);
   });
 
+  it("cihazın alışılmış davranışını ve açıkta kalan bulguyu gösterir", async () => {
+    const habit = { ip: "10.0.0.5", role: "scanner", days: 6, targets: 160, today: 150, clients: 0, surged: false, covered: ["lateral_movement"], open: ["beacon"] };
+    setup("/incidents/i1", { over: { "/api/incidents/i1/habits": [habit, { ...habit, ip: "10.0.0.6", role: "", targets: 7, today: 7, surged: true, covered: [] }] } });
+    const box = await screen.findByTestId("incident-habits");
+    const [a, b] = within(box).getAllByRole("listitem");
+    expect(a).toHaveTextContent("Envanter ya da izleme sunucusu");
+    expect(a).toHaveTextContent("İşinin gereği olabilir: Ağ içinde yayılma belirtisi");
+    expect(a).toHaveTextContent("Bu davranış açıklamaz, inceleyin: Düzenli dış bağlantı");
+    expect(a).not.toHaveTextContent("Son 24 saatte");
+    expect(b).toHaveTextContent("Bilinen bir sunucu gibi davranmıyor");
+    expect(b).toHaveTextContent("Son 24 saatte 7 cihaz yokladı, alışılandan çok fazla.");
+  });
+
   it("olmayan olayı söyler", async () => {
     setup("/incidents/i1", { over: { "/api/incidents/i1": 404 } });
     expect((await screen.findAllByText("Olay bulunamadı")).length).toBeGreaterThan(0);

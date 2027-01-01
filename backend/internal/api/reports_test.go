@@ -86,6 +86,10 @@ func (f *fakeAnom) Scan(context.Context) error { return f.scanErr }
 func (f *fakeAnom) Status(context.Context) anomaly.Status {
 	return anomaly.Status{Enabled: true, LastScan: time.UnixMilli(5000)}
 }
+func (f *fakeAnom) Habits(_ context.Context, ips []string, list []store.Anomaly) ([]anomaly.Habit, error) {
+	return []anomaly.Habit{{Entity: strings.Join(ips, ","), Role: anomaly.RoleScanner, Days: len(list), Covered: []string{}, Open: []string{}}}, nil
+}
+
 func (f *fakeAnom) Suggest(context.Context) ([]anomaly.Suggestion, error) {
 	return []anomaly.Suggestion{{Entity: "10.0.0.1", Role: anomaly.RoleDC, Kinds: []anomaly.SuggestKind{{Kind: anomaly.Lateral, Count: 2}}, Days: 6, Targets: 60, Clients: 43, Last: time.UnixMilli(5000)}}, nil
 }

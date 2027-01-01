@@ -64,6 +64,14 @@ func TestIncidentsAPI(t *testing.T) {
 	if len(d["anomalies"].([]any)) != 1 || d["history"] == nil || len(d["victims"].([]any)) != 2 {
 		t.Errorf("ayrıntı = %v", d)
 	}
+	if l := decode(t, e.do("GET", "/api/incidents/i1/habits", "", "", viewer))["data"].([]any); len(l) != 0 {
+		t.Errorf("anomali motoru yokken davranış = %v", l)
+	}
+	e.anom = &fakeAnom{}
+	e.rebuild()
+	if l := decode(t, e.do("GET", "/api/incidents/i1/habits", "", "", viewer))["data"].([]any); len(l) != 1 || l[0].(map[string]any)["ip"] != "10.0.0.5" || l[0].(map[string]any)["role"] != "scanner" {
+		t.Errorf("davranış = %v", l) // kullanıcı adı ve hedefler sorulmaz
+	}
 	if w := e.do("GET", "/api/incidents/yok", "", "", viewer); w.Code != http.StatusNotFound {
 		t.Errorf("yok = %d", w.Code)
 	}

@@ -192,3 +192,22 @@ func TestUserStore_TOTPFieldsRoundTrip(t *testing.T) {
 		t.Fatalf("temizlenmedi: %+v", l[0])
 	}
 }
+
+func TestSessionStore(t *testing.T) {
+	conn, ctx := migrated(t)
+	s := NewSessionStore(conn)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	rec := func(h string, exp time.Duration, dropped bool) auth.SessionRecord {
+		return auth.SessionRecord{Hash: h, Username: "ali", Issued: now, Expires: now.Add(exp), IP: "10.0.0.1", UserAgent: "Firefox", Dropped: dropped}
+	}
+	// b kapatıldıktan sonra açık satırı geç gelir; c'nin süresi dolmuştur.
+	for _, r := range []auth.SessionRecord{rec("a", time.Hour, false), rec("b", time.Hour, true), rec("b", time.Hour, false), rec("c", -time.Second, false)} {
+		if err := s.PutSessions(ctx, []auth.SessionRecord{r}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := s.LoadSessions(ctx, now)
+	if err != nil || len(l) != 1 || l[0].Hash != "a" || l[0].Username != "ali" || !l[0].Issued.Equal(now) || !l[0].Expires.Equal(now.Add(time.Hour)) || l[0].UserAgent != "Firefox" {
+		t.Fatalf("%+v %v", l, err)
+	}
+}

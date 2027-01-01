@@ -30,6 +30,7 @@ import { BanForm } from "../bans/BanForm";
 import { deviceName } from "../dashboard/deviceStatus";
 import { useDevices } from "../devices/useDevices";
 import { IpLink } from "../ip/IpLink";
+import { Habits } from "./Habits";
 import { bannable, exceptionsOf, INCIDENTS, incidentLogsUrl, keyText, STATUS_VARIANT, statusText, stepText, tacticsOf, timeline, typeKey, userOf, type Attack, type IncidentDetail, type IncidentStatus, type Resolution } from "./incident";
 
 const NOTE_MAX = 1000;
@@ -270,6 +271,7 @@ export function IncidentPage() {
           <Panel title={t("inc.track")} testId="incident-track">
             <Track x={x} busy={save.isPending} onSave={(p, done, mute) => save.mutate({ ...p, mute }, { onSuccess: done })} />
           </Panel>
+          <Habits path={path} />
           <Panel title={t("inc.scope")} testId="incident-scope">
             <dl className="m-0">
               <Row label={t("inc.first")}><span className="num">{formatDateTime(x.first_seen)}</span></Row>

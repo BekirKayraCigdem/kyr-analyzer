@@ -247,6 +247,7 @@ backups:
 # Kullanım: sudo make restore NAME=kyr-YYYYMMDD-HHMMSS.zip CONFIRM=yes
 # NAME/CONFIRM make tarafından komut metnine açılmaz; komut satırı değişkenleri ortam olarak gelir
 # ve kabukta "$$NAME" ile okunur. Önce regex ile doğrulanır.
+# Yedekteki panel oturumları silinir: yedekten sonra kapatılmış bir oturum yeniden açılmaz, herkes yeniden girer.
 # Başarısızlıkta servisler bilerek yeniden BAŞLATILMAZ (bkz. docs/backup.md).
 restore:
 	$(NEED_ROOT)
@@ -258,6 +259,7 @@ restore:
 	{ systemctl stop $(UNITS) \
 	&& $(CH_CLI) -q "DROP DATABASE $(CH_DB) SYNC" \
 	&& $(CH_CLI) -q "RESTORE DATABASE $(CH_DB) FROM Disk('backups', '$$NAME')" \
+	&& $(CH_CLI) -q "TRUNCATE TABLE IF EXISTS $(CH_DB).sessions" \
 	&& systemctl start $(UNITS); } || { \
 		echo "geri yükleme başarısız: kyr veritabanı silinmiş olabilir; collector/api durduruldu (otomatik başlatılmadı)." >&2; \
 		echo "UDP logları servis kapalıyken kaybolur; TCP gönderenler cihazda birikir." >&2; \

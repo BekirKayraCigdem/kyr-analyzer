@@ -34,6 +34,7 @@ const EXACT: Record<string, string> = {
   "Güncelleme zaten sürüyor": "Update already in progress",
   "güncelleme zaten sürüyor": "update already in progress",
   "iç hata": "internal error",
+  "Panel açılıyor": "The panel is starting",
   "Dosya çok büyük (en fazla 300 MiB)": "File too large (300 MiB at most)",
   "Dosya adı tanınmadı (dbip-…-lite-YYYY-AA biçiminde olmalı)": "File name not recognized (must look like dbip-…-lite-YYYY-MM)",
   "Dosya alanı (file) gerekli": "File field (file) required",

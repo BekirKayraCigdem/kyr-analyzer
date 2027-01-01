@@ -189,7 +189,7 @@ func TestMigration0009_BackfillsIPRollups(t *testing.T) {
 	}
 	seedIPs(t, conn)
 	applied, err := Migrate(ctx, conn, migrations.FS)
-	if err != nil || len(applied) != 33 || applied[0] != "0009_ip_rollups.sql" {
+	if err != nil || len(applied) != 34 || applied[0] != "0009_ip_rollups.sql" {
 		t.Fatalf("applied = %v, %v", applied, err)
 	}
 	checkIPTables(t, ctx, conn, "backfill")

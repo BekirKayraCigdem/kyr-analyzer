@@ -107,3 +107,29 @@ func TestSuggestRepeats(t *testing.T) {
 		t.Fatalf("%+v %v", l, err)
 	}
 }
+
+func TestHabits(t *testing.T) {
+	src := &fakeSrc{traits: map[string]store.HostTraits{
+		"10.0.0.1": {Targets: []uint64{150, 160, 160, 60, 60, 160, 0}},
+		"10.0.0.2": {Targets: []uint64{150, 20, 20, 20, 20, 20, 0}},
+		"10.0.0.3": {Targets: []uint64{7, 0, 0, 0, 0, 0, 0}},
+	}}
+	e := NewEngine(src, &memStore{m: map[string]store.Anomaly{}}, func(context.Context) Options { return Options{Enabled: true} }, func() time.Time { return t0 }, nil)
+	var list []store.Anomaly
+	for _, ip := range []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"} {
+		list = append(list, store.Anomaly{Kind: Lateral, Entity: ip}, store.Anomaly{Kind: Lateral, Entity: ip}, store.Anomaly{Kind: Beacon, Entity: ip})
+	}
+	got, err := e.Habits(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"}, list)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for i, want := range []string{
+		"{10.0.0.1 scanner 6 160 150 0 false [lateral_movement] [beacon]}",
+		"{10.0.0.2 scanner 6 150 150 0 true [] [lateral_movement beacon]}", // bugünkü artışı rol açıklamaz
+		"{10.0.0.3  0 7 7 0 false [] [lateral_movement beacon]}",
+	} {
+		if s := fmt.Sprint(got[i]); s != want {
+			t.Errorf("%s, beklenen %s", s, want)
+		}
+	}
+}
