@@ -54,9 +54,11 @@ export function buildTasks(x: TaskInput, t: T, now: number): Task[] {
     out.push({ id: `ask-${c.ip}`, icon: "ban", tone: "warning", title: t("today.ask", { host: named(c.ip, c.host) }), text: t("today.ask.text", { n: c.incident_number }), to: c.incident ? `/incidents/${c.incident}` : "/bans?tab=local", action: "today.act.review", ban: c.ip });
   }
   const active = x.bans?.active ?? [];
-  const leaks = active.filter((b) => (x.effects?.[b.id]?.passed ?? 0) > 0);
+  const leaks = active.filter((b) => (x.effects?.[b.id]?.recent ?? 0) > 0);
   if (active.length > 0 && x.bans && !x.bans.feed.ready) {
     out.push({ id: "feed", icon: "connect", tone: "warning", title: t("today.feed"), text: t("today.feed.text", { n: active.length }), to: "/bans?tab=connect", action: "today.act.connect" });
+  } else if (leaks.length > 0 && Object.keys(x.bans?.feed.pulls ?? {}).length === 0) {
+    out.push({ id: "feed", icon: "connect", tone: "danger", title: t("today.unread"), text: t("today.unread.text", { n: leaks.length }), to: "/bans?tab=connect", action: "today.act.look" });
   } else if (leaks.length > 0) {
     const where = [...new Set(leaks.flatMap((b) => x.effects?.[b.id]?.devids ?? []))].map(device).join(", ");
     out.push({ id: "leak", icon: "leak", tone: "danger", title: t("today.leak", { n: leaks.length }), text: t("today.leak.text", { where: where || "–" }), to: "/bans", action: "today.act.look" });

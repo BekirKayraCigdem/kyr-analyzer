@@ -402,8 +402,13 @@ func TestBanEffects(t *testing.T) {
 	}
 	r := NewReader(conn)
 	got, err := r.BanEffects(ctx, map[string]time.Time{"5.5.5.5": start, "7.7.7.7": start}, now)
-	if e := got["5.5.5.5"]; err != nil || len(got) != 1 || e.Blocked != 4 || e.Passed != 1 || fmt.Sprint(e.Devids) != "[FG2]" {
+	if e := got["5.5.5.5"]; err != nil || len(got) != 1 || e.Blocked != 4 || e.Passed != 1 || e.Recent != 1 || fmt.Sprint(e.Devids) != "[FG2]" {
 		t.Fatalf("etki=%+v %v", got, err)
+	}
+	// Bir gün sonra eski geçiş sayılır ama yeni sayılmaz.
+	got, err = r.BanEffects(ctx, map[string]time.Time{"5.5.5.5": start}, now.Add(30*time.Hour))
+	if e := got["5.5.5.5"]; err != nil || e.Passed != 1 || e.Recent != 0 || len(e.Devids) != 0 {
+		t.Fatalf("eski etki=%+v %v", got, err)
 	}
 	src, err := r.AttackSources(ctx, now.Add(-time.Hour), 2, 10)
 	if err != nil || len(src) != 1 || src[0].IP != "5.5.5.5" || src[0].Events != 2 || src[0].Severity != "critical" || src[0].Devid != "FG1" {

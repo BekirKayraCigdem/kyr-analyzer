@@ -199,7 +199,8 @@ func (r *Reader) AttackSources(ctx context.Context, from time.Time, least, limit
 // BanEffect bir engelden sonra güvenlik duvarlarının durdurduğu ve geçirdiği kayıtlardır.
 type BanEffect struct {
 	Blocked, Passed uint64
-	Devids          []string // geçiren güvenlik duvarları
+	Recent          uint64   // geçenlerden son 24 saattekiler; engel şimdi işe yarıyor mu sorusunun yanıtıdır
+	Devids          []string // son 24 saatte geçiren güvenlik duvarları
 }
 
 const (
@@ -236,11 +237,11 @@ func (r *Reader) BanEffects(ctx context.Context, since map[string]time.Time, now
 		for rows.Next() {
 			var ip string
 			var e BanEffect
-			if err := rows.Scan(&ip, &e.Blocked, &e.Passed, &e.Devids); err != nil {
+			if err := rows.Scan(&ip, &e.Blocked, &e.Passed, &e.Recent, &e.Devids); err != nil {
 				return err
 			}
 			x := out[ip]
-			x.Blocked, x.Passed = x.Blocked+e.Blocked, x.Passed+e.Passed
+			x.Blocked, x.Passed, x.Recent = x.Blocked+e.Blocked, x.Passed+e.Passed, x.Recent+e.Recent
 			for _, d := range e.Devids {
 				if !slices.Contains(x.Devids, d) {
 					x.Devids = append(x.Devids, d)
@@ -252,8 +253,10 @@ func (r *Reader) BanEffects(ctx context.Context, since map[string]time.Time, now
 	}
 	const in = " IN (SELECT toIPv6(arrayJoin(?)))"
 	const passed = "action NOT IN " + blockedActions + " AND action != ''"
-	if err := read("SELECT "+ipText("ip")+", sumIf(cnt, action IN "+blockedActions+"), sumIf(cnt, "+passed+"), groupUniqArrayIf(20)(toString(devid), "+passed+") FROM ips_1h WHERE hour >= fromUnixTimestamp(?) AND ip"+in+
-		" AND toInt64(toUnixTimestamp(hour)) >= transform(toString(ip), ?, ?, toInt64(9000000000)) GROUP BY ip", slices.Min(hours), ips, ips, hours); err != nil {
+	const late = passed + " AND hour >= fromUnixTimestamp(?)"
+	recent := now.Add(-banDetail).Unix()
+	if err := read("SELECT "+ipText("ip")+", sumIf(cnt, action IN "+blockedActions+"), sumIf(cnt, "+passed+"), sumIf(cnt, "+late+"), groupUniqArrayIf(20)(toString(devid), "+late+") FROM ips_1h WHERE hour >= fromUnixTimestamp(?) AND ip"+in+
+		" AND toInt64(toUnixTimestamp(hour)) >= transform(toString(ip), ?, ?, toInt64(9000000000)) GROUP BY ip", recent, recent, slices.Min(hours), ips, ips, hours); err != nil {
 		return nil, err
 	}
 	if len(young) == 0 {
@@ -264,6 +267,6 @@ func (r *Reader) BanEffects(ctx context.Context, since map[string]time.Time, now
 			" AND toUnixTimestamp64Milli(ts) >= transform(toString(" + col + "), ?, ?, toInt64(9000000000000)) AND toUnixTimestamp64Milli(ts) < transform(toString(" + col + "), ?, ?, toInt64(0))"
 	}
 	args := []any{slices.Min(from), young, young, from, young, to}
-	err := read("SELECT "+ipText("ip")+", countIf(action IN "+blockedActions+"), countIf("+passed+"), groupUniqArrayIf(20)(toString(devid), "+passed+") FROM ("+side("srcip")+" UNION ALL "+side("dstip")+") GROUP BY ip", slices.Concat(args, args)...)
+	err := read("SELECT "+ipText("ip")+", countIf(action IN "+blockedActions+"), countIf("+passed+"), countIf("+passed+"), groupUniqArrayIf(20)(toString(devid), "+passed+") FROM ("+side("srcip")+" UNION ALL "+side("dstip")+") GROUP BY ip", slices.Concat(args, args)...)
 	return out, err
 }

@@ -53,23 +53,29 @@ const IncidentLink = ({ id, n }: { id: string; n: number }) => {
   return id ? <Link to={`/incidents/${id}`} className="text-xs">{n ? t("inc.title", { n }) : t("bans.openIncident")}</Link> : null;
 };
 
+type Feed = "read" | "unread" | "none"; // liste okunuyor, okunmuyor, hiç bağlanmamış
+const LEAK = { read: "bans.eff.leakOn", unread: "bans.eff.leakUnread", none: "bans.eff.leakOff" } as const;
+
 // Engelin işe yarayıp yaramadığı: simge ve renk durumu, sayı ayrıntıyı verir.
-function Effect({ e, since, connected, device }: { e?: BanEffect; since: number; connected: boolean; device: (id: string) => string }) {
+function Effect({ e, since, feed, device }: { e?: BanEffect; since: number; feed: Feed; device: (id: string) => string }) {
   const { t } = useT();
   const s = effectOf(e, since, useNow(60_000));
   if (!e || s === "unknown") return <span className="text-sm text-muted">{e ? t("bans.eff.wait") : "–"}</span>;
   if (s === "leak")
     return (
       <div className="text-sm">
-        <span className="flex items-center gap-1.5 font-medium text-danger-text"><ShieldX size={15} aria-hidden="true" />{t("bans.eff.leak", { n: formatInt(e.passed) })}</span>
-        <div className="text-xs text-muted">{t(connected ? "bans.eff.leakOn" : "bans.eff.leakOff", { where: e.devids.map(device).join(", ") })}</div>
+        <span className="flex items-center gap-1.5 font-medium text-danger-text"><ShieldX size={15} aria-hidden="true" />{t("bans.eff.leak", { n: formatInt(e.recent) })}</span>
+        <div className="text-xs text-muted">{t(LEAK[feed], { where: e.devids.map(device).join(", ") })}</div>
       </div>
     );
   return (
-    <span className={cn("flex items-center gap-1.5 text-sm", s === "works" ? "font-medium text-success-text" : "text-muted")}>
-      {s === "works" ? <ShieldCheck size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-      {s === "works" ? t("bans.eff.works", { n: formatInt(e.blocked) }) : t("bans.eff.quiet")}
-    </span>
+    <div>
+      <span className={cn("flex items-center gap-1.5 text-sm", s === "works" ? "font-medium text-success-text" : "text-muted")}>
+        {s === "works" ? <ShieldCheck size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+        {s === "works" ? t("bans.eff.works", { n: formatInt(e.blocked) }) : t("bans.eff.quiet")}
+      </span>
+      {e.passed > 0 && <div className="text-xs text-muted">{t("bans.eff.before", { n: formatInt(e.passed) })}</div>}
+    </div>
   );
 }
 
@@ -108,7 +114,7 @@ function Overview({ rows, effects }: { rows: Ban[]; effects?: BanEffects }) {
   );
 }
 
-function ActiveTable({ rows, effects, connected, device, isAdmin, onRelease }: { rows: Ban[]; effects?: BanEffects; connected: boolean; device: (id: string) => string; isAdmin: boolean; onRelease: (b: Ban) => void }) {
+function ActiveTable({ rows, effects, feed, device, isAdmin, onRelease }: { rows: Ban[]; effects?: BanEffects; feed: Feed; device: (id: string) => string; isAdmin: boolean; onRelease: (b: Ban) => void }) {
   const { t } = useT();
   return (
     <Table>
@@ -131,7 +137,7 @@ function ActiveTable({ rows, effects, connected, device, isAdmin, onRelease }: {
               <div className="text-xs text-muted">{[b.level > 1 ? t("bans.level", { n: formatInt(b.level) }) : "", b.note, b.created_by].filter(Boolean).join(" · ")}</div>
               <IncidentLink id={b.incident} n={b.incident_number} />
             </TableCell>
-            <TableCell><Effect e={effects?.[b.id]} since={b.created_at} connected={connected} device={device} /></TableCell>
+            <TableCell><Effect e={effects?.[b.id]} since={b.created_at} feed={feed} device={device} /></TableCell>
             <TableCell className="num whitespace-nowrap text-xs text-muted">{formatDateTime(b.created_at)}</TableCell>
             <TableCell className="num whitespace-nowrap text-xs">{b.expires_at ? formatDateTime(b.expires_at) : <Badge>{t("bans.forever")}</Badge>}</TableCell>
             {isAdmin && (
@@ -260,7 +266,7 @@ export function BansPage() {
               testId={`bans-${s}`}
               {...box}
             >
-              {active(s).length === 0 ? <EmptyState icon={<ShieldCheck size={24} />} title={t("bans.none")} /> : <ActiveTable rows={active(s)} effects={effects} connected={pull > 0} device={device} isAdmin={isAdmin} onRelease={setReleasing} />}
+              {active(s).length === 0 ? <EmptyState icon={<ShieldCheck size={24} />} title={t("bans.none")} /> : <ActiveTable rows={active(s)} effects={effects} feed={pull > 0 ? "read" : d?.feed.ready ? "unread" : "none"} device={device} isAdmin={isAdmin} onRelease={setReleasing} />}
             </Panel>
             <Panel title={t("bans.candidates")} description={t("bans.candidates.desc")} testId={`cand-${s}`} {...box}>
               {wait(s).length === 0 ? <EmptyState icon={<ShieldCheck size={24} />} title={t("bans.noCandidates")} /> : <Candidates rows={wait(s)} isAdmin={isAdmin} onBan={setAdding} />}

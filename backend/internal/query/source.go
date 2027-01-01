@@ -123,6 +123,9 @@ func Snap(f Filter, src Source) Filter {
 	default:
 		return f
 	}
+	if f.Asked == nil {
+		f.Asked = &Span{f.From, f.To}
+	}
 	f.From = f.From.Truncate(unit)
 	if t := f.To.Truncate(unit); t.Equal(f.To) {
 		f.To = t

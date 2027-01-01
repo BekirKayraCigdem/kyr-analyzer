@@ -310,6 +310,45 @@ func TestTop_SourcesAgree(t *testing.T) {
 	}
 }
 
+// Yarım saatten başlayan aralıkta önceki yarım saatin büyük aktarımı sayılmaz.
+func TestTop_Edges(t *testing.T) {
+	conn, ctx := migrated(t)
+	r := NewReader(conn)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -12)
+	add := func(at time.Time, n uint64) model.Log {
+		return model.Log{Ts: at, ReceivedAt: at, DevID: "FG1", Type: "traffic", Subtype: "forward", Action: "close", App: "HTTPS", SentByte: n, SentDelta: n,
+			SrcIP: netip.MustParseAddr("10.0.0.5"), DstIP: netip.MustParseAddr("192.0.2.1")}
+	}
+	var logs []model.Log
+	for _, x := range []struct {
+		h float64
+		n uint64
+	}{{10.25, 100000}, {10.75, 1}, {12.5, 10}, {20.25, 100}, {20.75, 200000}, {10*24 + 9.5, 1000}, {10*24 + 15.5, 400000}} {
+		logs = append(logs, add(day.Add(time.Duration(x.h*float64(time.Hour))), x.n))
+	}
+	if err := NewWriter(conn).InsertLogs(ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name     string
+		from, to time.Duration
+		src      query.Source
+		dim      string
+		want     uint64
+	}{
+		{"saat", 10*time.Hour + 30*time.Minute, 20*time.Hour + 30*time.Minute, query.Hour, "srcip", 111},
+		{"saat uygulama", 10*time.Hour + 30*time.Minute, 20*time.Hour + 30*time.Minute, query.Hour, "app", 111},
+		{"hizalı", 10 * time.Hour, 21 * time.Hour, query.Hour, "srcip", 300111},
+		{"gün", 12 * time.Hour, 10*24*time.Hour + 10*time.Hour, query.Day, "dstip", 201110},
+	} {
+		f := query.Snap(query.Filter{From: day.Add(c.from), To: day.Add(c.to)}, c.src)
+		rows, err := r.Top(ctx, f, c.src, c.dim, "bytes", 5)
+		if err != nil || len(rows) != 1 || rows[0].SentBytes != c.want {
+			t.Errorf("%s: %+v %v, beklenen %d", c.name, rows, err, c.want)
+		}
+	}
+}
+
 func TestTop_ExcludesEmptyAndLimits(t *testing.T) {
 	r, base, ctx := statsDB(t)
 	f := query.Filter{From: base, To: base.Add(2 * time.Hour)}

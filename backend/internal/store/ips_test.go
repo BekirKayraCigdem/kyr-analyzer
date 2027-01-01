@@ -113,7 +113,10 @@ func TestTop_IPRollupsMatchRaw(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s %s: %v", c.name, c.src, err)
 		}
-		want, err := r.Top(ctx, c.f, query.Raw, c.dim, c.metric, 5)
+		// Özet, istenen aralığı verir: saatlikte dakikaya, günlükte saate hizalı.
+		raw := c.f
+		raw.From = c.f.Asked.From.Truncate(map[query.Source]time.Duration{query.Hour: time.Minute, query.Day: time.Hour}[c.src])
+		want, err := r.Top(ctx, raw, query.Raw, c.dim, c.metric, 5)
 		if err != nil {
 			t.Fatalf("%s raw: %v", c.name, err)
 		}
@@ -135,6 +138,7 @@ func TestTop_IPRollupsMatchRaw(t *testing.T) {
 			check(c)
 		}
 	}
+	f10.Asked = nil // kenarsız: yalnız ips_1d
 	if rows, err := r.Top(ctx, f10, query.Day, "dstip", "logs", 5); err != nil || len(rows) != 0 {
 		t.Errorf("ips_1d boşken Day: %+v %v", rows, err)
 	}

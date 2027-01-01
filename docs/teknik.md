@@ -150,7 +150,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/web/bytes` | Site başına yaklaşık trafik (en çok 24 saat); ham loglardan hesaplandığı için ayrı istenir, aynı süzgeçler |
 | `GET /api/web/urls` | En çok açılan tam adresler (en çok 31 gün, `?` sonrası atılır); aynı süzgeçler |
 | `GET /api/bans` | Etkin ve biten engeller, karar bekleyen adresler, kurallar, listelerin son okunuşu |
-| `GET /api/ban-effects` | Etkin engellerin etkisi: engel kimliğine göre `blocked`, `passed` ve geçiren cihazlar (`devids`) |
+| `GET /api/ban-effects` | Etkin engellerin etkisi: engel kimliğine göre `blocked`, `passed`, son 24 saatte geçen `recent` ve o sürede geçiren cihazlar (`devids`) |
 | `POST /api/bans` | `{"ips":[…],"hours":24,"note":"…"}` elle engeller (`0` kalıcı); korunan adreste `409`. Yalnız `yonetici` |
 | `DELETE /api/bans/{id}` | Engeli kaldırır. Yalnız `yonetici` |
 | `PUT /api/ban-settings`, `POST /api/ban-settings/token` | Engelleme kuralları; FortiGate liste parolasını üretir (bir kez gösterilir). Yalnız `yonetici` |
@@ -262,7 +262,7 @@ Aşağıdaki parametreler `backend/internal/query` ve `backend/internal/api` kod
 
 Health ve login dışındaki her uç nokta oturum ister (yoksa `401`). İki rol vardır: `yonetici` her şeyi yapar; `izleyici` yalnız okuma uçlarını kullanır (istatistik, log, cihaz listesi, ayarları ve güncelleme durumunu görme, kendi parolasını değiştirme). Tabloda "Yalnız `yonetici`" yazan uçlar `izleyici` için `403` döner; yedek indirme de buna dahildir (yedek tüm veriyi içerir).
 
-**`meta.source`**: yanıtın hangi tablodan okunduğunu gösterir: `raw` (ham `logs`), `1m` (`events_1m`), `1h` (saatlik özet tabloları), `1d` (günlük IP özeti `ips_1d`, yalnızca top srcip/dstip). Rollup kaynaklarında aralık kova sınırlarına hizalanır; `meta.from`/`meta.to` fiilen sorgulanan aralıktır.
+**`meta.source`**: yanıtın hangi tablodan okunduğunu gösterir: `raw` (ham `logs`), `1m` (`events_1m`), `1h` (saatlik özet tabloları), `1d` (günlük IP özeti `ips_1d`, yalnızca top srcip/dstip). Rollup kaynaklarında aralık kova sınırlarına hizalanır; `meta.from`/`meta.to` fiilen sorgulanan aralıktır. Top-N bunun dışındadır: yarım kalan kenar kovaları alt kaynaktan (saat için ham `logs`, gün için `ips_1h`) okunur, böylece sayılar istenen aralığa aittir ve toplam trafiği aşmaz.
 
 **Kaynak eşikleri**: seri/özet için aralık ≤ 1 sa ham, ≤ 7 gün ve `from` son 90 gün içindeyse `1m`, aksi halde `1h`; top-N/tehdit için aralık ≤ 2 sa ham, aksi halde `1h`. Top srcip/dstip için: ≤ 2 sa ham, ≤ 7 gün `ips_1h` (`1h`), daha uzunu `ips_1d` (`1d`, UTC gün hizalı). Rollup'ta olmayan bir filtre (alan filtresi, serbest arama `q`, tabloda olmayan `type`) varsa her zaman ham tablo.
 
@@ -486,7 +486,7 @@ Uygulama FortiGate'e bağlanmaz ve yönetici yetkisi istemez. Üç düz metin li
 - **Yerel adresler:** otomatik engel kapalı gelir; adresler "karar bekleyen" olarak listelenir.
 - **Olaylar:** açık, yüksek ya da kritik bir olayın son 2 saatte görülen dış saldırganı engellenir. Saldırgan olduğu kesin olmayan dış adres (örneğin veri gönderilen kurum) ve olaydaki iç cihaz engellenmez, onayınıza sunulur. Kurallar sayfasından kapatılabilir (`incidents`).
 - **Yinelenen ağır saldırı:** 2 saatte en az 3 yüksek ya da kritik IPS, WAF veya virüs kaydı üreten dış adres engellenir (`attacks`). Her iki kural da "Dış adresler" otomatik engeli açıkken çalışır ve açık gelir.
-- **Engelin etkisi:** her etkin engel için engelden sonra durdurulan ve yine de geçen kayıtlar sayılır. İlk 5 dakika sayılmaz; bir günden eski engelde ilk saatin kalanı da sayılmaz. Trafiği geçen engelde kaydı geçiren güvenlik duvarı gösterilir. Ağ (CIDR) engelleri ölçülmez.
+- **Engelin etkisi:** her etkin engel için engelden sonra durdurulan ve yine de geçen kayıtlar sayılır. İlk 5 dakika sayılmaz; bir günden eski engelde ilk saatin kalanı da sayılmaz. Uyarı yalnız son 24 saatte trafiği geçen engelde çıkar ve kaydı geçiren güvenlik duvarını gösterir. Ağ (CIDR) engelleri ölçülmez.
 - **Engelle düğmesi** IP kartında, anomali ayrıntısında, olayda, Saldırganlar ve Riskli iç cihazlar sayfalarında da vardır.
 - **Süre:** 1 saat, tekrarında 24 saat, 7 gün, sonra kalıcı (son 90 gündeki engeller sayılır). Basamaklar değiştirilebilir.
 - **Korunanlar:** izin listesi, FortiGate adresleri, bu sunucu, AD/DNS sunucuları, sunucu işletim sistemli cihazlar ve yönetici girişi yapılan adresler hiç engellenmez.

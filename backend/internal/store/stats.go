@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 
 	"kyr-analyzer/backend/internal/query"
@@ -159,6 +160,43 @@ var topMetrics = map[string]string{"logs": "c_logs", "sessions": "c_sessions", "
 
 const emptyIP = "toIPv6('::')"
 
+// splitEdges hizalanmış aralığı tam kovalara ve istenen aralığın yarım kalan kenarlarına böler.
+// Hizalama aralığı bir kova (saat ya da gün) kadar büyütür; o kovadaki tek büyük aktarım bir adresi
+// toplam trafiğin üstüne çıkarabilir. Aralık bir tam kovadan kısaysa bölünmez.
+func splitEdges(f query.Filter, src query.Source) (query.Filter, []query.Filter) {
+	unit, fine := time.Hour, time.Minute
+	if src == query.Day {
+		unit, fine = 24*time.Hour, time.Hour
+	}
+	if src == query.Raw || f.Asked == nil {
+		return f, nil
+	}
+	whole := f
+	var edges []query.Filter
+	if from := f.Asked.From.Truncate(fine); from.After(f.From) {
+		e := f
+		whole.From = f.From.Add(unit)
+		e.From, e.To = from, whole.From
+		edges = append(edges, e)
+	}
+	// Son kova şimdi dolmaktaysa fazlası yoktur.
+	if to := f.Asked.To; to.Before(f.To) && time.Since(to) > fine {
+		if t := to.Truncate(fine); t.Before(to) {
+			to = t.Add(fine)
+		}
+		if to.Before(f.To) {
+			e := f
+			whole.To = f.To.Add(-unit)
+			e.From, e.To = whole.To, to
+			edges = append(edges, e)
+		}
+	}
+	if !whole.From.Before(whole.To) {
+		return f, nil
+	}
+	return whole, edges
+}
+
 // Top dim'e göre en yüksek N anahtarı döndürür. Minute, Hour gibi işlenir.
 // Day yalnız srcip/dstip için geçerlidir (ips_1d); Filter query.Snap(f, Day)
 // ile UTC gün sınırına hizalanmış olmalıdır.
@@ -193,19 +231,36 @@ func (r *Reader) Top(ctx context.Context, f query.Filter, src query.Source, dim,
 	default:
 		table = d.table
 	}
-	where, args, err := buildWhere(f, src, true)
+	part := func(f query.Filter, src query.Source, table, col, side string) (string, []any, error) {
+		where, args, err := buildWhere(f, src, true)
+		empty := col + " != ''"
+		if d.ip {
+			empty = col + " != " + emptyIP
+		}
+		return "SELECT toString(" + col + ") AS k, " + countExprs(table) + " FROM " + table + " WHERE " + where + side + " AND " + empty + " GROUP BY " + col, args, err
+	}
+	whole, edges := splitEdges(f, src)
+	sql, args, err := part(whole, src, table, col, side)
 	if err != nil {
 		return nil, err
 	}
-	empty := col + " != ''"
-	if d.ip {
-		empty = col + " != " + emptyIP
+	if len(edges) > 0 {
+		// Yarım kalan kenarlar bir alt kaynaktan: saatin kenarı ham kayıttan, günün kenarı saatlik özetten.
+		es, et, ec, sd := query.Raw, "logs", dim, ""
+		if src == query.Day {
+			es, et, ec, sd = query.Hour, "ips_1h", col, side
+		}
+		for _, e := range edges {
+			s, a, err := part(e, es, et, ec, sd)
+			if err != nil {
+				return nil, err
+			}
+			sql, args = sql+" UNION ALL "+s, append(args, a...)
+		}
+		sql = "SELECT k, sum(c_logs) AS t_logs, sum(c_sessions) AS t_sessions, sum(c_sent) AS t_sent, sum(c_rcvd) AS t_rcvd FROM (" + sql + ") GROUP BY k"
+		order = strings.ReplaceAll(order, "c_", "t_")
 	}
-	args = append(args, limit)
-	sql := "SELECT toString(" + col + ") AS k, " + countExprs(table) +
-		" FROM " + table + " WHERE " + where + side + " AND " + empty +
-		" GROUP BY " + col + " ORDER BY " + order + " DESC, k ASC LIMIT ?"
-	return r.topQuery(ctx, sql, args, d.ip, "top sorgusu")
+	return r.topQuery(ctx, sql+" ORDER BY "+order+" DESC, k ASC LIMIT ?", append(args, limit), d.ip, "top sorgusu")
 }
 
 // threatDims dim → (rollup kolonu, ham ifade, IP mi).

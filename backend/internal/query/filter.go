@@ -39,6 +39,7 @@ type Filter struct {
 	Fields                      []FieldCond
 	Q                           string
 	Who                         string // kullanıcı (küçük harf); adı yoksa kaynak adres
+	Asked                       *Span  // Snap öncesi istenen aralık; Top kenar saatleri bununla kesinleştirir
 	Threats                     string // güvenlik kaydı türü: "" (süzme), ThreatsAll, ThreatsAttack, ThreatsPolicy
 }
 
@@ -48,6 +49,9 @@ const (
 	ThreatsAttack = "attack" // IPS, virüs, anomali, WAF
 	ThreatsPolicy = "policy" // kalanlar: web süzgeci, uygulama denetimi, DNS, SSL, dosya süzgeci...
 )
+
+// Span bir zaman aralığıdır: From dahil, To hariç.
+type Span struct{ From, To time.Time }
 
 // RawOnly rollup tablolarıyla karşılanamayan (ham tablo gerektiren) filtre mi.
 func (f Filter) RawOnly() bool { return len(f.Fields) > 0 || f.Q != "" || f.Who != "" }

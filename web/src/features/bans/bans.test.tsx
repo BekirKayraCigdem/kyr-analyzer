@@ -31,7 +31,7 @@ function setup(el: React.ReactNode, url = "/", role = "yonetici") {
     if (u.startsWith("/api/directory")) return env(DIR);
     if (method === "POST") return env({ added: 1 }, 201);
     if (method === "DELETE") return new Response(null, { status: 204 });
-    if (u === "/api/ban-effects") return env({ b1: { blocked: 12, passed: 0, devids: [] }, b2: { blocked: 1, passed: 4, devids: ["FG1"] } });
+    if (u === "/api/ban-effects") return env({ b1: { blocked: 12, passed: 3, recent: 0, devids: [] }, b2: { blocked: 1, passed: 9, recent: 4, devids: ["FG1"] } });
     if (u === "/api/devices") return env([{ devid: "FG1", devname: "Merkez-FG" }]);
     return env(STATE);
   }));
@@ -90,14 +90,15 @@ describe("Engelleme", () => {
     setup(<BansPage />);
     const pub = await screen.findByTestId("bans-public");
     expect(await within(pub).findByText("12 deneme durduruldu")).toBeInTheDocument();
+    expect(pub).toHaveTextContent("Daha önce 3 kayıt geçmişti"); // eski geçiş uyarı sayılmaz
     const eff = screen.getByTestId("bans-effect");
     expect(eff).toHaveTextContent("Durduruyor1");
-    expect(eff).toHaveTextContent("Trafik hâlâ geçiyor1");
+    expect(eff).toHaveTextContent("Son 24 saatte trafiği geçti1");
     expect(within(screen.getByTestId("cand-public")).getByRole("link", { name: "Olay #7" })).toHaveAttribute("href", "/incidents/i7");
     cleanup();
     setup(<BansPage />, "/?tab=local");
     const loc = await screen.findByTestId("bans-local");
-    expect(await within(loc).findByText("4 kayıt yine de geçti")).toBeInTheDocument();
+    expect(await within(loc).findByText("Son 24 saatte 4 kayıt geçti")).toBeInTheDocument();
     await waitFor(() => expect(loc).toHaveTextContent("Geçiren: Merkez-FG"));
   });
 

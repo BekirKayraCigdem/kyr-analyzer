@@ -12,8 +12,9 @@ export type BanState = {
   active: Ban[]; history: Ban[]; candidates: Candidate[]; kinds: Record<Scope, string[]>; config: BanConfig;
   feed: { user: string; ready: boolean; pulls: Partial<Record<FeedName, { at: number; ip: string }>> };
 };
-// Engelden sonra durdurulan ve yine de geçen kayıtlar; anahtar engelin kimliğidir. Ağ (CIDR) engelleri yoktur.
-export type BanEffect = { blocked: number; passed: number; devids: string[] };
+// Engelden sonra durdurulan ve yine de geçen kayıtlar; recent son 24 saatte geçenlerdir, uyarı yalnız ona bakar.
+// anahtar engelin kimliğidir. Ağ (CIDR) engelleri yoktur.
+export type BanEffect = { blocked: number; passed: number; recent: number; devids: string[] };
 export type BanEffects = Record<string, BanEffect>;
 export const BANS_KEY = ["bans"];
 export const EFFECT_KEY = ["ban-effects"];
@@ -21,7 +22,7 @@ export const EFFECT_KEY = ["ban-effects"];
 export type EffectState = "leak" | "works" | "quiet" | "unknown";
 const GRACE = 5 * 60_000;
 // İlk 5 dakika sunucuda sayılmaz; o sürede "bir daha görülmedi" demek yanıltır.
-export const effectOf = (e: BanEffect | undefined, since: number, now: number): EffectState => (!e || now - since < GRACE ? "unknown" : e.passed > 0 ? "leak" : e.blocked > 0 ? "works" : "quiet");
+export const effectOf = (e: BanEffect | undefined, since: number, now: number): EffectState => (!e || now - since < GRACE ? "unknown" : e.recent > 0 ? "leak" : e.blocked > 0 ? "works" : "quiet");
 export const HOURS = [1, 6, 24, 72, 168, 720, 0]; // 0: kalıcı
 export const NAMES: Record<FeedName, string> = { public: "KYR-Public", local: "KYR-Local", domains: "KYR-Domains" };
 

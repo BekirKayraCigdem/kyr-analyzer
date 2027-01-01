@@ -148,11 +148,12 @@ func (s *server) banEffects(w http.ResponseWriter, r *http.Request) {
 	type effect struct {
 		Blocked uint64   `json:"blocked"`
 		Passed  uint64   `json:"passed"`
+		Recent  uint64   `json:"recent"`
 		Devids  []string `json:"devids"`
 	}
 	out := make(map[string]effect, len(got))
 	for id, x := range got {
-		out[id] = effect{x.Blocked, x.Passed, orEmpty(x.Devids)}
+		out[id] = effect{x.Blocked, x.Passed, x.Recent, orEmpty(x.Devids)}
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: out})
 }
