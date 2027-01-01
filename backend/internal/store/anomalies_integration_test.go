@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"net/netip"
 	"os"
 	"testing"
@@ -153,5 +154,37 @@ func TestAnomalyStore(t *testing.T) {
 	}
 	if l, err := r.Anomalies(ctx, now.Add(time.Minute), now.Add(time.Hour), nil, 10); err != nil || len(l) != 0 {
 		t.Errorf("aralık dışı: %+v %v", l, err)
+	}
+}
+
+func TestRuleStats(t *testing.T) {
+	conn, ctx := migrated(t)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	n := 0
+	rec := func(kind, dev, entity, sev, status, by, details string, ago time.Duration) Anomaly {
+		n++
+		return Anomaly{ID: fmt.Sprint("r", n), Kind: kind, Devid: dev, Entity: entity, Severity: sev, Status: status, UpdatedBy: by, Details: details, FirstSeen: now.Add(-ago), LastSeen: now.Add(-ago)}
+	}
+	first := rec("port_scan", "FG1", "10.0.0.1", "low", "open", "", "{}", time.Hour)
+	s := NewAnomalyStore(conn)
+	if err := s.Put(ctx, first,
+		rec("port_scan", "FG1", "10.0.0.1", "high", "resolved", "", `{"repeats":3}`, 2*time.Hour),
+		rec("port_scan", "FG2", "10.0.0.2", "low", "resolved", "admin", "{}", 3*time.Hour),
+		rec("port_scan", "FG1", "10.0.0.3", "low", "ack", "admin", "{}", 3*time.Hour),
+		rec("beacon", "FG1", "10.0.0.3", "low", "open", "", "{}", 50*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	first.Status = "dismissed" // son sürüm sayılır
+	if err := s.Put(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(conn)
+	l, err := r.RuleStats(ctx, now.Add(-30*24*time.Hour), nil)
+	want := RuleStat{Kind: "port_scan", Total: 4, Active: 1, FalseAlarm: 1, Handled: 1, Closed: 1, Heavy: 1, Repeats: 3, Subjects: 3, TopEntity: "10.0.0.1", TopCount: 2, Last: now.Add(-time.Hour)}
+	if err != nil || len(l) != 1 || l[0] != want {
+		t.Errorf("RuleStats: %+v %v\nbeklenen %+v", l, err, want)
+	}
+	if l, err := r.RuleStats(ctx, now.Add(-30*24*time.Hour), []string{"FG2"}); err != nil || len(l) != 1 || l[0].Total != 1 {
+		t.Errorf("cihaz süzgeci: %+v %v", l, err)
 	}
 }

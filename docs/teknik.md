@@ -216,6 +216,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `DELETE /api/alerts/search-rules/{id}` | Arama kuralını siler (açık uyarısı için RESOLVED bildirimi gönderilmez); `204`, kural yoksa `404`, ayar dosyası okunamazsa `500`. Yalnız `yonetici` |
 | `GET /api/alerts/feed` | Etkin uyarılar ve son 100 uyarı olayı (`{"data":{"active":[...],"events":[...]}}`, en yeni önce). Bellekte tutulur, gizli bilgi içermez. Oturum açmış herkes |
 | `GET /api/anomalies` | Seçili aralıkla kesişen anomaliler, 0-100 risk puanı ve motorun durumu (`{"data":{"items","risk","enabled","last_scan","failed"}}`, en çok 500 kayıt). Herkes |
+| `GET /api/anomalies/quality` | Her tespit kuralının son 30 gündeki karnesi: kayıt, etkin, yanlış alarm, kullanıcının kapattığı ve kendiliğinden kapanan sayısı, en çok kayıt açan konu, istisna sayısı ve `verdict` (`noisy`, `busy`, `review`, `useful`, `off`, `quiet`). Yalnız `devid` süzgeci uygulanır. Herkes |
 | `GET /api/anomalies/suggestions` | Normal işini yaptığı anlaşılan sunucular ve 30 günde en az iki kez yanlış alarm sayılan aynı uyarılar (`role=repeat`) için istisna önerileri. Yalnız `yonetici` |
 | `POST /api/anomalies/scan` | Taramayı şimdi çalıştırır; `204`, tarama sürüyorsa `409`. Yalnız `yonetici` |
 | `PATCH /api/anomalies/{id}` | `{"status":"open"\|"ack"\|"dismissed"\|"resolved","note":"..."}`; `200`, yoksa `404`. `dismissed` aynı durumu 7 gün susturur. Yalnız `yonetici` |
@@ -428,6 +429,8 @@ Güvenlik denetimleri:
 | `slow_upload` | Güne yayılmış gönderim: günlük toplam 500 MB'ı (orta duyarlılık) ve son 30 günün en yüksek gününün 3 katını geçer, ama yarısından çoğu tek saatte değildir. En az 7 günlük geçmiş gerekir |
 | `new_exposure` | Sunucunun ya da güvenlik duvarının son 30 günde görülmeyen bir porttan internete yanıt vermesi; uzak yönetim, dosya paylaşımı ve veritabanı portlarında yüksek, ötekilerde orta önem. Cihazın en az 3 günlük geçmişi olmalı |
 | `intel_inbound` | Tehdit listesindeki bir adresten gelip engellenmeyen ve yanıt alan bağlantı (TCP'de 200 bayttan çok); hedef sunucu başına tek kayıt. Yanıtsız kalan tarama paketleri ve ping sayılmaz |
+
+Kayıt en kötü anın ölçüsünü tutar; ayrıntıdaki `peak_at` o anın saati, `now` ve `now_severity` son taramadaki ölçüdür. Kural karnesi (`anomaly/quality.go`) kullanıcının kararlarından çıkar: en az 2 yanlış alarm ve yanlış alarm sayısı çözülenden az değilse gürültülü; en az 20 kaydın %90'ı kendiliğinden kapanıyor ve en çok %10'u yüksek önemliyse çok kayıt açıyor sayılır.
 
 Bu denetimler FortiGate'in gönderdiği loglara dayanır: ilgili güvenlik profili ya da log türü kapalıysa bulgu çıkmaz. Bulgular MITRE ATT&CK tekniklerine eşlenir (`web/src/features/anomalies/mitre.ts`).
 

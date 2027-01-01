@@ -16,7 +16,7 @@ import { formatDateTime, formatInt, formatMax1 } from "../../lib/format";
 import { countryFlag, countryName } from "../ip/country";
 import { IpLink } from "../ip/IpLink";
 import { BanButton } from "../bans/BanButton";
-import { ACCOUNT_KINDS, banTargets, expectedLabel, formatObserved, kindFull, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, UPLOAD_KINDS, type Anomaly, type AnomalyStatus } from "./anomaly";
+import { ACCOUNT_KINDS, banTargets, current, expectedLabel, formatObserved, kindFull, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, UPLOAD_KINDS, type Anomaly, type AnomalyStatus } from "./anomaly";
 import { channelKey, type Channel } from "../uploads/uploads";
 import { BlockScript } from "./BlockScript";
 import { tacticKey, techniqueOf, techniqueUrl } from "./mitre";
@@ -32,7 +32,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // Tek anomalinin ayrıntısı: ne oldu, neden işaretlendi, ne yapılmalı ve durum işlemleri.
-export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly; device: string; isAdmin: boolean; onClose: () => void }) {
+export function AnomalySheet({ item, lastScan = 0, device, isAdmin, onClose }: { item: Anomaly; lastScan?: number; device: string; isAdmin: boolean; onClose: () => void }) {
   const { t, lang } = useT();
   const qc = useQueryClient();
   const [note, setNote] = useState(item.note);
@@ -72,6 +72,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
   );
   const active = item.status === "open" || item.status === "ack";
   const targets = banTargets(item);
+  const cur = current(item, lastScan);
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent>
@@ -84,7 +85,8 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
         <dl className="m-0">
           {on && <Row label={t("anom.subject")}>{item.kind === "password_spray" ? on : <IpLink ip={splitHost(on).ip} />}{splitHost(on).port && <span className="num">:{splitHost(on).port}</span>}</Row>}
           <Row label={t("anom.device")}>{device}</Row>
-          <Row label={t("anom.observed")}><strong className="num">{formatObserved(item.kind, item.observed)}</strong></Row>
+          <Row label={t(cur ? "anom.peak" : "anom.observed")}><strong className="num">{formatObserved(item.kind, item.observed)}</strong>{cur && !!d.peak_at && <span className="num block text-xs text-muted">{formatDateTime(d.peak_at)}</span>}</Row>
+          {cur && <Row label={t("anom.now")}>{cur.gone ? t("anom.nowGone") : <><span className="num">{formatObserved(item.kind, cur.value)}</span>{cur.severity !== item.severity && <span className="ml-2 inline-flex"><SeverityBadge level={cur.severity} /></span>}</>}</Row>}
           {exp && <Row label={t(exp)}><span className="num">{formatObserved(item.kind, item.expected)}</span></Row>}
           {!!d.ratio && <Row label={t("anom.ratio")}><span className="num">{t("anom.times", { n: formatMax1(d.ratio) })}</span></Row>}
           {d.target && <Row label={t(item.kind === "host_sweep" ? "anom.targetPort" : "anom.targetIp")}>{item.kind === "host_sweep" ? d.target : <IpLink ip={d.target} />}</Row>}

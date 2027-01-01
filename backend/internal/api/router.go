@@ -64,6 +64,7 @@ type Store interface {
 	DeviceSpans(ctx context.Context, f query.Filter, src query.Source, min time.Duration) ([]store.DeviceSpan, error)
 	DevicePerf(ctx context.Context, f query.Filter, step time.Duration) ([]store.PerfPoint, error)
 	Coverage(ctx context.Context, from time.Time) ([]store.CoverageRow, error)
+	RuleStats(ctx context.Context, from time.Time, devids []string) ([]store.RuleStat, error)
 	System(ctx context.Context, now time.Time) (store.SystemInfo, error)
 	DiskTotal(ctx context.Context) (uint64, error)
 	Storage(ctx context.Context, now time.Time) (store.StorageRaw, error)
@@ -272,6 +273,7 @@ func NewRouter(o Options) http.Handler {
 	route("PATCH", "/api/alerts/search-rules/{id}", hf(s.searchRulePatch), adminOnly)
 	route("DELETE", "/api/alerts/search-rules/{id}", hf(s.searchRuleDelete), adminOnly)
 	route("GET", "/api/anomalies", hf(s.anomaliesList), authed)
+	route("GET", "/api/anomalies/quality", hf(s.anomalyQuality), authed)
 	route("GET", "/api/anomalies/suggestions", hf(s.anomalySuggestions), adminOnly)
 	route("POST", "/api/anomalies/scan", hf(s.anomaliesScan), adminOnly)
 	route("PATCH", "/api/anomalies/{id}", hf(s.anomalyPatch), adminOnly)
@@ -328,7 +330,7 @@ func NewRouter(o Options) http.Handler {
 			w.Header().Set("Allow", allow)
 			writeJSON(w, http.StatusMethodNotAllowed, errBody{"yöntem desteklenmiyor"})
 		}
-		if !strings.HasSuffix(path, "/unknown") && path != "/api/anomalies/scan" && path != "/api/anomalies/suggestions" && path != "/api/logs/counts" && path != "/api/logs/count" && path != "/api/auth/sessions/revoke-others" {
+		if !strings.HasSuffix(path, "/unknown") && path != "/api/anomalies/scan" && path != "/api/anomalies/suggestions" && path != "/api/anomalies/quality" && path != "/api/logs/counts" && path != "/api/logs/count" && path != "/api/auth/sessions/revoke-others" {
 			mux.HandleFunc(path, notAllowed)
 			continue
 		}

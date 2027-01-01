@@ -276,12 +276,15 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 			a.LastSeen = at
 			old := a.Details
 			// En kötü an saklanır: önem artınca ayrıntı da yenilenir, daha hafif bulgu ağırın ayrıntısını silemez.
-			if rf, ra := sevRank[f.Severity], sevRank[a.Severity]; rf > ra || rf == ra && f.Score >= a.Score {
+			rf, ra := sevRank[f.Severity], sevRank[a.Severity]
+			worst := rf > ra || rf == ra && f.Score >= a.Score
+			if worst {
 				a.Score, a.Observed, a.Expected, a.Details = f.Score, f.Observed, f.Expected, withRepeats(f.detailsJSON(), repeatsOf(old))
 			}
 			if f.Kind == PasswordSpray {
 				a.Details = mergeAttackers(a.Details, old, f.detailsJSON(), at)
 			}
+			a.Details = withNow(a.Details, old, f, at, worst)
 			if sevRank[f.Severity] > sevRank[a.Severity] {
 				a.Severity = f.Severity
 				a.Status = Open // kötüleşen kayıt yeniden dikkat ister
@@ -296,11 +299,12 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 		if a, ok := past[k]; ok && sevRank[f.Severity] <= sevRank[Medium] && sevRank[a.Severity] <= sevRank[Medium] { // ilk görülme ve not korunur
 			a.Status, a.LastSeen, a.Severity = Open, at, f.Severity
 			a.Score, a.Observed, a.Expected, a.Details = f.Score, f.Observed, f.Expected, withRepeats(f.detailsJSON(), repeatsOf(a.Details)+1)
+			a.Details = withNow(a.Details, "", f, at, true)
 			put = append(put, a)
 			continue
 		}
 		put = append(put, store.Anomaly{ID: newID(), Kind: f.Kind, Devid: f.Devid, Entity: f.Entity, Severity: f.Severity, Status: Open,
-			Score: f.Score, Observed: f.Observed, Expected: f.Expected, Details: f.detailsJSON(), FirstSeen: at, LastSeen: at})
+			Score: f.Score, Observed: f.Observed, Expected: f.Expected, Details: withNow(f.detailsJSON(), "", f, at, true), FirstSeen: at, LastSeen: at})
 	}
 	for k, a := range active {
 		ttl := resolveAfter
@@ -317,6 +321,31 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 		put = append(put, a)
 	}
 	return e.st.Put(ctx, put...)
+}
+
+// withNow kaydın ölçüsü en kötü anı tuttuğu için son taramada ölçüleni (now, now_severity) ve en kötü anın
+// saatini (peak_at) ayrıntıya ekler. Saati bilinmeyen eski kayıtta peak_at yazılmaz.
+func withNow(details, old string, f Finding, at time.Time, worst bool) string {
+	var d map[string]any
+	if json.Unmarshal([]byte(details), &d) != nil || d == nil {
+		return details
+	}
+	d["now"], d["now_severity"] = f.Observed, f.Severity
+	if worst {
+		d["peak_at"] = at.UnixMilli()
+	} else {
+		var o struct {
+			PeakAt int64 `json:"peak_at"`
+		}
+		if json.Unmarshal([]byte(old), &o) == nil && o.PeakAt > 0 {
+			d["peak_at"] = o.PeakAt
+		}
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		return details
+	}
+	return string(b)
 }
 
 // repeatsOf kaydın kapandıktan sonra kaç kez yeniden başladığıdır.

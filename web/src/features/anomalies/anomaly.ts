@@ -13,7 +13,7 @@ export type Anomaly = {
   score: number;
   observed: number;
   expected: number;
-  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; peers?: string; lists?: string; direction?: string; from_cc?: string; cc?: string; known?: string; km?: number; hour?: number; org?: string; channel?: string; app?: string; sources?: number; names?: number; countries?: string; ips?: string; accounts?: string; entered?: string; open?: number; repeats?: number; role?: string; known_source?: boolean; others?: number };
+  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; peers?: string; lists?: string; direction?: string; from_cc?: string; cc?: string; known?: string; km?: number; hour?: number; org?: string; channel?: string; app?: string; sources?: number; names?: number; countries?: string; ips?: string; accounts?: string; entered?: string; open?: number; repeats?: number; role?: string; known_source?: boolean; others?: number; now?: number; now_severity?: string; peak_at?: number };
   note: string;
   updated_by: string;
   first_seen: number;
@@ -85,6 +85,18 @@ export function formatObserved(kind: string, n: number): string {
 }
 
 const HOUR = 3_600_000;
+const SCAN_SLACK = 3 * 60_000; // kayıt taramanın başında, tarama saati sonunda yazılır; tarama en çok 2 dk sürer
+
+// current etkin bulgunun şu anki durumudur: kayıt en kötü anı tutar. Ölçüm en kötü anla aynıysa, kayıt kapandıysa
+// ya da ölçüsü karşılaştırılamayan bir türse null. gone: son taramada artık görülmedi, yakında kapanır.
+export function current(a: Anomaly, lastScan: number): { value: number; severity: string; gone: boolean } | null {
+  const { now, now_severity } = a.details;
+  if (!isActive(a) || NO_BASE.has(a.kind)) return null;
+  const gone = lastScan - a.last_seen > SCAN_SLACK;
+  if (gone) return { value: 0, severity: a.severity, gone };
+  if (now === undefined || (formatObserved(a.kind, now) === formatObserved(a.kind, a.observed) && (now_severity ?? a.severity) === a.severity)) return null;
+  return { value: now, severity: now_severity ?? a.severity, gone };
+}
 
 // "adres:port" ya da "adres:port/udp" konusunu ayırır; port yoksa konu yalnız adrestir.
 export function splitHost(entity: string): { ip: string; port: string } {

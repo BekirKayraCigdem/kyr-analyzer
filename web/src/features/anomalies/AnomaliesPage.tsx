@@ -27,15 +27,16 @@ import { formatAgo, formatDateTime } from "../../lib/format";
 import { SEVERITY_VAR } from "../../lib/severity";
 import { useNow } from "../../lib/useNow";
 import { useHostName } from "../ip/HostNames";
-import { expectedLabel, formatObserved, isActive, kindFull, statusKey, subject, type AnomalyList } from "./anomaly";
+import { current as measured, expectedLabel, formatObserved, isActive, kindFull, statusKey, subject, type AnomalyList } from "./anomaly";
 import { AnomalySheet } from "./AnomalySheet";
 import { Entities } from "./Entities";
 import { TACTICS, tacticKey, techniqueOf, type Tactic } from "./mitre";
+import { Quality } from "./Quality";
 import { SecurityLists } from "./SecurityLists";
 import { Suggestions } from "./Suggestions";
 
 type View = "active" | "closed" | "all";
-const PAGE_TABS = ["findings", "entities", "lists"] as const;
+const PAGE_TABS = ["findings", "entities", "quality", "lists"] as const;
 
 const riskLevel = (r: number) => (r >= 60 ? "high" : r >= 25 ? "mid" : "low");
 const RISK_COLOR = { low: "var(--success)", mid: SEVERITY_VAR.medium, high: SEVERITY_VAR.critical } as const;
@@ -60,6 +61,18 @@ export function AnomaliesPage() {
       else n.set("tab", v);
       return n;
     }, { replace: true });
+  // Karneden kuralın kayıtlarına inilir: karnenin dönemi (30 gün) ve kapanan kayıtlar da açılır.
+  const openKind = (kind: string) => {
+    setSearch(kindFull(kind, t));
+    setTactic(null);
+    setView("all");
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      for (const k of ["tab", "q", "from", "to"]) n.delete(k);
+      n.set("range", "30d");
+      return n;
+    });
+  };
   const q = useOverviewQuery<AnomalyList>("/api/anomalies");
   const devices = useQuery({ queryKey: ["devices"], queryFn: () => apiGet<Envelope<Device[]>>("/api/devices") });
   const scan = useMutation({
@@ -77,6 +90,7 @@ export function AnomaliesPage() {
   const count = (sev: string) => active.filter((a) => a.severity === sev).length;
   const inView = view === "all" ? items : items.filter((a) => isActive(a) === (view === "active"));
   const current = items.find((a) => a.id === selected);
+  const lastScan = data?.failed ? 0 : (data?.last_scan ?? 0); // yarım kalan taramada görülmemek bir şey söylemez
   const hostName = useHostName();
   const devName = (id: string) => devices.data?.data?.find((d) => d.devid === id)?.devname || id || "—";
   const needle = search.trim().toLocaleLowerCase(lang);
@@ -188,6 +202,7 @@ export function AnomaliesPage() {
                   {rows.map((a) => {
                     const exp = expectedLabel(a.kind);
                     const on = subject(a.kind, a.entity);
+                    const cur = measured(a, lastScan);
                     return (
                       <TableRow key={a.id} className="cursor-pointer" onClick={() => setSelected(a.id)}>
                         <TableCell><SeverityBadge level={a.severity} /></TableCell>
@@ -208,6 +223,7 @@ export function AnomaliesPage() {
                         <TableCell className="whitespace-nowrap">
                           <span className="num font-medium">{formatObserved(a.kind, a.observed)}</span>
                           {exp && <div className="num text-xs text-muted">{`${t(exp)}: ${formatObserved(a.kind, a.expected)}`}</div>}
+                          {cur && <div className="num text-xs text-muted">{cur.gone ? t("anom.nowGone") : `${t("anom.now")}: ${formatObserved(a.kind, cur.value)}`}</div>}
                         </TableCell>
                         <TableCell className="whitespace-nowrap">
                           <time title={formatDateTime(a.last_seen)} className="num text-sm">{formatAgo(a.last_seen, now)}</time>
@@ -224,9 +240,10 @@ export function AnomaliesPage() {
           </Panel>
         </TabsContent>
         <TabsContent value="entities"><Entities /></TabsContent>
+        <TabsContent value="quality"><Quality now={now} onOpen={openKind} /></TabsContent>
         <TabsContent value="lists"><SecurityLists isAdmin={isAdmin} /></TabsContent>
       </Tabs>
-      {current && <AnomalySheet key={current.id} item={current} device={devName(current.devid)} isAdmin={isAdmin} onClose={() => setSelected(null)} />}
+      {current && <AnomalySheet key={current.id} item={current} lastScan={lastScan} device={devName(current.devid)} isAdmin={isAdmin} onClose={() => setSelected(null)} />}
     </section>
   );
 }
