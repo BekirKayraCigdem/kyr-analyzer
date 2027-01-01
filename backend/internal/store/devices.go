@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,7 +77,21 @@ ORDER BY b.last_seen DESC, b.devid`
 		d.EPS1h = float64(cnt1m) / 3600
 		out = append(out, d)
 	}
-	return mergeIPRows(out), rows.Err()
+	return mergeIPRows(dropCutSerials(out)), rows.Err()
+}
+
+// serialLen FortiGate seri numarasının uzunluğudur.
+const serialLen = 16
+
+// dropCutSerials yarım satırdan kaydolmuş cihazları düşürür: seri numarası, aynı adresten gönderen gerçek
+// bir cihazın numarasının başıdır. Ayrıştırıcı artık böyle kayıt üretmez; eskiden kalanlar hep "sessiz" görünürdü.
+func dropCutSerials(rows []DeviceRow) []DeviceRow {
+	return slices.DeleteFunc(slices.Clone(rows), func(d DeviceRow) bool {
+		return d.Vendor == model.VendorFortinet && d.Origin == "auto" && d.Status == "active" && len(d.Devid) < serialLen &&
+			slices.ContainsFunc(rows, func(o DeviceRow) bool {
+				return len(o.Devid) == serialLen && o.SourceIP == d.SourceIP && strings.HasPrefix(o.Devid, d.Devid)
+			})
+	})
 }
 
 // mergeIPRows IP ile eklenmiş etkin kaydı, aynı adresten log gönderen cihaz varken listeden

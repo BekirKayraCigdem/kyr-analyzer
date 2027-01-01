@@ -136,7 +136,7 @@ var timeKeys = map[string]bool{"date": true, "time": true, "tz": true, "eventtim
 
 // Parse bir syslog mesajını model.Log'a çevirir; hata döndürmez. Marka satırın biçiminden anlaşılır:
 // Palo Alto satırı parsePAN'a gider, kalan her şey FortiGate sayılır. Ayrıştırılamazsa
-// ya da satırda type ve devid yoksa (FortiGate dışı kaynak) Type="unparsed" olur.
+// ya da satırda type yoksa (FortiGate dışı kaynak ya da yarım satır) Type="unparsed" olur.
 // Zaman yoksa veya geçersizse (gelecekte >1 sa, 2000 öncesi, Received'dan >30 gün
 // eski) Ts=Received olur. Extra boşsa nil'dir.
 func Parse(msg model.Message, defaultLoc *time.Location) model.Log {
@@ -185,10 +185,10 @@ func Parse(msg model.Message, defaultLoc *time.Location) model.Log {
 		l.SentDelta, l.RcvdDelta = 0, 0
 	}
 
-	// FortiGate satırı her zaman type ve/veya devid taşır; ikisi de yoksa
-	// kayıt FortiGate değildir ve rollup'lara girmemelidir.
-	if l.Type == "" && l.DevID == "" {
-		l.Type = "unparsed"
+	// FortiGate satırı her zaman type taşır. type yoksa kayıt ya FortiGate değildir ya da bağlantı satırın
+	// ortasında kopmuştur; yarım kalan seri numarası ayrı bir cihaz sanılmasın diye devid de alınmaz.
+	if l.Type == "" {
+		l.Type, l.DevID = "unparsed", ""
 	} else {
 		l.Vendor = model.VendorFortinet
 	}

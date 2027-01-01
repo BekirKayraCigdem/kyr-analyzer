@@ -210,9 +210,27 @@ func TestParse_NonFortiGateKVIsUnparsed(t *testing.T) {
 	if l.Type != "unparsed" {
 		t.Errorf("Type=%q, unparsed bekleniyordu", l.Type)
 	}
-	// yalnızca devid olan satır parsed sayılır
+	// type taşımayan satır yarımdır: cihaz kaydı oluşturmamalı, ham hâli saklanmalı
 	l = Parse(msgOf(`<189>devid="FGT1" foo=bar`), time.UTC)
-	if l.Type == "unparsed" {
-		t.Errorf("devid'li satır unparsed oldu")
+	if l.Type != "unparsed" || l.DevID != "" || l.Raw == "" {
+		t.Errorf("yarım satır = %+v", l)
+	}
+}
+
+// Bağlantı satırın herhangi bir yerinde kopsa da yarım seri numarası cihaz sayılmamalı, yarım değer alana yazılmamalı.
+func TestParse_CutLine(t *testing.T) {
+	for _, full := range []string{
+		`<189>date=2026-05-04 time=12:00:00 devname="IZMIR-40F" devid="FGT40FTK2509A3Z2" eventtime=1777885200000000000 tz="+0300" logid="0000000013" type="traffic" subtype="forward" user="ali veli" action="accept"`,
+		`<189>date=2026-05-04 time=12:00:00 devname=IZMIR-40F devid=FGT40FTK2509A3Z2 eventtime=1777885200000000000 tz="+0300" logid="0000000013" type="traffic" subtype="forward" user="ali veli" action="accept"`,
+	} {
+		for n := 1; n <= len(full); n++ {
+			l := Parse(msgOf(full[:n]), time.UTC)
+			if l.Type == "unparsed" && l.DevID == "" {
+				continue
+			}
+			if l.DevID != "FGT40FTK2509A3Z2" || l.Type != "traffic" || (l.User != "" && l.User != "ali veli") || (l.Action != "" && l.Action != "accept") {
+				t.Fatalf("%q: devid=%q type=%q user=%q action=%q", full[:n], l.DevID, l.Type, l.User, l.Action)
+			}
+		}
 	}
 }

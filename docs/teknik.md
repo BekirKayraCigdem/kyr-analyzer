@@ -647,7 +647,7 @@ Log Gezgini'nin üstündeki sekmeler logları türe göre ayırır; her sekmenin
 | Güvenlik | `type` `utm` veya `anomaly` | `ts devname subtype attack virus url severity action srcip dstip` |
 | Sistem | `type=event` ve `subtype=system` | `ts devname level logid msg` |
 | Kullanıcı | `type=event`, `subtype` `vpn` ve `system` dışında | `ts devname subtype user action msg` |
-| Diğer | `type=unparsed` (ayrıştırılamayan satırlar) | `ts source_ip raw_head` |
+| Diğer | `type=unparsed` (ayrıştırılamayan ya da bağlantı koptuğu için yarım kalan satırlar; cihaz kaydı oluşturmaz) | `ts source_ip raw_head` |
 
 VPN sekmesi boşsa FortiGate'te VPN olay loglamasının açık olduğunu denetleyin. Sekme değiştirince sütunlar o sekmenin varsayılanına döner (URL'deki `cols` temizlenir; sütun seçimi sekmeler arasında hatırlanmaz). Tarayıcının geri düğmesi önceki sekmeyi ve sütun seçimini geri getirir.
 

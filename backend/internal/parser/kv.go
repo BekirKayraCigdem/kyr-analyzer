@@ -11,7 +11,7 @@ var ErrNoFields = errors.New("parser: no key=value fields found")
 // Baştaki <PRI> atlanır. RFC 3164 / RFC 5424 başlıkları '=' içermeyen
 // belirteçlerden oluştuğu için ayrıca çözümlenmeden atlanır. Değer tırnaklıysa
 // \" ve \\ kaçışları çözülür; aksi halde sonraki boşluğa kadardır. Aynı anahtar
-// tekrar ederse sonuncusu geçerlidir. Hiç çift yoksa ErrNoFields döner.
+// tekrar ederse sonuncusu geçerlidir. Tırnağı kapanmayan son değer eksiktir, alınmaz. Hiç çift yoksa ErrNoFields döner.
 //
 // Hot path: regex yok; satır bir kez string'e çevrilir ve kaçışsız değerler o
 // string'in alt dilimleridir.
@@ -78,10 +78,11 @@ func ParseKV(line []byte) (map[string]string, error) {
 				}
 				i++
 			}
-			raw := s[vs:min(i, n)]
-			if i < n {
-				i++ // kapanış tırnağı
+			if i >= n {
+				break // tırnak kapanmamış: satır yarıda kesilmiş, değer eksik
 			}
+			raw := s[vs:i]
+			i++ // kapanış tırnağı
 			if escaped {
 				raw = unescape(raw)
 			}
