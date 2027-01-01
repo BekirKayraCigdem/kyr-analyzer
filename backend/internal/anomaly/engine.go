@@ -249,7 +249,8 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 		seen[k] = true
 		if a, ok := active[k]; ok {
 			a.LastSeen = at
-			if f.Score >= a.Score { // en kötü an saklanır
+			// En kötü an saklanır: önem artınca ayrıntı da yenilenir, daha hafif bulgu ağırın ayrıntısını silemez.
+			if rf, ra := sevRank[f.Severity], sevRank[a.Severity]; rf > ra || rf == ra && f.Score >= a.Score {
 				a.Score, a.Observed, a.Expected, a.Details = f.Score, f.Observed, f.Expected, f.detailsJSON()
 			}
 			if sevRank[f.Severity] > sevRank[a.Severity] {
@@ -269,6 +270,8 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 		ttl := resolveAfter
 		if isFresh(a.Kind) {
 			ttl = freshTTL
+		} else if a.Kind == PasswordSpray {
+			ttl = sprayTTL
 		}
 		// İstisnaya giren kayıt beklemeden kapanır.
 		if !excepted(rules, a.Kind, a.Devid, a.Entity) && (seen[k] || failed[a.Kind] || at.Sub(a.LastSeen) < ttl) {

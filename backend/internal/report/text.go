@@ -106,6 +106,7 @@ var texts = map[string][2]string{
 	"a.noutm":       {"Hiç güvenlik modülü (UTM) kaydı gelmedi. Politikalarda IPS, antivirüs ve web süzgeci profillerini açıp loglarını gönderin; aksi halde saldırılar görünmez.", "No security module (UTM) logs arrived. Enable IPS, antivirus and web filter profiles on the policies and send their logs; otherwise attacks stay invisible."},
 	"a.noweb":       {"Web ziyareti kaydı yok. Web süzgeci profilinde “log-all-url” seçeneğini açarsanız kullanıcıların gittiği siteler raporda görünür.", "There are no web visit records. Turn on “log-all-url” in the web filter profile to see visited sites per user in this report."},
 	"a.noforward":   {"İletilen trafik logu gelmiyor. Politikalarda “Log Allowed Traffic: All Sessions” seçin; kullanıcı ve uygulama trafiği ancak o zaman ölçülür.", "No forward traffic logs arrive. Set “Log Allowed Traffic: All Sessions” on the policies; user and application traffic can only be measured then."},
+	"a.spray":       {"Çok sayıda adresten az denemeyle yapılan parola saldırısı var. İki adımlı doğrulamayı açın, girişi bilinen ülke ve adreslerle sınırlayın.", "Passwords are being guessed from many addresses with few attempts each. Turn on two-factor sign-in and limit access to known countries and addresses."},
 	"a.nobans":      {"Tarama ya da parola denemesi yapan adresler var ama engel listesi boş. Engelleme sayfasından otomatik engellemeyi açıp güvenlik duvarına bağlayın.", "Some addresses are scanning or guessing passwords, but the ban list is empty. Turn on automatic bans on the Bans page and connect it to the firewall."},
 	"devs":          {"Cihazlara göre", "By device"},
 	"devs.sub":      {"Her güvenlik duvarının log ve trafik toplamı", "Log and traffic totals of each firewall"},
@@ -185,6 +186,7 @@ var texts = map[string][2]string{
 	"k.port_scan":         {"Port taraması", "Port scan"},
 	"k.host_sweep":        {"Ağ taraması", "Network sweep"},
 	"k.brute_force":       {"Tekrarlanan başarısız giriş", "Repeated failed sign-ins"},
+	"k.password_spray":    {"Dağıtık parola saldırısı", "Distributed password attack"},
 	"k.new_admin_source":  {"Yeni adresten yönetici girişi", "Admin sign-in from a new address"},
 	"k.new_country":       {"İlk kez görülen ülke", "Country seen for the first time"},
 	"k.new_threat":        {"İlk kez görülen tehdit", "Threat seen for the first time"},
@@ -204,6 +206,9 @@ var texts = map[string][2]string{
 	"k.intel_contact":     {"Tehdit listesindeki adrese bağlantı", "Connection to a listed threat address"},
 	"k.intel_inbound":     {"Tehdit listesinden gelen bağlantı", "Connection from a listed threat address"},
 	"k.resource_high":     {"Yüksek kaynak kullanımı", "High resource usage"},
+
+	"spray.vpn":   {"VPN girişi", "VPN sign-in"},
+	"spray.admin": {"Yönetim girişi", "Admin sign-in"},
 
 	"i.empty":  {"Bu dönemde süzgece uyan log yok.", "No logs match the filter in this period."},
 	"i.block":  {"Logların %s kadarı engellenen bağlantı (%s kayıt).", "%s of the logs are blocked connections (%s records)."},
@@ -327,7 +332,10 @@ func (l lang) observed(kind string, obs, exp float64) string {
 }
 
 // entity anomalinin konusunu okunur yazar ("dst:Brazil" -> "Brazil").
-func entity(kind, e string) string {
+func (l lang) entity(kind, e string) string {
+	if kind == "password_spray" {
+		return l.t("spray." + e)
+	}
 	if kind == "new_country" {
 		if _, v, ok := strings.Cut(e, ":"); ok {
 			return v

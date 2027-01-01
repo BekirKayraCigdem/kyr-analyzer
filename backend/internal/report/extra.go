@@ -316,6 +316,9 @@ func (d *Data) advise() []advice {
 	if n := open[anomaly.BruteForce]; n > 0 {
 		add("a.brute", n)
 	}
+	if open[anomaly.PasswordSpray] > 0 {
+		add("a.spray")
+	}
 	if severe > 0 {
 		add("a.severe", severe)
 	}

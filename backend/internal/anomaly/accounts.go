@@ -142,6 +142,8 @@ func Accounts(list []store.Anomaly, fails map[string]uint64) map[string]AccountR
 			if a.Severity == Critical { // denemelerin ardından başarılı giriş
 				names = detail(a, "users")
 			}
+		case PasswordSpray:
+			names = detail(a, "entered")
 		}
 		seen := map[string]bool{}
 		for _, u := range strings.Split(names, ",") {

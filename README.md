@@ -46,7 +46,7 @@ Later updates are installed from the **Update** page. If a new version does not 
 |---|---|
 | **Log Explorer** | Filter by any field, search text, zoom into the timeline, save searches, export results |
 | **Security events** | Attacks (IPS, antivirus, anomaly, WAF) are kept apart from policy blocks, so blocked apps do not hide real attacks |
-| **Anomaly detection** | A scan every 5 minutes finds port scans, brute force, lateral movement, unusual uploads, beaconing and more, mapped to MITRE ATT&CK |
+| **Anomaly detection** | A scan every 5 minutes finds port scans, brute force and distributed password attacks, lateral movement, unusual uploads, beaconing and more, mapped to MITRE ATT&CK |
 | **Incidents** | Related findings are grouped into one incident with a timeline, assignee, notes and a PDF, so an attack is followed in one place |
 | **Rule cleanup** | Firewall rules that are unused, too broad or rarely used, worked out from the logs; read only, nothing is changed on the firewall |
 | **Account security** | Accounts signing in to the VPN and firewall administration, their countries, hours and risk score, with alerts for sign-ins from two distant countries, a new country or an unusual hour |

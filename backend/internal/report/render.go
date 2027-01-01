@@ -830,7 +830,7 @@ func (p *pdf) anomalies() {
 		case 0:
 			return l.t("sev." + a.Severity), sevColor[a.Severity], true
 		case 1:
-			on := entity(a.Kind, a.Entity)
+			on := l.entity(a.Kind, a.Entity)
 			if on == "" {
 				if on = d.names[a.Devid]; on == "" {
 					on = a.Devid

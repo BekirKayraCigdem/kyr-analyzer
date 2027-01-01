@@ -120,7 +120,7 @@ func (p *pdf) incident(doc IncidentDoc) {
 		case 0:
 			return l.t("sev." + a.Severity), sevColor[a.Severity], true
 		case 1:
-			return l.t("k."+a.Kind) + " · " + d.named(entity(a.Kind, a.Entity)), ink, false
+			return l.t("k."+a.Kind) + " · " + d.named(l.entity(a.Kind, a.Entity)), ink, false
 		case 2:
 			return first(d.names[a.Devid], a.Devid), muted, false
 		case 3:

@@ -387,6 +387,7 @@ Güvenlik denetimleri:
 | `config_change` | Yönetici, kural, VPN, arayüz ya da log ayarı değişikliği |
 | `watchlist_hit` | İzleme listesindeki IP, ağ ya da alan adıyla trafik |
 | `intel_contact` | Yerel cihazın tehdit listesindeki bir adrese ya da alan adına bağlantısı (engellense de) |
+| `password_spray` | Bir saatte en az 8 adresten (orta duyarlılık; düşük 20, yüksek 5) ve en az 24 denemeyle parola saldırısı. İki biçimi vardır: son 90 günde hiç giriş yapmamış adların denenmesi ya da tek hesabın bu kadar adresten denenmesi. Cihaz başına VPN ve yönetim girişi için birer kayıt açılır (`vpn`, `admin`), 6 saat sessizlikten sonra kapanır. 40 adres ya da 3 gerçek hesap yüksek; en az 3 başka ad denemiş bir adresin sonradan giriş yapması kritiktir |
 | `impossible_travel` | Aynı hesabın, aradaki sürede uçakla da gidilemeyecek (saatte 900 km'den hızlı) ve en az 1000 km uzak iki ülkeden giriş yapması |
 | `new_login_country` | Hesabın son 90 günde hiç kullanmadığı ülkeden giriş; hesabın en az 7 günlük geçmişi ve 3 farklı günde girişi olmalı |
 | `odd_hour_login` | Hesabın son 90 günde (bir saat öncesi ve sonrası dahil) hiç giriş yapmadığı saatte giriş; en az 10 farklı günde girişi olmalı |

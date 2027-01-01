@@ -149,6 +149,14 @@ func TestWorthy(t *testing.T) {
 			m.an(anomaly.BruteForce, "8.8.8.8", anomaly.High, `{"users":"admin","success":false}`, 0)
 			m.an(anomaly.ConfigChange, "system.admin", anomaly.Medium, `{"users":"admin"}`, 2)
 		}, 0},
+		{"parola saldırısından giren hesap", func(m *mem) {
+			m.an(anomaly.PasswordSpray, "vpn", anomaly.Critical, `{"entered":"Ayse","peer":"8.8.8.8","success":true}`, 0)
+			m.an(anomaly.ConfigChange, "system.admin", anomaly.Medium, `{"users":"ayse"}`, 2)
+		}, 1},
+		{"girişsiz parola saldırısı", func(m *mem) {
+			m.an(anomaly.PasswordSpray, "vpn", anomaly.High, `{"users":"ayse","success":false}`, 0)
+			m.an(anomaly.ConfigChange, "system.admin", anomaly.Medium, `{"users":"ayse"}`, 2)
+		}, 0},
 		{"yanlış alarm sayılmaz", func(m *mem) {
 			m.an(anomaly.Compromised, "10.0.0.1", anomaly.Critical, `{}`, 0)
 			m.anoms[0].Status = anomaly.Dismissed

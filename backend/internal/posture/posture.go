@@ -39,7 +39,7 @@ const (
 
 // areaOf: listede olmayan tür saldırı alanına girer. new_exposure sayılmaz, servisin kendisi zaten sayılır.
 var areaOf = map[string]string{
-	anomaly.BruteForce: Accounts, anomaly.ImpossibleTravel: Accounts, anomaly.LoginCountry: Accounts, anomaly.OddHour: Accounts, anomaly.NewAdminSource: Accounts, anomaly.ConfigChange: Accounts,
+	anomaly.BruteForce: Accounts, anomaly.PasswordSpray: Accounts, anomaly.ImpossibleTravel: Accounts, anomaly.LoginCountry: Accounts, anomaly.OddHour: Accounts, anomaly.NewAdminSource: Accounts, anomaly.ConfigChange: Accounts,
 	anomaly.UploadSpike: Data, anomaly.NewUploadDest: Data, anomaly.SlowUpload: Data, anomaly.DNSTunnel: Data,
 	anomaly.LogDrop: Devices, anomaly.LogSpike: Devices, anomaly.ResourceHigh: Devices,
 	anomaly.NewExposure: "",

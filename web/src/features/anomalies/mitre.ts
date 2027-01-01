@@ -14,6 +14,7 @@ const MAP: Record<string, Technique> = {
   impossible_travel: { id: "T1078", name: "Valid Accounts", tactic: "initial" },
   new_login_country: { id: "T1078", name: "Valid Accounts", tactic: "initial" },
   odd_hour_login: { id: "T1078", name: "Valid Accounts", tactic: "initial" },
+  password_spray: { id: "T1110.003", name: "Brute Force: Password Spraying", tactic: "credential" },
   brute_force: { id: "T1110", name: "Brute Force", tactic: "credential" },
   port_scan: { id: "T1046", name: "Network Service Discovery", tactic: "discovery" },
   host_sweep: { id: "T1018", name: "Remote System Discovery", tactic: "discovery" },

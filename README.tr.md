@@ -46,7 +46,7 @@ Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzg�
 |---|---|
 | **Log Gezgini** | Her alana göre süzme, metin arama, zaman çizelgesinde yakınlaşma, kayıtlı aramalar, dışa aktarma |
 | **Güvenlik olayları** | Saldırılar (IPS, antivirüs, anomali, WAF) politika engellerinden ayrı durur; engellenen uygulamalar gerçek saldırıları gizlemez |
-| **Anomali tespiti** | 5 dakikada bir tarama: port taraması, parola denemesi, ağ içinde yayılma, olağan dışı veri gönderimi, düzenli dış bağlantı ve daha fazlası; MITRE ATT&CK ile eşlenir |
+| **Anomali tespiti** | 5 dakikada bir tarama: port taraması, parola denemesi, çok adrese dağıtılmış parola saldırısı, ağ içinde yayılma, olağan dışı veri gönderimi, düzenli dış bağlantı ve daha fazlası; MITRE ATT&CK ile eşlenir |
 | **Olaylar** | İlişkili bulgular zaman çizelgesi, sorumlu, notlar ve PDF ile tek olayda toplanır; saldırı tek yerden izlenir |
 | **Kural temizliği** | Loglara göre kullanılmayan, fazla geniş ve az kullanılan güvenlik duvarı kuralları; yalnız gösterir, güvenlik duvarını değiştirmez |
 | **Hesap güvenliği** | VPN'e ve güvenlik duvarının yönetimine giren hesaplar, ülkeleri, giriş saatleri ve risk puanları; iki uzak ülkeden, yeni ülkeden ya da alışılmadık saatte girişte uyarı |

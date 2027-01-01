@@ -13,7 +13,7 @@ export type Anomaly = {
   score: number;
   observed: number;
   expected: number;
-  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; peers?: string; lists?: string; direction?: string; from_cc?: string; cc?: string; known?: string; km?: number; hour?: number; org?: string; channel?: string; app?: string };
+  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; peers?: string; lists?: string; direction?: string; from_cc?: string; cc?: string; known?: string; km?: number; hour?: number; org?: string; channel?: string; app?: string; sources?: number; names?: number; countries?: string; ips?: string; accounts?: string; entered?: string };
   note: string;
   updated_by: string;
   first_seen: number;
@@ -37,18 +37,22 @@ export const statusKey = (s: AnomalyStatus): TKey => `anom.st.${s}`;
 
 // Ülke kayıtlarında varlık "src:Brazil" biçimindedir; yalnız ülke adı gösterilir.
 export function subject(kind: string, entity: string): string {
+  if (kind === "password_spray") {
+    const en = getFormatLang() === "en";
+    return entity === "admin" ? (en ? "Admin sign-in" : "Yönetim girişi") : en ? "VPN sign-in" : "VPN girişi";
+  }
   return kind === "new_country" ? entity.replace(/^(src|dst):/, "") : entity;
 }
 
 // Tüm bulgu türleri (istisna formu ve süzgeçler için).
 export const KINDS = [
-  "compromised_host", "threat_passed", "intel_contact", "intel_inbound", "watchlist_hit", "beacon", "lateral_movement", "dns_tunnel", "config_change", "brute_force", "port_scan", "host_sweep",
+  "compromised_host", "threat_passed", "intel_contact", "intel_inbound", "watchlist_hit", "beacon", "lateral_movement", "dns_tunnel", "config_change", "password_spray", "brute_force", "port_scan", "host_sweep",
   "upload_spike", "new_upload_dest", "slow_upload", "impossible_travel", "new_login_country", "odd_hour_login", "new_admin_source", "new_exposure", "new_threat", "new_country", "deny_spike", "threat_spike", "log_spike", "log_drop", "resource_high",
 ] as const;
 
 // Karşılaştırma değeri olmayan (tek başına anlamlı) türler.
 const NO_BASE = new Set(["new_upload_dest", "new_exposure", "impossible_travel", "new_login_country", "odd_hour_login", "new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound"]);
-const THRESHOLD = new Set(["port_scan", "host_sweep", "brute_force", "lateral_movement", "dns_tunnel"]);
+const THRESHOLD = new Set(["port_scan", "host_sweep", "password_spray", "brute_force", "lateral_movement", "dns_tunnel"]);
 
 // Gözlenen değerin yanındaki karşılaştırmanın anlamı türe göre değişir.
 export function expectedLabel(kind: string): TKey | null {
@@ -131,6 +135,10 @@ export function logsUrl(a: Anomaly, now: number): string {
       break;
     case "new_exposure":
       p.set("q", splitHost(a.entity).ip); // log dış adresi ya da çevrilen iç adresi taşıyabilir
+      break;
+    case "password_spray":
+      p.set("tab", a.entity === "vpn" ? "vpn" : "system");
+      if (a.entity === "admin") eq("action", "login");
       break;
     case "impossible_travel":
     case "new_login_country":

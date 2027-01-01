@@ -17,7 +17,7 @@ const item = (o: Partial<Anomaly>): Anomaly => ({
 const ITEMS = [item({}), item({ id: "b2", kind: "brute_force", entity: "198.51.100.4", severity: "high" })];
 const ENTRY = { id: "w1", type: "watch", kind: "", devid: "", value: "203.0.113.0/24", note: "not", created_by: "admin", created_at: NOW };
 
-function setup(url: string, o: { role?: string; post?: Response } = {}) {
+function setup(url: string, o: { role?: string; post?: Response; items?: Anomaly[] } = {}) {
   const calls: { url: string; method: string; body?: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -31,7 +31,7 @@ function setup(url: string, o: { role?: string; post?: Response } = {}) {
     if (u === "/api/security/list") return env([ENTRY]);
     if (u.startsWith("/api/risk/entities")) return env([{ ip: "10.0.0.9", internal: true, score: 72, anomalies: [ITEMS[0]], threats: 7, severe: 3, passed: 1, last: NOW }]);
     if (u.startsWith("/api/logs")) return env({ rows: u.includes("srcip") ? [{ id: "9-z", ts: NOW - 5000, attack: "Log4j", action: "detected", severity: "critical", srcip: "10.0.0.9", dstip: "8.8.4.4" }] : [], next: "" });
-    return env({ items: ITEMS, risk: 30, enabled: true, last_scan: NOW, failed: false });
+    return env({ items: o.items ?? ITEMS, risk: 30, enabled: true, last_scan: NOW, failed: false });
   }));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -99,6 +99,18 @@ describe("Güvenlik görünümleri", () => {
     const box = await screen.findByTestId("list-watch");
     expect(await within(box).findByText("203.0.113.0/24")).toBeInTheDocument();
     expect(within(box).queryByRole("button")).toBeNull();
+  });
+
+  it("parola saldırısının adreslerini ve giren hesabı gösterir", async () => {
+    setup("/anomalies", { items: [item({ id: "s1", kind: "password_spray", entity: "vpn", severity: "critical", observed: 133, expected: 24,
+      details: { sources: 32, names: 133, users: "allene", ips: "198.51.100.1, 198.51.100.2", countries: "US, DE", accounts: "ayse", entered: "ayse", peer: "198.51.100.1", success: true } })] });
+    fireEvent.click(await screen.findByRole("button", { name: "Dağıtık parola saldırısı" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("VPN girişi")).toBeInTheDocument();
+    expect(within(sheet).getByText("32")).toBeInTheDocument();
+    expect(within(sheet).getByText("Giren hesap")).toBeInTheDocument();
+    expect(within(sheet).getByRole("link", { name: "Hesabın girişlerini göster" })).toHaveAttribute("href", "/accounts?q=ayse");
+    expect(within(sheet).getByRole("link", { name: "İlgili logları aç" }).getAttribute("href")).toContain("tab=vpn");
   });
 
   it("yardımcılar", () => {

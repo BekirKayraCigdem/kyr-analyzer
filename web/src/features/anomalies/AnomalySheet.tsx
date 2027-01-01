@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, DoorOpen, Eye, RotateCcw, ScrollText, ShieldBan, ThumbsDown, Upload, UserRoundCheck } from "lucide-react";
+import { Check, DoorOpen, Eye, KeyRound, RotateCcw, ScrollText, ShieldBan, ThumbsDown, Upload, UserRoundCheck } from "lucide-react";
 import { Link } from "react-router";
 import { apiPatch, apiPost } from "../../api/client";
 import { SeverityBadge } from "../../components/SeverityBadge";
@@ -79,7 +79,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
         <SheetTitle>{kindTitle(item.kind, t)}</SheetTitle>
         <SheetDescription>{kindText(item.kind, "why", t)}</SheetDescription>
         <dl className="m-0">
-          {on && <Row label={t("anom.subject")}><IpLink ip={splitHost(on).ip} />{splitHost(on).port && <span className="num">:{splitHost(on).port}</span>}</Row>}
+          {on && <Row label={t("anom.subject")}>{item.kind === "password_spray" ? on : <IpLink ip={splitHost(on).ip} />}{splitHost(on).port && <span className="num">:{splitHost(on).port}</span>}</Row>}
           <Row label={t("anom.device")}>{device}</Row>
           <Row label={t("anom.observed")}><strong className="num">{formatObserved(item.kind, item.observed)}</strong></Row>
           {exp && <Row label={t(exp)}><span className="num">{formatObserved(item.kind, item.expected)}</span></Row>}
@@ -90,7 +90,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           {d.known && <Row label={t("anom.knownCountries")}>{d.known.split(", ").map((c) => countryName(c)).join(", ")}</Row>}
           {!!d.km && <Row label={t("anom.km")}><span className="num">{t("anom.kmValue", { n: formatInt(d.km) })}</span></Row>}
           {d.source && !d.from_cc && <Row label={t("anom.source")}><IpLink ip={d.source} /></Row>}
-          {d.peer && !d.cc && <Row label={t("ent.peer")}><IpLink ip={d.peer} /></Row>}
+          {d.peer && !d.cc && !d.entered && <Row label={t("ent.peer")}><IpLink ip={d.peer} /></Row>}
           {d.org && <Row label={t("anom.org")}>{d.org}</Row>}
           {d.channel && <Row label={t("anom.channel")}>{t(channelKey(d.channel as Channel))}{d.app && <span className="text-muted"> · {d.app}</span>}</Row>}
           {item.kind === "new_upload_dest" && (d.targets ?? 0) > 1 && <Row label={t("anom.moreDests")}><span className="num">{d.targets}</span></Row>}
@@ -105,7 +105,13 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           {d.passed !== undefined && <Row label={t("ent.passed")}><span className="num">{formatInt(d.passed)}</span></Row>}
           {!!d.attempts && <Row label={t("anom.attempts")}><span className="num">{formatInt(d.attempts)}</span></Row>}
           {d.users && <Row label={t(item.kind === "config_change" ? "anom.changedBy" : item.kind === "new_upload_dest" ? "uploads.col.users" : "anom.users")}>{d.users}</Row>}
-          {d.success && <Row label={t("anom.success")}><Badge variant="danger">{t("anom.successYes")}</Badge></Row>}
+          {!!d.sources && <Row label={t("anom.sources")}><span className="num">{formatInt(d.sources)}</span></Row>}
+          {d.ips && <Row label={t("anom.topSources")}>{d.ips.split(", ").map((ip) => <div key={ip}><IpLink ip={ip} /></div>)}</Row>}
+          {d.countries && <Row label={t("anom.countries")}>{d.countries.split(", ").map((c) => countryName(c)).join(", ")}</Row>}
+          {!!d.names && <Row label={t("anom.names")}><span className="num">{formatInt(d.names)}</span></Row>}
+          {d.accounts && <Row label={t("anom.realAccounts")}><strong>{d.accounts}</strong></Row>}
+          {d.entered && <Row label={t("anom.entered")}><Badge variant="danger">{d.entered}</Badge>{d.peer && <> · <IpLink ip={d.peer} /></>}</Row>}
+          {d.success && !d.entered && <Row label={t("anom.success")}><Badge variant="danger">{t("anom.successYes")}</Badge></Row>}
           {tech && (
             <Row label="MITRE ATT&CK">
               <a href={techniqueUrl(tech.id)} target="_blank" rel="noreferrer" className="text-accent-text">{tech.id}</a> {tech.name}
@@ -131,6 +137,12 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
             {t("anom.openAccount")}
           </Link>
         )}
+        {item.kind === "password_spray" && (
+          <Link to={d.entered ? `/accounts?q=${encodeURIComponent(d.entered)}` : item.entity === "vpn" ? "/vpn?tab=fails" : "/accounts"} className={buttonVariants({ variant: "outline", size: "sm", className: "shrink-0" })}>
+            <KeyRound size={14} aria-hidden="true" />
+            {t(d.entered ? "anom.openAccount" : item.entity === "vpn" ? "anom.openFails" : "anom.openAccounts")}
+          </Link>
+        )}
         {UPLOAD_KINDS.has(item.kind) && (
           <Link to={`/uploads?q=${encodeURIComponent(item.entity)}`} className={buttonVariants({ variant: "outline", size: "sm", className: "shrink-0" })}>
             <Upload size={14} aria-hidden="true" />
@@ -143,7 +155,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
             {t("anom.openExposed")}
           </Link>
         )}
-        {active && item.kind !== "new_exposure" && !ACCOUNT_KINDS.has(item.kind) && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.kind.startsWith("intel_") ? (d.peer ?? "") : item.entity} />}
+        {active && item.kind !== "new_exposure" && !ACCOUNT_KINDS.has(item.kind) && <BlockScript ip={item.kind === "threat_passed" ? (d.source ?? "") : item.kind === "beacon" ? (d.target ?? "") : item.kind.startsWith("intel_") || item.kind === "password_spray" ? (d.peer ?? "") : item.entity} />}
         {isAdmin && (
           <div className="grid gap-3 border-t border-border pt-3">
             <Field label={t("anom.note")} htmlFor="anom-note" help={t("anom.dismissHint")}>

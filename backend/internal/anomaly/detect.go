@@ -62,6 +62,7 @@ type Source interface {
 	LoginFails(ctx context.Context, from, to time.Time, min int) ([]store.LoginFail, error)
 	NewAdminSources(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	NewCountries(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
+	LoginTries(ctx context.Context, from, to time.Time) ([]store.LoginTry, error)
 	LoginTrail(ctx context.Context, from, to time.Time) ([]store.Login, error)
 	LoginHabits(ctx context.Context, users []string, from, to time.Time, tz string) (map[string]store.LoginHabit, error)
 	NewUploads(ctx context.Context, baseFrom, from, to time.Time, minBytes uint64) ([]store.NewUpload, error)
@@ -112,6 +113,7 @@ type Limits struct {
 	Z, Ratio, DropTo float64
 	UploadMin        uint64
 	Scan, Logins     int
+	Spray            int // parola saldırısı için en az adres; deneme sınırı bunun 3 katıdır
 	Resource         float64
 }
 
@@ -119,11 +121,11 @@ type Limits struct {
 func LimitsFor(sensitivity string) Limits {
 	switch sensitivity {
 	case "low":
-		return Limits{Z: 8, Ratio: 4, DropTo: 0.1, UploadMin: 500 << 20, Scan: 100, Logins: 20, Resource: 95}
+		return Limits{Z: 8, Ratio: 4, DropTo: 0.1, UploadMin: 500 << 20, Scan: 100, Logins: 20, Spray: 20, Resource: 95}
 	case "high":
-		return Limits{Z: 3.5, Ratio: 1.8, DropTo: 0.35, UploadMin: 25 << 20, Scan: 20, Logins: 5, Resource: 75}
+		return Limits{Z: 3.5, Ratio: 1.8, DropTo: 0.35, UploadMin: 25 << 20, Scan: 20, Logins: 5, Spray: 5, Resource: 75}
 	}
-	return Limits{Z: 5, Ratio: 2.5, DropTo: 0.2, UploadMin: 100 << 20, Scan: 40, Logins: 8, Resource: 85}
+	return Limits{Z: 5, Ratio: 2.5, DropTo: 0.2, UploadMin: 100 << 20, Scan: 40, Logins: 8, Spray: 8, Resource: 85}
 }
 
 func median(v []float64) float64 {
@@ -424,6 +426,7 @@ var detectors = []detector{
 		return scans(HostSweep, s, l.Scan), err
 	}},
 	{[]string{BruteForce}, logins},
+	{[]string{PasswordSpray}, sprays},
 	{[]string{ImpossibleTravel, LoginCountry, OddHour}, accounts},
 	freshDetector(NewAdminSource, func(s Source) func(context.Context, time.Time, time.Time, time.Time) ([]store.Fresh, error) {
 		return s.NewAdminSources

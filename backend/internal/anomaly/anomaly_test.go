@@ -21,6 +21,7 @@ type fakeSrc struct {
 	newUps     []store.NewUpload
 	slowUps    []store.SlowUpload
 	trail      []store.Login
+	tries      []store.LoginTry
 	habits     map[string]store.LoginHabit
 	sig        map[string][]store.Signal // Compromised, Unblocked, Lateral, DNS, Config, Beacons, Watch
 	intel      []store.IntelContact
@@ -74,6 +75,9 @@ func (f *fakeSrc) HostSweeps(context.Context, time.Time, time.Time, int) ([]stor
 }
 func (f *fakeSrc) LoginFails(context.Context, time.Time, time.Time, int) ([]store.LoginFail, error) {
 	return f.fails, nil
+}
+func (f *fakeSrc) LoginTries(context.Context, time.Time, time.Time) ([]store.LoginTry, error) {
+	return f.tries, nil
 }
 func (f *fakeSrc) LoginTrail(context.Context, time.Time, time.Time) ([]store.Login, error) {
 	return f.trail, nil

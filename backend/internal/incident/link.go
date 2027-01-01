@@ -33,7 +33,7 @@ const (
 // stageOf anomalinin saldırının hangi aşamasını anlattığıdır; boş: aşama değil.
 var stageOf = map[string]string{
 	anomaly.PortScan: Recon, anomaly.HostSweep: Recon,
-	anomaly.ThreatPassed: Attack, anomaly.BruteForce: Attack, anomaly.IntelInbound: Attack, anomaly.WatchlistHit: Attack,
+	anomaly.ThreatPassed: Attack, anomaly.BruteForce: Attack, anomaly.PasswordSpray: Attack, anomaly.IntelInbound: Attack, anomaly.WatchlistHit: Attack,
 	anomaly.ImpossibleTravel: Attack, anomaly.LoginCountry: Attack,
 	anomaly.NewAdminSource: Admin, anomaly.ConfigChange: Admin,
 	anomaly.Lateral: Spread, anomaly.UploadSpike: Exfil, anomaly.SlowUpload: Exfil, anomaly.NewUploadDest: Exfil,
@@ -121,6 +121,9 @@ func keys(a store.Anomaly) (actors, victims []string) {
 		if ok, _ := d["success"].(bool); ok {
 			users(&victims, str("users"))
 		}
+	case anomaly.PasswordSpray: // yalnız başarılı giriş bağ kurar; saldırının kendisi adres adres izlenmez
+		add(&actors, cleanIP(str("peer")))
+		users(&victims, str("entered"))
 	case anomaly.NewExposure:
 		if ip := cleanIP(anomaly.HostPart(a.Entity)); isPrivate(ip) {
 			add(&victims, ip) // yeni açılan sunucu sonradan olağan dışı davranırsa aynı olaya girer
