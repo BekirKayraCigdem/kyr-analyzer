@@ -111,9 +111,9 @@ func (s *server) policies(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"days": days, "devices": devs, "policies": out}})
 }
 
-func orEmpty(l []string) []string {
+func orEmpty[T any](l []T) []T {
 	if l == nil {
-		return []string{}
+		return []T{}
 	}
 	return l
 }

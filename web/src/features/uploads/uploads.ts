@@ -39,6 +39,7 @@ export function fillDays(list: Day[], days: number, now: number): Day[] {
 export function change(bytes: number, prev: number, hasPrev: boolean): { text: string; up: boolean } | null {
   if (!hasPrev || prev <= 0) return null;
   const r = bytes / prev;
+  if (r >= 1000) return null; // önceki dönem yok denecek kadar azdı
   if (r >= 10) return { text: `×${Math.round(r)}`, up: true };
   const p = Math.round((r - 1) * 100);
   return { text: `${p > 0 ? "+" : p < 0 ? "−" : ""}${formatPercent(Math.abs(p))}`, up: p > 0 };

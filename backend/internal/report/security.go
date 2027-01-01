@@ -233,6 +233,9 @@ func (l lang) delta(cur, prev uint64) string {
 		return "—"
 	}
 	c := float64(cur)/float64(prev) - 1
+	if c >= 1000 { // önceki dönem yok denecek kadar azdı; oran bir şey anlatmaz
+		return l.t("up.fresh")
+	}
 	if c < 0 {
 		return "−" + l.pct(-c)
 	}

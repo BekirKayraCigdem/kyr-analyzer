@@ -569,3 +569,26 @@ func (e *Engine) Pulls() map[string]Pull {
 	}
 	return out
 }
+
+// Guard asla engellenmeyecek ağları ve şu an engelli olanları verir.
+func (e *Engine) Guard(ctx context.Context) (safe, banned []netip.Prefix, err error) {
+	c, err := e.Cfg.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	now := e.now()
+	if safe, err = e.protected(ctx, c, now); err != nil {
+		return nil, nil, err
+	}
+	bans, err := e.Store.List(ctx, now)
+	return safe, covering(bans, now), err
+}
+
+// Suspects bulgunun suçladığı adreslerdir.
+func Suspects(a store.Anomaly) []netip.Addr {
+	var out []netip.Addr
+	for _, s := range suspects(a) {
+		out = append(out, s.ip)
+	}
+	return out
+}

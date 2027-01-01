@@ -57,12 +57,6 @@ func (f *fakeStore) WebURLs(ctx context.Context, _ store.WebQuery, _ int) ([]sto
 func (f *fakeStore) WebBytes(ctx context.Context, _ store.WebQuery) (map[string]uint64, error) {
 	return map[string]uint64{"ornek.com": 77}, f.wait(ctx)
 }
-func (f *fakeStore) Contacted(context.Context, []string, time.Time) (map[string]bool, error) {
-	return nil, nil
-}
-func (f *fakeStore) LoginSources(context.Context, []string, time.Time, time.Time) (map[string]bool, error) {
-	return nil, nil
-}
 func (f *fakeStore) AdminSources(context.Context, time.Time) ([]string, error) { return nil, nil }
 
 type memBans struct {

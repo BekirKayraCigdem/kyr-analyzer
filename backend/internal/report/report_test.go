@@ -252,7 +252,7 @@ func TestUploadDays(t *testing.T) {
 			t.Errorf("%+v: %s %s %d", c, start, end, n)
 		}
 	}
-	if l := langOf("tr"); l.delta(300, 200) != "+%50" || l.delta(3100, 100) != "×31" || l.delta(1, 2) != "−%50" || l.delta(5, 0) != "—" {
+	if l := langOf("tr"); l.delta(300, 200) != "+%50" || l.delta(3100, 100) != "×31" || l.delta(1, 2) != "−%50" || l.delta(5, 0) != "—" || l.delta(1<<40, 9) != "yeni" {
 		t.Error(l.delta(3100, 100))
 	}
 }

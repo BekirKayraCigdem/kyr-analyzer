@@ -293,6 +293,7 @@ var texts = map[string][2]string{
 	"up.total":    {"Gönderilen veri", "Data sent"},
 	"up.change":   {"Değişim", "Change"},
 	"up.hosts":    {"Gönderen cihaz", "Sending devices"},
+	"up.fresh":    {"yeni", "new"},
 	"up.new":      {"Yeni hedef", "New destinations"},
 	"up.daily":    {"Günlük gönderim", "Daily upload"},
 	"up.channels": {"Gönderim yolu", "How it was sent"},

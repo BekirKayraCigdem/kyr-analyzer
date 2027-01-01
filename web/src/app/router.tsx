@@ -27,6 +27,7 @@ const HealthPage = lazy(() => import("../features/health/HealthPage").then((m) =
 const PoliciesPage = lazy(() => import("../features/policies/PoliciesPage").then((m) => ({ default: m.PoliciesPage })));
 const ChangesPage = lazy(() => import("../features/changes/ChangesPage").then((m) => ({ default: m.ChangesPage })));
 const ExposedPage = lazy(() => import("../features/exposed/ExposedPage").then((m) => ({ default: m.ExposedPage })));
+const AttackersPage = lazy(() => import("../features/attackers/AttackersPage").then((m) => ({ default: m.AttackersPage })));
 const AccountsPage = lazy(() => import("../features/accounts/AccountsPage").then((m) => ({ default: m.AccountsPage })));
 const UploadsPage = lazy(() => import("../features/uploads/UploadsPage").then((m) => ({ default: m.UploadsPage })));
 const PosturePage = lazy(() => import("../features/posture/PosturePage").then((m) => ({ default: m.PosturePage })));
@@ -90,6 +91,7 @@ export function AppRoutes() {
             <Route path="policies" element={page(<PoliciesPage />)} />
             <Route path="changes" element={page(<ChangesPage />)} />
             <Route path="exposed" element={page(<ExposedPage />)} />
+            <Route path="attackers" element={page(<AttackersPage />)} />
             <Route path="accounts" element={page(<AccountsPage />)} />
             <Route path="uploads" element={page(<UploadsPage />)} />
             <Route path="posture" element={page(<PosturePage />)} />
