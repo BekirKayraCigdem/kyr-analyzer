@@ -65,7 +65,7 @@ Ayrıca güvenlik profillerinde (antivirus, web filter, IPS, application control
 
 ## Web kullanımı için
 
-Web kullanımı sayfası web süzgeci loglarını ister. İzin verilen ziyaretlerin de yazılması için:
+Web kullanımı sayfası web filtresi loglarını ister. İzin verilen ziyaretlerin de yazılması için:
 
 ```
 config webfilter profile

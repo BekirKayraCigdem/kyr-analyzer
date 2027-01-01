@@ -23,7 +23,7 @@ import { translateServerMessage } from "../../i18n/serverMessages";
 import { downloadBlob } from "../../lib/csv";
 import { formatDateTime, formatInt } from "../../lib/format";
 import { normalizeSeverity, SEVERITY_VAR } from "../../lib/severity";
-import { kindTitle, subject, type Anomaly } from "../anomalies/anomaly";
+import { kindFull, subject, type Anomaly } from "../anomalies/anomaly";
 import { AnomalySheet } from "../anomalies/AnomalySheet";
 import { tacticKey } from "../anomalies/mitre";
 import { BanForm } from "../bans/BanForm";
@@ -157,7 +157,7 @@ function Timeline({ anomalies, attacks, device, onOpen }: { anomalies: Anomaly[]
             {"anomaly" in r ? (
               <>
                 <button type="button" className="mt-1 border-0 bg-transparent p-0 text-left text-sm font-medium text-fg shadow-none hover:underline focus-visible:outline-2 focus-visible:outline-accent" onClick={() => onOpen(r.anomaly.id)}>
-                  {kindTitle(r.anomaly.kind, t)}
+                  {kindFull(r.anomaly.kind, t)}
                 </button>
                 <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
                   {r.anomaly.entity && <IpLink ip={subject(r.anomaly.kind, r.anomaly.entity)} />}

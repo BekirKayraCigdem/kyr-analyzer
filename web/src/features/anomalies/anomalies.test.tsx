@@ -54,13 +54,13 @@ describe("Anomaliler", () => {
   it("yalnız etkin kayıtları, risk puanını ve önem sayılarını gösterir; görünüm değişince diğerleri çıkar", async () => {
     setup();
     const list = await screen.findByTestId("anomaly-list");
-    expect(await within(list).findByText("Engellenen bağlantılarda artış")).toBeInTheDocument();
-    expect(within(list).queryByText("Port taraması")).toBeNull();
+    expect(await within(list).findByText("Engellenen trafikte ani artış")).toBeInTheDocument();
+    expect(within(list).queryByText("Port taraması (port scan)")).toBeNull();
     expect(screen.getByRole("progressbar", { name: "Risk puanı" })).toHaveAttribute("aria-valuenow", "55");
     expect(screen.getByTestId("anom-critical")).toHaveTextContent("1");
     expect(screen.getByTestId("anom-medium")).toHaveTextContent("0"); // kapanan kayıt sayılmaz
     fireEvent.click(screen.getByRole("button", { name: "Tümü" }));
-    expect(within(list).getByText("Port taraması")).toBeInTheDocument();
+    expect(within(list).getByText("Port taraması (port scan)")).toBeInTheDocument();
   });
 
   const SUG = { entity: "192.168.2.61", role: "scanner", kinds: [{ kind: "lateral_movement", count: 47 }, { kind: "port_scan", count: 2 }], days: 7, targets: 169, clients: 0, last: NOW };
@@ -85,14 +85,14 @@ describe("Anomaliler", () => {
 
   it("izleyici için öneri istenmez", async () => {
     const calls = setup({ role: "izleyici", suggestions: [SUG] });
-    await screen.findByText("Engellenen bağlantılarda artış");
+    await screen.findByText("Engellenen trafikte ani artış");
     expect(calls.some((c) => c.url.includes("suggestions"))).toBe(false);
     expect(screen.queryByTestId("anomaly-suggestions")).toBeNull();
   });
 
   it("yönetici ayrıntıdan notla durum değiştirir", async () => {
     const calls = setup();
-    fireEvent.click(await screen.findByRole("button", { name: "Engellenen bağlantılarda artış" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Engellenen trafikte ani artış" }));
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByText("Merkez")).toBeInTheDocument();
     expect(within(sheet).getByRole("link", { name: "İlgili logları aç" }).getAttribute("href")).toContain("f=action%3Adeny");
@@ -106,14 +106,14 @@ describe("Anomaliler", () => {
 
   it("kayıt başarısızsa ayrıntı açık kalır", async () => {
     setup({ patch: new Response(JSON.stringify({ error: "anomaly not found" }), { status: 404 }) });
-    fireEvent.click(await screen.findByRole("button", { name: "Engellenen bağlantılarda artış" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Engellenen trafikte ani artış" }));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Çözüldü" }));
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
   });
 
   it("izleyici tarama ve durum işlemlerini görmez", async () => {
     setup({ role: "izleyici" });
-    fireEvent.click(await screen.findByRole("button", { name: "Engellenen bağlantılarda artış" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Engellenen trafikte ani artış" }));
     expect(within(await screen.findByRole("dialog")).queryByRole("button", { name: "Çözüldü" })).toBeNull();
     expect(screen.queryByText("Şimdi tara")).toBeNull();
   });
@@ -143,7 +143,7 @@ describe("anomaly yardımcıları", () => {
     expect(feedTitle({ key: "device_silent:B", title: "Device FG-B silent for 12 min" }, (k, v) => t(tr)(k).replace("{a}", String(v?.a)).replace("{b}", String(v?.b)))).toBe("FG-B 12 dakikadır log göndermiyor");
     expect(feedTitle({ key: "disk_low", title: "Disk low" }, t(tr))).toBe("Disk low");
   });
-  it("log bağlantısı türe göre süzülür ve geleceğe taşmaz", () => {
+  it("log bağlantısı türe göre filtrelenir ve geleceğe taşmaz", () => {
     const u = new URL(logsUrl(ITEMS[1], NOW), "http://x");
     expect(u.searchParams.getAll("f")).toEqual(["srcip:10.0.0.9", "dstip:10.0.0.1"]);
     expect(Number(u.searchParams.get("to"))).toBe(NOW);

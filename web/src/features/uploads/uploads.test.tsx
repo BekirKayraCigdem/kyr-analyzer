@@ -47,7 +47,7 @@ describe("Veri sızıntısı", () => {
   it("cihazlar ve ayrıntı", async () => {
     const calls = setup("/uploads?days=30&devid=FG1");
     const r = await screen.findAllByTestId("host-row");
-    for (const x of ["PC-ALI", "10.0.0.5 · ali", "Güne yayılmış veri gönderimi", "önce yoktu"]) expect(r[0]).toHaveTextContent(x);
+    for (const x of ["PC-ALI", "10.0.0.5 · ali", "Güne yayılan veri çıkışı", "önce yoktu"]) expect(r[0]).toHaveTextContent(x);
     expect(calls.some((c) => c.pathname === "/api/uploads/files")).toBe(false);
     fireEvent.click(within(r[0]).getByRole("button", { name: "PC-ALI" }));
     const box = await screen.findByTestId("upload-detail");

@@ -16,6 +16,8 @@ const MAP: Record<string, Technique> = {
   odd_hour_login: { id: "T1078", name: "Valid Accounts", tactic: "initial" },
   password_spray: { id: "T1110.003", name: "Brute Force: Password Spraying", tactic: "credential" },
   brute_force: { id: "T1110", name: "Brute Force", tactic: "credential" },
+  service_brute: { id: "T1110", name: "Brute Force", tactic: "credential" },
+  outbreak: { id: "T1204", name: "User Execution", tactic: "initial" },
   port_scan: { id: "T1046", name: "Network Service Discovery", tactic: "discovery" },
   host_sweep: { id: "T1018", name: "Remote System Discovery", tactic: "discovery" },
   lateral_movement: { id: "T1021", name: "Remote Services", tactic: "lateral" },

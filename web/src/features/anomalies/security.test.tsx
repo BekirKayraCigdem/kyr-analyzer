@@ -46,17 +46,17 @@ describe("Güvenlik görünümleri", () => {
   it("saldırı aşaması ve arama bulguları süzer", async () => {
     setup("/anomalies");
     const list = await screen.findByTestId("anomaly-list");
-    expect(await within(list).findByText("Düzenli dış bağlantı")).toBeInTheDocument();
+    expect(await within(list).findByText("C2 bağlantısı şüphesi (beaconing)")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Kimlik bilgisi erişimi/ }));
-    expect(within(list).queryByText("Düzenli dış bağlantı")).toBeNull();
+    expect(within(list).queryByText("C2 bağlantısı şüphesi (beaconing)")).toBeNull();
     expect(within(list).getByText("T1110")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "olmayan" } });
-    expect(within(list).getByText("Süzgece uyan kayıt yok")).toBeInTheDocument();
+    expect(within(list).getByText("Filtreye uyan kayıt yok")).toBeInTheDocument();
   });
 
   it("ayrıntıdan istisna eklemek kaydı da kapatır", async () => {
     const calls = setup("/anomalies");
-    fireEvent.click(await screen.findByRole("button", { name: "Düzenli dış bağlantı" }));
+    fireEvent.click(await screen.findByRole("button", { name: "C2 bağlantısı şüphesi (beaconing)" }));
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByRole("link", { name: "T1071" })).toHaveAttribute("href", "https://attack.mitre.org/techniques/T1071/");
     expect(sheet).toHaveTextContent('edit "KYR-BLOCK-203.0.113.7"'); // engellenecek olan dış adrestir
@@ -68,7 +68,7 @@ describe("Güvenlik görünümleri", () => {
 
   it("istisna yazılamazsa kayıt kapatılmaz", async () => {
     const calls = setup("/anomalies", { post: new Response(JSON.stringify({ error: "x" }), { status: 503 }) });
-    fireEvent.click(await screen.findByRole("button", { name: "Düzenli dış bağlantı" }));
+    fireEvent.click(await screen.findByRole("button", { name: "C2 bağlantısı şüphesi (beaconing)" }));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Yanlış alarm" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Bir daha hiç bildirme" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
@@ -103,10 +103,36 @@ describe("Güvenlik görünümleri", () => {
     expect(within(box).queryByRole("button")).toBeNull();
   });
 
+  it("arama İngilizce terimi de bulur", async () => {
+    setup("/anomalies");
+    const list = await screen.findByTestId("anomaly-list");
+    await within(list).findByText("C2 bağlantısı şüphesi (beaconing)");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "brute" } });
+    expect(within(list).getByText("Kaba kuvvet saldırısı (brute force)")).toBeInTheDocument();
+    expect(within(list).queryByText("C2 bağlantısı şüphesi (beaconing)")).toBeNull();
+  });
+
+  it("yayılan zararlıda etkilenen cihazları gösterir, imza adını engelletmez", async () => {
+    setup("/anomalies", { items: [item({ id: "o1", kind: "outbreak", entity: "W32/Agent.X", severity: "critical", observed: 4, expected: 3, details: { ips: "10.0.0.5, 10.0.0.6", attempts: 9, passed: 2 } })] });
+    fireEvent.click(await screen.findByRole("button", { name: "Zararlı yazılım yayılımı (outbreak)" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Etkilenen cihazlar")).toBeInTheDocument();
+    expect(sheet).toHaveTextContent("10.0.0.6");
+    expect(sheet).not.toHaveTextContent("KYR-BLOCK-");
+  });
+
+  it("düşük önemin nedenini ve kaç kez yinelendiğini yazar", async () => {
+    setup("/anomalies", { items: [item({ id: "l1", kind: "lateral_movement", entity: "192.168.2.61", severity: "low", details: { target: "445", role: "scanner", repeats: 3 } })] });
+    fireEvent.click(await screen.findByRole("button", { name: "Yanal hareket (lateral movement)" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(sheet).toHaveTextContent("Envanter ya da izleme sunucusu");
+    expect(sheet).toHaveTextContent("3 kez");
+  });
+
   it("parola saldırısının adreslerini ve giren hesabı gösterir", async () => {
     setup("/anomalies", { items: [item({ id: "s1", kind: "password_spray", entity: "vpn", severity: "critical", observed: 133, expected: 24,
       details: { sources: 32, names: 133, users: "allene", ips: "198.51.100.1, 198.51.100.2", countries: "US, DE", accounts: "ayse", entered: "ayse", peer: "198.51.100.1", success: true } })] });
-    fireEvent.click(await screen.findByRole("button", { name: "Dağıtık parola saldırısı" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Parola püskürtme (password spraying)" }));
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByText("VPN girişi")).toBeInTheDocument();
     expect(within(sheet).getByText("32")).toBeInTheDocument();

@@ -78,7 +78,7 @@ describe("Sidebar", () => {
     expect(screen.getByRole("link", { name: "Yedekler" })).toBeInTheDocument();
   });
 
-  it("log sekme bağlantıları tab=traffic içerir ve süzgeci korur", () => {
+  it("log sekme bağlantıları tab=traffic içerir ve filtresi korur", () => {
     setup("/logs?range=7d&devid=FG1");
     const href = screen.getByRole("link", { name: "Trafik" }).getAttribute("href")!;
     expect(href).toContain("tab=traffic");

@@ -19,7 +19,10 @@ type fakeTexts struct{ anomalies int }
 func (f *fakeTexts) IncidentNotice(_ context.Context, x store.Incident, lang string) (string, string) {
 	return "#" + x.ID + " " + x.Severity + " " + lang, "body"
 }
-func (f *fakeTexts) AnomalyNotice(_ context.Context, list []store.Anomaly, lang string) (string, string) {
+func (f *fakeTexts) AnomalyNotice(ctx context.Context, list []store.Anomaly, lang string) (string, string) {
+	if ctx.Err() != nil {
+		return "iptal edilmiş bağlam", "" // gerçek metin cihaz adlarını okuyamazdı
+	}
 	f.anomalies++
 	ids := ""
 	for _, a := range list {

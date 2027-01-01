@@ -203,7 +203,6 @@ func run(log *slog.Logger) error {
 	anom.TZ = cfg.ReportTZ
 	secList := store.NewSecurityListStore(wconn)
 	anom.Rules = secList.List
-	go anom.Run(sigCtx, ready.Load)
 
 	dir := &directory.Service{Cfg: &conffile.File[directory.Config]{Path: filepath.Join(cfg.AlertsDir, "directory.json"), Default: directory.Defaults},
 		Store: store.NewDirectoryStore(wconn), Local: reader.LocalSources, Names: reader.LogHosts, Now: time.Now, Log: log}
@@ -213,6 +212,9 @@ func run(log *slog.Logger) error {
 		Incidents: func(ctx context.Context) ([]store.Incident, error) {
 			return incidents.Store.Since(ctx, time.Now().Add(-7*24*time.Hour))
 		}}
+	bans.Intel = feeds.Set
+	anom.Banned = bans.Banned
+	go anom.Run(sigCtx, ready.Load)
 	go bans.Run(sigCtx, ready.Load)
 
 	loc, err := time.LoadLocation(cfg.ReportTZ)

@@ -42,7 +42,7 @@ const searchPrefix = "search:"
 // gönderilen mesajdır.
 type active struct {
 	title, msg, detail string
-	text               func() (msg, detail string) // doluysa metin ancak gönderilecekken kurulur
+	text               func(context.Context) (msg, detail string) // doluysa metin ancak gönderilecekken kurulur
 }
 
 type sysResult struct {
@@ -424,7 +424,7 @@ func (e *Evaluator) conditions(ctx context.Context, id string, rule Rule, now ti
 			}
 			c.msg = c.title
 			if e.Incidents != nil {
-				c.text = func() (string, string) { return e.Incidents.Text.AnomalyNotice(ctx, g, e.lang) }
+				c.text = func(ctx context.Context) (string, string) { return e.Incidents.Text.AnomalyNotice(ctx, g, e.lang) }
 			}
 			out[key] = c
 		}
@@ -464,7 +464,7 @@ func (e *Evaluator) apply(ctx context.Context, id string, act map[string]active,
 			continue // RESOLVED sonrası cooldown: salınan koşul fırtına yaratmasın
 		}
 		if a.text != nil {
-			a.msg, a.detail = a.text()
+			a.msg, a.detail = a.text(ctx)
 		}
 		title, msg := a.title, a.msg
 		if firing {

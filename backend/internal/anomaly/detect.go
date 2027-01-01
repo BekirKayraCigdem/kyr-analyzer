@@ -62,6 +62,9 @@ type Source interface {
 	LoginFails(ctx context.Context, from, to time.Time, min int) ([]store.LoginFail, error)
 	NewAdminSources(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
 	NewCountries(ctx context.Context, baseFrom, from, to time.Time) ([]store.Fresh, error)
+	LoginSources(ctx context.Context, ips []string, from, to time.Time) (map[string]bool, error)
+	Outbreaks(ctx context.Context, from, to time.Time, min int) ([]store.Signal, error)
+	ServiceGuesses(ctx context.Context, from, to time.Time, min int) ([]store.ServiceGuess, error)
 	LoginTries(ctx context.Context, from, to time.Time) ([]store.LoginTry, error)
 	LoginTrail(ctx context.Context, from, to time.Time) ([]store.Login, error)
 	LoginHabits(ctx context.Context, users []string, from, to time.Time, tz string) (map[string]store.LoginHabit, error)
@@ -109,6 +112,7 @@ type Limits struct {
 	tz               string // giriş saatlerinin yorumlandığı dilim
 	watch            watchlist
 	intel            *intel.Set
+	banned           func(ip string) bool                 // adres engel listesinde mi; boşsa bilinmiyor
 	skip             func(kind, devid, value string) bool // listedeki değer için istisna var mı
 	Z, Ratio, DropTo float64
 	UploadMin        uint64
@@ -214,6 +218,20 @@ func quietLevel(v []float64) float64 {
 	return s[len(s)/10]
 }
 
+// busyLevel geçmişteki yoğun saatlerin düzeyidir (üst onda bir). Mesai başında ve sonunda her iş günü yinelenen
+// yükseliş, hafta sonlarıyla birlikte alınan ortancaya göre artış görünür ama olağandır.
+func busyLevel(v []float64) float64 {
+	s := append([]float64(nil), v...)
+	sort.Float64s(s)
+	return s[len(s)-1-len(s)/10]
+}
+
+// busyMargin: artış, yoğun saatlerin düzeyini de bu kadar aşmalıdır.
+const busyMargin = 1.5
+
+// volumeTop hacmin tek başına ulaşabileceği en yüksek önemdir: sayı artışı saldırının kanıtı değil, belirtisidir.
+var volumeTop = map[string]string{LogSpike: Medium, DenySpike: High, ThreatSpike: High}
+
 // volume cihaz başına log, engelleme ve tehdit sayılarını taban çizgisiyle karşılaştırır.
 func volume(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
 	start := now.Add(-window)
@@ -261,8 +279,12 @@ func volume(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding
 			x := float64(m.pick(w))
 			med, spread := baseline(s)
 			z, ratio := (x-med)/spread, x/max(med, 1)
-			if x >= m.min && z >= l.Z && ratio >= l.Ratio {
-				out = append(out, Finding{Kind: m.kind, Devid: dev, Severity: severityOf(z, ratio, l), Score: round2(z), Observed: x, Expected: med,
+			if busy := busyLevel(s); x >= m.min && z >= l.Z && ratio >= l.Ratio && x >= busyMargin*busy {
+				sev := severityOf(z, x/max(med, busy, 1), l)
+				if top := volumeTop[m.kind]; sevRank[sev] > sevRank[top] {
+					sev = top
+				}
+				out = append(out, Finding{Kind: m.kind, Devid: dev, Severity: sev, Score: round2(z), Observed: x, Expected: med,
 					Details: map[string]any{"ratio": round2(ratio), "samples": len(s)}})
 			}
 			// Hacim sakin günlerin düzeyindeyse düşüş değil, hafta sonu ya da tatildir.
@@ -314,31 +336,65 @@ func uploads(ctx context.Context, src Source, now time.Time, l Limits) ([]Findin
 		if ratio >= 10 && u.Bytes >= 5*l.UploadMin {
 			sev = High
 		}
+		// Ağın her gün veri gönderdiği kuruma (ör. bulut ofis) giden artış bilgi niteliğindedir.
+		if u.Others >= uploadShared && u.Share >= 0.5 && !riskyChannel[u.Channel] {
+			sev = Low
+		}
+		d := map[string]any{"ratio": round2(ratio)}
+		if u.Dst != "" {
+			d["peer"], d["org"], d["channel"], d["others"] = u.Dst, u.Org, u.Channel, u.Others
+		}
 		out = append(out, Finding{Kind: UploadSpike, Devid: u.Devid, Entity: u.IP, Severity: sev, Score: round2(ratio),
-			Observed: float64(u.Bytes), Expected: float64(u.PastPeak), Details: map[string]any{"ratio": round2(ratio)}})
+			Observed: float64(u.Bytes), Expected: float64(u.PastPeak), Details: d})
 	}
 	return out, nil
 }
 
-func scans(kind string, list []store.Scan, min int) []Finding {
+// scans tarama bulgularını kurar. İnternetten gelip hiçbir porttan yanıt alamayan tarama düşük önemdedir: her genel
+// adres sürekli taranır. Engelli adresin durdurulan taraması hiç bildirilmez.
+func scans(kind string, list []store.Scan, min int, l Limits) []Finding {
 	// Aynı kaynağın birden çok hedefi tek bulguda toplanır (liste en yüksekten sıralı gelir).
 	seen := map[string]int{}
 	var out []Finding
 	for _, s := range list {
+		outside := !isPrivate(s.Src)
+		if outside && s.Open == 0 && l.banned != nil && l.banned(s.Src) {
+			continue
+		}
 		k := s.Devid + "|" + s.Src
 		if i, ok := seen[k]; ok {
 			out[i].Details["targets"] = out[i].Details["targets"].(int) + 1
+			if s.Open > 0 {
+				out[i].Details["open"] = s.Open + openOf(out[i])
+				out[i].Severity = maxSeverity(out[i].Severity, Medium)
+			}
 			continue
 		}
 		sev := Medium
-		if s.Distinct >= uint64(5*min) {
+		switch {
+		case outside && s.Open == 0:
+			sev = Low
+		case !outside && s.Distinct >= uint64(5*min):
 			sev = High
+		}
+		d := map[string]any{"target": s.Target, "attempts": s.Attempts, "targets": 1}
+		if s.Open > 0 {
+			d["open"] = s.Open
 		}
 		seen[k] = len(out)
 		out = append(out, Finding{Kind: kind, Devid: s.Devid, Entity: s.Src, Severity: sev, Score: float64(s.Distinct), Observed: float64(s.Distinct),
-			Expected: float64(min), Details: map[string]any{"target": s.Target, "attempts": s.Attempts, "targets": 1}})
+			Expected: float64(min), Details: d})
 	}
 	return out
+}
+
+func openOf(f Finding) uint64 { n, _ := f.Details["open"].(uint64); return n }
+
+func maxSeverity(a, b string) string {
+	if sevRank[b] > sevRank[a] {
+		return b
+	}
+	return a
 }
 
 func logins(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
@@ -346,17 +402,30 @@ func logins(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding
 	if err != nil {
 		return nil, err
 	}
+	// Daha önce de giriş yapılmış adreste (şube, evden çalışan) hatadan sonraki giriş çoğu zaman parolasını
+	// yanlış yazan çalışandır.
+	var ok []string
+	for _, f := range list {
+		if _, err := netip.ParseAddr(f.Src); err == nil && f.SuccessfulAfter {
+			ok = append(ok, f.Src)
+		}
+	}
+	known, err := src.LoginSources(ctx, ok, now.Add(-firstSeen), now.Add(-24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
 	var out []Finding
 	for _, f := range list {
 		sev := Medium
 		switch {
+		case f.SuccessfulAfter && known[f.Src]:
 		case f.SuccessfulAfter:
 			sev = Critical
 		case f.Fails >= uint64(5*l.Logins):
 			sev = High
 		}
 		out = append(out, Finding{Kind: BruteForce, Devid: f.Devid, Entity: f.Src, Severity: sev, Score: float64(f.Fails), Observed: float64(f.Fails),
-			Expected: float64(l.Logins), Details: map[string]any{"users": strings.Join(f.Users, ", "), "success": f.SuccessfulAfter}})
+			Expected: float64(l.Logins), Details: map[string]any{"users": strings.Join(f.Users, ", "), "success": f.SuccessfulAfter, "known_source": known[f.Src]}})
 	}
 	return out, nil
 }
@@ -419,13 +488,15 @@ var detectors = []detector{
 	{[]string{SlowUpload}, slowUploads},
 	{[]string{PortScan}, func(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
 		s, err := src.PortScans(ctx, now.Add(-window), now, l.Scan)
-		return scans(PortScan, s, l.Scan), err
+		return scans(PortScan, s, l.Scan, l), err
 	}},
 	{[]string{HostSweep}, func(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
 		s, err := src.HostSweeps(ctx, now.Add(-window), now, l.Scan)
-		return scans(HostSweep, s, l.Scan), err
+		return scans(HostSweep, s, l.Scan, l), err
 	}},
 	{[]string{BruteForce}, logins},
+	{[]string{ServiceBrute}, serviceGuesses},
+	{[]string{Outbreak}, outbreaks},
 	{[]string{PasswordSpray}, sprays},
 	{[]string{ImpossibleTravel, LoginCountry, OddHour}, accounts},
 	freshDetector(NewAdminSource, func(s Source) func(context.Context, time.Time, time.Time, time.Time) ([]store.Fresh, error) {
@@ -450,6 +521,9 @@ var detectors = []detector{
 		return s.NewThreats
 	},
 		func(f store.Fresh) string {
+			if f.Blocked { // güvenlik duvarı durdurdu: bilinmesi gerekir ama acil değildir
+				return Medium
+			}
 			if f.Extra == Critical {
 				return Critical
 			}

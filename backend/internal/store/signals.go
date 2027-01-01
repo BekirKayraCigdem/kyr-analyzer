@@ -110,12 +110,15 @@ func (r *Reader) LateralMoves(ctx context.Context, from, to time.Time, min int) 
 		tsRange+" AND "+privateIP("srcip")+" AND "+privateIP("dstip")+" GROUP BY devid, srcip HAVING n >= ? ORDER BY n DESC LIMIT 50", from.UnixMilli(), to.UnixMilli(), min)
 }
 
+// lookupNames işi gereği uzun ve hep farklı ad sorgulayan hizmetlerdir: ters DNS, kara liste ve virüs koruma itibar sorguları.
+const lookupNames = `(^|\\.)(arpa|spamhaus\\.(org|net)|spamcop\\.net|sorbs\\.net|surbl\\.org|uribl\\.com|barracudacentral\\.org|dnswl\\.org|senderbase\\.org|mcafee\\.com|trellix\\.com|sophosxl\\.net|e5\\.sk|trendmicro\\.com|kaspersky-labs\\.com|fortiguard\\.(com|net)|cymru\\.com)\\.?$`
+
 // DNSTunnels tek alan adının altında çok sayıda uzun ve farklı ad sorgulayan kaynaklardır.
 // Target: alan adı, Extra: örnek sorgu, Value: ortalama ad uzunluğu.
 func (r *Reader) DNSTunnels(ctx context.Context, from, to time.Time, min int) ([]Signal, error) {
 	return r.signals(ctx, "DNS tüneli", "SELECT devid, "+ipText("srcip")+", cutToFirstSignificantSubdomain(lower(extra['qname'])) AS dom, any(extra['qname']), count(), countIf(action NOT IN "+blockedActions+
 		"), uniqExact(extra['qname']) AS n, avg(length(extra['qname'])) AS len FROM logs WHERE type = 'utm' AND subtype = 'dns' AND "+tsRange+
-		" AND extra['qname'] != '' GROUP BY devid, srcip, dom HAVING dom != '' AND n >= ? AND len >= 45 ORDER BY n DESC LIMIT 50", from.UnixMilli(), to.UnixMilli(), min)
+		" AND extra['qname'] != '' AND NOT match(lower(extra['qname']), '"+lookupNames+"') GROUP BY devid, srcip, dom HAVING dom != '' AND n >= ? AND len >= 45 ORDER BY n DESC LIMIT 50", from.UnixMilli(), to.UnixMilli(), min)
 }
 
 // ConfigChanges güvenliği etkileyen ayar değişiklikleridir. Entity: ayar yolu, Target: kullanıcılar,
@@ -129,18 +132,19 @@ func (r *Reader) ConfigChanges(ctx context.Context, from, to time.Time) ([]Signa
 
 const beaconCond = "type = 'traffic' AND logid != '0000000020' AND dstport NOT IN (0, 53, 123, 853) AND "
 
-// Beacons düzenli aralıklarla (sapma en çok %15) aynı dış adrese bağlanan yerel kaynaklardır. Yalnız
+// Beacons düzenli aralıklarla aynı dış adrese bağlanan yerel kaynaklardır. Yalnız
 // en çok iki yerel cihazın konuştuğu ve knownBefore'dan önce hiç görülmemiş hedefler sayılır:
-// güncelleme ve izleme servisleri böyle elenir. Target: hedef, Extra: port, Value: ortalama aralık (sn).
+// güncelleme ve izleme servisleri böyle elenir. Düzen, aralıkların %10-%80 diliminin ortancaya göre dar olmasıdır:
+// birkaç kaçan bağlantı düzeni gizlemez. Target: hedef, Extra: port, Value: ortanca aralık (sn).
 func (r *Reader) Beacons(ctx context.Context, from, to, knownBefore time.Time) ([]Signal, error) {
 	cond := beaconCond + tsRange + " AND " + privateIP("srcip") + " AND " + publicIP("dstip")
 	list, err := r.signals(ctx, "düzenli bağlantılar", `SELECT devid, src, dst, port, n, passed, toUInt64(1), mean FROM (
 		SELECT devid, `+ipText("srcip")+` AS src, `+ipText("dstip")+` AS dst, toString(dstport) AS port, count() AS n, countIf(action NOT IN `+blockedActions+`) AS passed,
-			arrayPopFront(arrayDifference(arraySort(groupArray(toUnixTimestamp64Milli(ts))))) AS gaps, arrayAvg(gaps) / 1000 AS mean,
-			sqrt(arrayAvg(x -> pow(x / 1000 - mean, 2), gaps)) AS dev
+			arrayReduce('quantilesExact(0.1, 0.5, 0.8)', arrayPopFront(arrayDifference(arraySort(groupArray(toUnixTimestamp64Milli(ts)))))) AS q,
+			q[2] / 1000 AS mean, (q[3] - q[1]) / 1000 AS spread
 		FROM logs WHERE `+cond+` AND (devid, srcip, dstip, dstport) IN (
 			SELECT devid, srcip, dstip, dstport FROM logs WHERE `+cond+` GROUP BY devid, srcip, dstip, dstport HAVING count() BETWEEN 12 AND 400)
-		GROUP BY devid, srcip, dstip, dstport) WHERE mean BETWEEN 30 AND 900 AND dev <= 0.15 * mean ORDER BY n DESC LIMIT 200`,
+		GROUP BY devid, srcip, dstip, dstport) WHERE mean BETWEEN 30 AND 900 AND spread <= 0.4 * mean ORDER BY n DESC LIMIT 200`,
 		from.UnixMilli(), to.UnixMilli(), from.UnixMilli(), to.UnixMilli())
 	if err != nil || len(list) == 0 {
 		return nil, err
@@ -182,6 +186,56 @@ func (r *Reader) Beacons(ctx context.Context, from, to, knownBefore time.Time) (
 		}
 	}
 	return out, nil
+}
+
+// Outbreaks aynı zararlı yazılım ya da ağır saldırı imzasının birden çok yerel cihazda görülmesidir.
+// Entity: imza, Target: cihazlar (en çok 20), Extra: modül, Passed: engellenmeyen kayıt, Distinct: cihaz sayısı.
+func (r *Reader) Outbreaks(ctx context.Context, from, to time.Time, min int) ([]Signal, error) {
+	return r.signals(ctx, "yayılan zararlı", "SELECT devid, "+threatDims["signature"].rawExpr+" AS s, arrayStringConcat(arraySort(groupUniqArray(20)("+ipText("srcip")+")), ', '), toString(any(subtype)), count(), countIf(action IN "+passedActions+
+		"), uniqExact(srcip) AS n, toFloat64(0) FROM logs WHERE type = 'utm' AND "+tsRange+" AND "+privateIP("srcip")+" AND (subtype = 'virus' OR subtype = 'ips' AND severity IN ('high', 'critical')) AND s != '' GROUP BY devid, s HAVING n >= ? ORDER BY n DESC LIMIT 50",
+		from.UnixMilli(), to.UnixMilli(), min)
+}
+
+// loginPorts parola soran servislerdir; internete açıksa en çok denenenler bunlardır.
+const loginPorts = "(21, 22, 23, 1433, 3306, 3389, 5432, 5900, 5985, 5986)"
+
+// ServiceGuess dışarıdan yayındaki bir giriş servisine art arda açılan kısa oturumlardır.
+type ServiceGuess struct {
+	Devid, Src, Dst string
+	Port            uint16
+	Sessions        uint64
+	Days            uint64 // adresin pencereden önce görüldüğü gün sayısı (son 30 gün)
+}
+
+// ServiceGuesses güvenlik duvarının izin verdiği, oturum başına 30 KB'tan az veri taşıyan denemeleri sayar. Parola
+// kaydı sunucuda kaldığından deneme yalnız bu ritimden anlaşılır. Oturumun ara ve kapanış kayıtları bir kez sayılır.
+func (r *Reader) ServiceGuesses(ctx context.Context, from, to time.Time, min int) ([]ServiceGuess, error) {
+	var out []ServiceGuess
+	var ips []string
+	err := r.scanAll(ctx, "servis denemeleri", "SELECT devid, "+ipText("srcip")+", "+ipText("dstip")+", dstport, uniqExact(sessionid, srcport) AS n FROM logs WHERE type = 'traffic' AND proto = 6 AND dstport IN "+loginPorts+
+		" AND action NOT IN "+blockedActions+" AND "+tsRange+" AND "+publicIP("srcip")+" GROUP BY devid, srcip, dstip, dstport HAVING n >= ? AND sum(sentdelta + rcvddelta) < n * 30000 AND max(rcvdbyte) > 200 ORDER BY n DESC LIMIT 50",
+		[]any{from.UnixMilli(), to.UnixMilli(), min}, func(scan func(...any) error) error {
+			var g ServiceGuess
+			err := scan(&g.Devid, &g.Src, &g.Dst, &g.Port, &g.Sessions)
+			out, ips = append(out, g), append(ips, g.Src)
+			return err
+		})
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	days := map[string]uint64{}
+	err = r.scanAll(ctx, "servis denemesi geçmişi", "SELECT "+ipText("ip")+", uniqExact(day) FROM ips_1d WHERE side = 'src' AND action NOT IN "+blockedActions+" AND day >= toDate(fromUnixTimestamp64Milli(?, 'UTC')) AND day < toDate(fromUnixTimestamp64Milli(?, 'UTC')) AND ip IN (SELECT toIPv6(arrayJoin(?))) GROUP BY ip",
+		[]any{to.Add(-30 * 24 * time.Hour).UnixMilli(), from.UnixMilli(), ips}, func(scan func(...any) error) error {
+			var ip string
+			var n uint64
+			err := scan(&ip, &n)
+			days[ip] = n
+			return err
+		})
+	for i := range out {
+		out[i].Days = days[out[i].Src]
+	}
+	return out, err
 }
 
 // WatchHits izleme listesindeki adres ve alan adlarıyla trafiktir. Entity: eşleşen değer, Target: karşı

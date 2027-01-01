@@ -40,19 +40,19 @@ function setup(url = "/policies", role = "yonetici", data: Policies = DATA) {
 }
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Kural temizliği", () => {
+describe("Politika temizliği", () => {
   it("kullanılmayanları en uzun süredir durandan başlatır, incelenenleri ayırır", async () => {
     setup();
     const rows = await screen.findAllByTestId("policy-row");
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("Kural 8");
+    expect(rows[0]).toHaveTextContent("Politika 8");
     expect(rows[0]).toHaveTextContent("90 gündür kayıt yok");
     await waitFor(() => expect(rows[1]).toHaveTextContent("Merkez-FG"));
-    expect(screen.getByRole("tab", { name: /Tüm kurallar\s*7/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Tüm politikalar\s*7/ })).toBeInTheDocument();
     expect(screen.getByText(/PA1 \(12 gün\)/)).toBeInTheDocument();
   });
 
-  it("satır açılınca kuralın son haftasındaki kullanımını sorar", async () => {
+  it("satır açılınca politikanın son haftasındaki kullanımını sorar", async () => {
     const calls = setup();
     fireEvent.click(await screen.findByRole("button", { name: "eski-ftp" }));
     const box = await screen.findByTestId("policy-detail");
@@ -62,12 +62,12 @@ describe("Kural temizliği", () => {
     expect(top[0].getAll("f")).toEqual(["policyid:7", "type:traffic", "subtype:forward"]);
     expect(Number(top[0].get("to")) - Number(top[0].get("from"))).toBe(7 * D + 1000);
     expect(within(box).getByRole("link", { name: "Loglarda göster" }).getAttribute("href")).toContain("policyid%3A7");
-    expect(within(box).getByRole("link", { name: "Bu kuralın değişiklikleri" }).getAttribute("href")).toMatch(/^\/changes\?.*path=firewall\.policy&obj=7$/);
+    expect(within(box).getByRole("link", { name: "Bu politikanın değişiklikleri" }).getAttribute("href")).toMatch(/^\/changes\?.*path=firewall\.policy&obj=7$/);
   });
 
   it("işaretler ve geri alır; izleyicide düğme yoktur", async () => {
     const calls = setup();
-    fireEvent.click(await screen.findByRole("button", { name: "eski-ftp kuralını incelendi diye işaretle" }));
+    fireEvent.click(await screen.findByRole("button", { name: "eski-ftp politikasını incelendi diye işaretle" }));
     await waitFor(() => expect(calls.some((c) => c.body)).toBe(true));
     expect(JSON.parse(calls.find((c) => c.body)!.body!)).toEqual({ devid: "FG1", vd: "root", key: "7", finding: "unused", done: true });
   });
@@ -80,7 +80,7 @@ describe("Kural temizliği", () => {
     expect(screen.queryByRole("button", { name: /işaretini geri al/ })).toBeNull();
   });
 
-  it("tüm kurallarda arar ve CSV verir; Palo Alto kuralı adla süzülür", async () => {
+  it("tüm politikalarda arar ve CSV verir; Palo Alto politikası adla filtrelenir", async () => {
     const calls = setup("/policies?tab=all&days=90&devid=FG1");
     expect(await screen.findAllByTestId("policy-row")).toHaveLength(7);
     expect(calls.some((c) => c.url === "/api/policies?days=90&devid=FG1")).toBe(true);

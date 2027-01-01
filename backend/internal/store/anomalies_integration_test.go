@@ -2,6 +2,7 @@ package store
 
 import (
 	"net/netip"
+	"os"
 	"testing"
 	"time"
 
@@ -24,6 +25,9 @@ func TestAnomalyQueries(t *testing.T) {
 	in, old := from.Add(10*time.Minute), from.Add(-48*time.Hour)
 	for i := 0; i < 25; i++ {
 		add(in, model.Log{Type: "traffic", Action: "deny", Proto: 6, SrcIP: ip("1.2.3.4"), DstIP: ip("10.0.0.1"), DstPort: uint16(100 + i)})
+		if i == 0 { // taranan portlardan biri açık
+			add(in, model.Log{Type: "traffic", Action: "close", Proto: 6, SrcIP: ip("1.2.3.4"), DstIP: ip("10.0.0.1"), DstPort: 100, RcvdByte: 900})
+		}
 		add(in, model.Log{Type: "traffic", Action: "deny", Proto: 6, SrcIP: ip("1.2.3.5"), DstIP: netip.AddrFrom4([4]byte{10, 0, 1, byte(i + 1)}), DstPort: 445})
 	}
 	for i := 0; i < 40; i++ {
@@ -34,7 +38,10 @@ func TestAnomalyQueries(t *testing.T) {
 			app.Action, app.RcvdByte = "accept", 1000
 			add(in, app)
 		}
-		// Gerçek UDP taraması: yalnız birkaç port yanıt verir.
+		// Ağ içinde TCP taraması sayılır; internete giden yanıtsız UDP (telefon, oyun) sayılmaz.
+		if i < 30 {
+			add(in, model.Log{Type: "traffic", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.22"), DstIP: ip("10.0.0.40"), DstPort: uint16(100 + i)})
+		}
 		scan := model.Log{Type: "traffic", Action: "accept", Proto: 17, SrcIP: ip("10.0.0.21"), DstIP: ip("45.0.0.2"), DstPort: uint16(100 + i)}
 		if i < 3 {
 			scan.RcvdByte = 1000
@@ -65,7 +72,7 @@ func TestAnomalyQueries(t *testing.T) {
 	}
 	r := NewReader(conn)
 
-	if g, err := r.PortScans(ctx, from, to, 20); err != nil || len(g) != 2 || g[0].Src != "10.0.0.21" || g[0].Distinct != 37 || g[1].Src != "1.2.3.4" || g[1].Target != "10.0.0.1" || g[1].Distinct != 25 {
+	if g, err := r.PortScans(ctx, from, to, 20); err != nil || len(g) != 2 || g[0].Src != "10.0.0.22" || g[0].Distinct != 30 || g[1].Src != "1.2.3.4" || g[1].Target != "10.0.0.1" || g[1].Distinct != 25 || g[1].Open != 1 {
 		t.Errorf("PortScans: %+v %v", g, err)
 	}
 	if g, err := r.HostSweeps(ctx, from, to, 20); err != nil || len(g) != 1 || g[0].Src != "1.2.3.5" || g[0].Target != "445" {
@@ -86,13 +93,22 @@ func TestAnomalyQueries(t *testing.T) {
 	if g, err := r.NewCountries(ctx, base, from, to); err != nil || len(g) != 1 || g[0].Value != "Brazil" || g[0].Extra != "dst" {
 		t.Errorf("NewCountries: %+v %v", g, err)
 	}
-	if g, err := r.NewThreats(ctx, base, from, to); err != nil || len(g) != 1 || g[0].Value != "Yeni.Imza" || g[0].Extra != "critical" {
+	if g, err := r.NewThreats(ctx, base, from, to); err != nil || len(g) != 1 || g[0].Value != "Yeni.Imza" || g[0].Extra != "critical" || !g[0].Blocked {
 		t.Errorf("NewThreats: %+v %v", g, err)
 	}
 	if g, err := r.Resources(ctx, from, to); err != nil || len(g) != 1 || g[0].CPU != 90 || g[0].Mem != 33 {
 		t.Errorf("Resources: %+v %v", g, err)
 	}
-	if g, err := r.Uploads(ctx, base, from, to, 200); err != nil || len(g) != 1 || g[0].IP != "10.0.0.9" || g[0].Bytes != 300 || g[0].PastPeak != 40 {
+	// IP veritabanı yokken de gönderim bulunur, yalnız kurumu boş kalır.
+	if g, err := r.Uploads(ctx, base, from, to, 200); err != nil || len(g) != 1 || g[0].Bytes != 300 || g[0].Dst != "" {
+		t.Errorf("Uploads (sözlüksüz): %+v %v", g, err)
+	}
+	var db string
+	q1(t, ctx, conn, "SELECT currentDatabase()", &db)
+	if err := r.EnsureGeoDicts(ctx, db, testUser(), os.Getenv("CLICKHOUSE_PASSWORD")); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := r.Uploads(ctx, base, from, to, 200); err != nil || len(g) != 1 || g[0].IP != "10.0.0.9" || g[0].Bytes != 300 || g[0].PastPeak != 40 || g[0].Dst != "8.8.8.8" || g[0].Share != 1 || g[0].Channel != "web" || g[0].Others != 0 {
 		t.Errorf("Uploads: %+v %v", g, err)
 	}
 	if g, err := r.DeviceWindow(ctx, from, to); err != nil || len(g) != 1 || g[0].Blocked != 52 || g[0].Threat != 2 {
@@ -126,10 +142,10 @@ func TestAnomalyStore(t *testing.T) {
 	if g, ok, err := s.Get(ctx, "a1"); err != nil || !ok || g.Status != "dismissed" {
 		t.Errorf("Get: %+v %v %v", g, ok, err)
 	}
-	if l, err := s.Live(ctx, now.Add(-time.Hour)); err != nil || len(l) != 2 {
+	if l, err := s.Live(ctx, now.Add(-time.Hour), now.Add(time.Hour)); err != nil || len(l) != 2 {
 		t.Errorf("Live: %+v %v", l, err)
 	}
-	if l, err := s.Live(ctx, now.Add(time.Hour)); err != nil || len(l) != 1 {
+	if l, err := s.Live(ctx, now.Add(time.Hour), now.Add(time.Hour)); err != nil || len(l) != 1 {
 		t.Errorf("Live eski susturma: %+v %v", l, err)
 	}
 	if l, err := r.Anomalies(ctx, now.Add(-time.Minute), now.Add(time.Minute), []string{"FG2"}, 10); err != nil || len(l) != 1 || l[0].ID != "b1" {

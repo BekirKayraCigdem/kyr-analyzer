@@ -47,6 +47,8 @@ func TestSecuritySignals(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		add(in, model.Log{Type: "traffic", Action: "accept", Proto: 6, SrcIP: ip("10.0.0.9"), DstIP: ip(fmt.Sprintf("192.168.1.%d", i+1)), DstPort: uint16([]int{445, 3389}[i%2])})
 		add(in, model.Log{Type: "utm", Subtype: "dns", Action: "pass", SrcIP: ip("10.0.0.10"), DstIP: ip("8.8.8.8"), Extra: map[string]string{"qname": fmt.Sprintf("%s%d.x.Tunel.com", strings.Repeat("a", 45), i)}})
+		add(in, model.Log{Type: "utm", Subtype: "dns", Action: "pass", SrcIP: ip("10.0.0.11"), DstIP: ip("8.8.8.8"), Extra: map[string]string{"qname": strings.Repeat("1.0.", 16) + fmt.Sprintf("%d.8.b.d.0.1.0.0.2.ip6.arpa", i)}}) // ters DNS
+		add(in, model.Log{Type: "utm", Subtype: "dns", Action: "pass", SrcIP: ip("10.0.0.11"), DstIP: ip("8.8.8.8"), Extra: map[string]string{"qname": fmt.Sprintf("%s%d.avqs.mcafee.com", strings.Repeat("b", 45), i)}})
 		add(in, model.Log{Type: "utm", Subtype: "dns", Action: "pass", SrcIP: ip("10.0.0.10"), DstIP: ip("8.8.8.8"), Extra: map[string]string{"qname": fmt.Sprintf("w%d.google.com", i)}})
 	}
 	add(in, model.Log{Type: "event", Subtype: "system", Action: "Delete", User: "admin", Extra: map[string]string{"cfgpath": "system.admin", "cfgobj": "x"}})
@@ -57,6 +59,9 @@ func TestSecuritySignals(t *testing.T) {
 			add(ts, model.Log{Type: "traffic", Action: "close", Proto: 6, SrcIP: ip(src), DstIP: ip(dst), DstPort: 443})
 		}
 		conn("10.0.0.20", "5.5.5.5", at.Add(time.Duration(i%3)*time.Second))
+		if i%9 != 4 {
+			conn("10.0.0.20", "5.5.5.9", at.Add(time.Duration(i%5-2)*25*time.Second)) // oynak ve arada kaçıran C2
+		}
 		conn("10.0.0.20", "5.5.5.6", from.Add(time.Duration(i*i*11)*time.Second)) // düzensiz
 		conn("10.0.0.20", "5.5.5.7", at)                                          // eskiden bilinen
 		for _, s := range []string{"10.0.0.21", "10.0.0.22", "10.0.0.23"} {
@@ -103,7 +108,7 @@ func TestSecuritySignals(t *testing.T) {
 	g, err = r.ConfigChanges(ctx, from, to)
 	check("ConfigChanges", g, err, "system.admin>Delete 1/1/1")
 	g, err = r.Beacons(ctx, from, to, from.Add(-72*time.Hour))
-	if err != nil || len(g) != 1 || g[0].Target != "5.5.5.5" || g[0].Value < 295 || g[0].Value > 305 {
+	if err != nil || len(g) != 2 || g[0].Target != "5.5.5.5" || g[0].Value < 295 || g[0].Value > 305 || g[1].Target != "5.5.5.9" {
 		t.Errorf("Beacons: %+v %v", g, err)
 	}
 	g, err = r.WatchHits(ctx, from, to, []netip.Prefix{netip.MustParsePrefix("7.7.7.0/24"), netip.MustParsePrefix("5.5.5.6/32")}, []string{"kotu.com"})

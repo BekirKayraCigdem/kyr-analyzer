@@ -398,3 +398,53 @@ func (r *Reader) SlowUploads(ctx context.Context, day time.Time, minBytes uint64
 	})
 	return out, err
 }
+
+// uploadTargets gönderimlerin en çok veri giden kurumunu ve o kuruma başka kaç cihazın veri gönderdiğini ekler.
+func (r *Reader) uploadTargets(ctx context.Context, list []Upload, from, to time.Time, minBytes uint64) error {
+	at := map[string][]int{}
+	var srcs, keys []string
+	for i, u := range list {
+		at[u.Devid+"|"+u.IP] = append(at[u.Devid+"|"+u.IP], i)
+		srcs = append(srcs, u.IP)
+	}
+	key := make([]string, len(list))
+	err := r.scanAll(ctx, "gönderim hedefi", "SELECT toString(devid), "+ipText("srcip")+", argMax(key, n), argMax(dst, n), argMax(org, n), argMax(ch, n), max(n) / greatest(sum(n), 1) FROM ("+
+		"SELECT devid, srcip, key, "+ipText("argMax(dst, b)")+" AS dst, any(org) AS org, argMax(ch, b) AS ch, sum(b) AS n FROM ("+
+		"SELECT devid, srcip, dst, "+uploadChannel+" AS ch, "+uploadKey+" AS key, "+uploadOrg+" AS org, b FROM ("+
+		"SELECT devid, srcip, dstip AS dst, app, appcat, if(dstport <= 10000, dstport, 0) AS port, sum(sentdelta) AS b FROM logs WHERE "+uploadLive+" AND "+tsRange+" AND srcip IN (SELECT toIPv6(arrayJoin(?))) AND "+publicIP("dstip")+
+		" GROUP BY devid, srcip, dst, app, appcat, port)) GROUP BY devid, srcip, key) GROUP BY devid, srcip",
+		[]any{from.UnixMilli(), to.UnixMilli(), srcs}, func(scan func(...any) error) error {
+			var dev, ip, k string
+			var u Upload
+			if err := scan(&dev, &ip, &k, &u.Dst, &u.Org, &u.Channel, &u.Share); err != nil {
+				return err
+			}
+			for _, i := range at[dev+"|"+ip] {
+				list[i].Dst, list[i].Org, list[i].Channel, list[i].Share = u.Dst, u.Org, u.Channel, u.Share
+				key[i], keys = k, append(keys, k)
+			}
+			return nil
+		})
+	if err != nil || len(keys) == 0 {
+		return err
+	}
+	return r.scanAll(ctx, "gönderim hedefinin geçmişi", "SELECT key, groupUniqArray(50)("+ipText("src")+") FROM (SELECT "+uploadKey+" AS key, src, sum(b) AS n FROM (SELECT src, dst, sum(sent) AS b FROM uploads_1d WHERE "+
+		"day >= toDate(fromUnixTimestamp64Milli(?, 'UTC')) AND day < toDate(fromUnixTimestamp64Milli(?, 'UTC')) AND dst != toIPv6('::') GROUP BY src, dst) WHERE key IN (?) GROUP BY key, src HAVING n >= ?) GROUP BY key",
+		[]any{to.Add(-30 * 24 * time.Hour).UnixMilli(), to.UnixMilli(), keys, minBytes / 10}, func(scan func(...any) error) error {
+			var k string
+			var who []string
+			err := scan(&k, &who)
+			for i := range list {
+				if key[i] != k {
+					continue
+				}
+				list[i].Others = 0
+				for _, ip := range who {
+					if ip != list[i].IP {
+						list[i].Others++
+					}
+				}
+			}
+			return err
+		})
+}

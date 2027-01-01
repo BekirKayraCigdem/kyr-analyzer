@@ -37,7 +37,7 @@ describe("Hesap güvenliği", () => {
     setup();
     const r = await screen.findAllByTestId("account-row");
     expect(r).toHaveLength(3);
-    for (const x of ["Ali Yılmaz", "ali", "Yüksek · 72", "İki uzak ülkeden giriş", "Brezilya"]) expect(r[0]).toHaveTextContent(x);
+    for (const x of ["Ali Yılmaz", "ali", "Yüksek · 72", "İmkânsız seyahat", "Brezilya"]) expect(r[0]).toHaveTextContent(x);
     expect(r[1]).toHaveTextContent("Bulgu yok");
     expect(r[2]).toHaveTextContent("Yönetici");
   });

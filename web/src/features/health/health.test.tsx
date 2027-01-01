@@ -66,7 +66,7 @@ describe("Cihaz sağlığı", () => {
     expect(screen.getByRole("link", { name: /logları/i })).toHaveAttribute("href", expect.stringContaining("devid=Merkez"));
   });
 
-  it("cihaz süzgecine uyar", async () => {
+  it("cihaz filtresine uyar", async () => {
     const calls = setup({}, "/health?devid=Merkez");
     expect(await screen.findAllByTestId("health-row")).toHaveLength(1);
     expect(calls.filter((u) => /device-(health|perf)/.test(u)).every((u) => u.includes("devid=Merkez"))).toBe(true);

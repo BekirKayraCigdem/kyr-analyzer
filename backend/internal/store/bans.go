@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -136,6 +137,29 @@ func (r *Reader) Contacted(ctx context.Context, ips []string, from time.Time) (m
 		out[s] = true
 	}
 	return out, rows.Err()
+}
+
+// ContactedNets verilen /24 ağlarından, from'dan beri yerel cihazların izinli trafikle eriştiği ya da başarılı giriş
+// yapılmış olanlardır.
+func (r *Reader) ContactedNets(ctx context.Context, nets []string, from time.Time) (map[string]bool, error) {
+	out := map[string]bool{}
+	var set []string
+	for _, n := range nets {
+		if p, err := netip.ParsePrefix(n); err == nil && p.Addr().Is4() && p.Bits() == 24 {
+			set = append(set, "toIPv6('::ffff:"+p.Masked().Addr().String()+"')")
+		}
+	}
+	if len(set) == 0 {
+		return out, nil
+	}
+	at := func(col string) string { return "tupleElement(IPv6CIDRToRange(" + col + ", 120), 1)" }
+	in := " IN (" + strings.Join(set, ", ") + ")"
+	list, err := r.texts(ctx, "erişilen ağlar", "SELECT DISTINCT concat("+ipText(at("ip"))+", '/24') AS s FROM ips_1h WHERE side = 'dst' AND hour >= fromUnixTimestamp64Milli(?, 'UTC') AND action NOT IN "+blockedActions+" AND action != '' AND "+at("ip")+in+
+		" UNION DISTINCT SELECT DISTINCT concat("+ipText(at("src"))+", '/24') FROM logins_1h WHERE ok + web > 0 AND hour >= fromUnixTimestamp64Milli(?, 'UTC') AND "+at("src")+in, from.UnixMilli(), from.Add(-30*24*time.Hour).UnixMilli())
+	for _, n := range list {
+		out[n] = true
+	}
+	return out, err
 }
 
 // AdminSources from'dan beri başarılı yönetici girişi yapılan yerel adreslerdir.

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -28,6 +30,7 @@ const (
 	resolveAfter = 30 * time.Minute // koşul kaybolduktan sonra kapanma süresi
 	freshTTL     = 24 * time.Hour   // anlık bulgular (new_*, config_change) bu süre açık kalır
 	muteFor      = 7 * 24 * time.Hour
+	reopenFor    = 24 * time.Hour // bu sürede yinelenen bulgu yeni kayıt açmaz, kapanan kaydı sürdürür
 	backfillSpan = 72 * time.Hour
 	queryTimeout = 20 * time.Second
 	scanTimeout  = 2 * time.Minute
@@ -41,7 +44,7 @@ var ErrBusy = errors.New("scan already running")
 
 // Store motorun kayıt deposudur; *store.AnomalyStore uygular.
 type Store interface {
-	Live(ctx context.Context, since time.Time) ([]store.Anomaly, error)
+	Live(ctx context.Context, muted, resolved time.Time) ([]store.Anomaly, error)
 	Get(ctx context.Context, id string) (store.Anomaly, bool, error)
 	Empty(ctx context.Context) (bool, error)
 	Put(ctx context.Context, list ...store.Anomaly) error
@@ -71,6 +74,8 @@ type Engine struct {
 	now  func() time.Time
 	log  *slog.Logger
 
+	// Banned engel listesindeki ağlardır (nil: bilinmiyor). Run'dan önce atanır.
+	Banned func(context.Context) ([]netip.Prefix, error)
 	// Rules izleme listesi ve istisnaları okur (nil: yok). Run'dan önce atanır.
 	Rules func(context.Context) ([]store.SecurityItem, error)
 
@@ -194,6 +199,16 @@ func (e *Engine) scanAt(ctx context.Context, at time.Time) error {
 	if e.Intel != nil {
 		l.intel = e.Intel()
 	}
+	if e.Banned != nil {
+		nets, err := e.Banned(ctx)
+		if err != nil {
+			e.log.Warn("engel listesi okunamadı, taramalar süzülmedi", "err", err)
+		}
+		l.banned = func(ip string) bool {
+			a, err := netip.ParseAddr(ip)
+			return err == nil && slices.ContainsFunc(nets, func(p netip.Prefix) bool { return p.Contains(a.Unmap()) })
+		}
+	}
 	var found []Finding
 	failed := map[string]bool{}
 	var errs []error
@@ -210,7 +225,13 @@ func (e *Engine) scanAt(ctx context.Context, at time.Time) error {
 		}
 		found = append(found, f...)
 	}
-	if err := e.apply(ctx, at, collapse(found), failed, rules); err != nil {
+	found = collapse(found)
+	if e.now().Sub(at) < window { // geçmiş taramasında bugünün davranışı ölçü olmaz
+		if err := e.soften(ctx, found); err != nil {
+			e.log.Warn("alışılmış davranış okunamadı, önem düşürülmedi", "err", err)
+		}
+	}
+	if err := e.apply(ctx, at, found, failed, rules); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -227,14 +248,18 @@ func anomalyKey(a store.Anomaly) string { return a.Kind + "|" + a.Devid + "|" + 
 func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, failed map[string]bool, rules []store.SecurityItem) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	live, err := e.st.Live(ctx, at.Add(-muteFor))
+	live, err := e.st.Live(ctx, at.Add(-muteFor), at.Add(-reopenFor))
 	if err != nil {
 		return err
 	}
-	active, muted := map[string]store.Anomaly{}, map[string]bool{}
+	active, past, muted := map[string]store.Anomaly{}, map[string]store.Anomaly{}, map[string]bool{}
 	for _, a := range live {
 		if a.Status == Dismissed {
 			muted[anomalyKey(a)] = true
+		} else if a.Status == Resolved {
+			if p, ok := past[anomalyKey(a)]; !isFresh(a.Kind) && (!ok || a.LastSeen.After(p.LastSeen)) {
+				past[anomalyKey(a)] = a
+			}
 		} else {
 			active[anomalyKey(a)] = a
 		}
@@ -252,7 +277,7 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 			old := a.Details
 			// En kötü an saklanır: önem artınca ayrıntı da yenilenir, daha hafif bulgu ağırın ayrıntısını silemez.
 			if rf, ra := sevRank[f.Severity], sevRank[a.Severity]; rf > ra || rf == ra && f.Score >= a.Score {
-				a.Score, a.Observed, a.Expected, a.Details = f.Score, f.Observed, f.Expected, f.detailsJSON()
+				a.Score, a.Observed, a.Expected, a.Details = f.Score, f.Observed, f.Expected, withRepeats(f.detailsJSON(), repeatsOf(old))
 			}
 			if f.Kind == PasswordSpray {
 				a.Details = mergeAttackers(a.Details, old, f.detailsJSON(), at)
@@ -265,6 +290,13 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 			continue
 		}
 		if muted[k] {
+			continue
+		}
+		// Ağır bulgu yinelenirse yeni kayıt açılır: gereği yapılıp kapatılmış olayın içinde sessiz kalmamalıdır.
+		if a, ok := past[k]; ok && sevRank[f.Severity] <= sevRank[Medium] && sevRank[a.Severity] <= sevRank[Medium] { // ilk görülme ve not korunur
+			a.Status, a.LastSeen, a.Severity = Open, at, f.Severity
+			a.Score, a.Observed, a.Expected, a.Details = f.Score, f.Observed, f.Expected, withRepeats(f.detailsJSON(), repeatsOf(a.Details)+1)
+			put = append(put, a)
 			continue
 		}
 		put = append(put, store.Anomaly{ID: newID(), Kind: f.Kind, Devid: f.Devid, Entity: f.Entity, Severity: f.Severity, Status: Open,
@@ -285,6 +317,28 @@ func (e *Engine) apply(ctx context.Context, at time.Time, found []Finding, faile
 		put = append(put, a)
 	}
 	return e.st.Put(ctx, put...)
+}
+
+// repeatsOf kaydın kapandıktan sonra kaç kez yeniden başladığıdır.
+func repeatsOf(details string) int {
+	var d struct {
+		Repeats int `json:"repeats"`
+	}
+	_ = json.Unmarshal([]byte(details), &d)
+	return d.Repeats
+}
+
+func withRepeats(details string, n int) string {
+	var d map[string]any
+	if n == 0 || json.Unmarshal([]byte(details), &d) != nil || d == nil {
+		return details
+	}
+	d["repeats"] = n
+	b, err := json.Marshal(d)
+	if err != nil {
+		return details
+	}
+	return string(b)
 }
 
 // SetStatus kullanıcının durum ve not değişikliğini yazar.

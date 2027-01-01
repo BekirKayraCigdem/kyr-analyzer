@@ -95,6 +95,60 @@ func roleCovers(role string, a store.Anomaly) bool {
 	return false
 }
 
+// soften, her gün aynı işi yapan sunucunun (envanter, izleme, etki alanı) tarama bulgularını düşük öneme indirir.
+// Son gün belirgin arttıysa ya da cihazda ele geçirilme belirtisi varsa dokunmaz. Bulgu silinmez, listede kalır.
+func (e *Engine) soften(ctx context.Context, found []Finding) error {
+	now := e.now().UTC()
+	quiet := func(f Finding) bool {
+		return (f.Kind == Lateral || f.Kind == HostSweep || f.Kind == PortScan) && f.Severity != Low && isPrivate(f.Entity)
+	}
+	var hosts []string
+	for _, f := range found {
+		if quiet(f) && !slices.Contains(hosts, f.Entity) {
+			hosts = append(hosts, f.Entity)
+		}
+	}
+	if len(hosts) == 0 {
+		return nil
+	}
+	recent, err := e.src.Anomalies(ctx, now.Add(-suggestSpan), now.Add(time.Minute), nil, 5000)
+	if err != nil {
+		return err
+	}
+	bad := map[string]bool{}
+	for _, a := range recent {
+		if blockers[a.Kind] && a.Status != Dismissed && a.Severity != Low {
+			bad[a.Entity], bad[detailText(a, "source")], bad[detailText(a, "peer")] = true, true, true
+		}
+	}
+	for _, f := range found {
+		if blockers[f.Kind] && f.Severity != Low {
+			bad[f.Entity] = true
+			for _, k := range []string{"source", "peer"} {
+				if v, _ := f.Details[k].(string); v != "" {
+					bad[v] = true
+				}
+			}
+		}
+	}
+	hosts = slices.DeleteFunc(hosts, func(h string) bool { return bad[h] })
+	traits, err := e.traitsOf(ctx, hosts[:min(len(hosts), suggestHosts)], now)
+	if err != nil {
+		return err
+	}
+	for i, f := range found {
+		t, ok := traits[f.Entity]
+		if !ok || !quiet(f) || surged(t.Targets) {
+			continue
+		}
+		if role, _, _ := roleOf(t); role != "" && roleCovers(role, store.Anomaly{Kind: f.Kind, Details: f.detailsJSON()}) {
+			found[i].Severity = Low
+			found[i].Details["role"] = role
+		}
+	}
+	return nil
+}
+
 // Suggest son günlerin kayıtlarından, normal işini yaptığı anlaşılan sunucular için istisna önerir.
 func (e *Engine) Suggest(ctx context.Context) ([]Suggestion, error) {
 	now := e.now().UTC()

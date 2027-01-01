@@ -75,7 +75,7 @@ describe("Olaylar", () => {
     expect(text[1]).toMatch(/Log4Shell.*12 kayıt.*3 tanesi engellenmedi/);
     expect(screen.getByTestId("incident-history")).toHaveTextContent("Kapandı: Gereği yapıldı");
     expect(screen.getByTestId("incident-scope")).toHaveTextContent("Keşif");
-    fireEvent.click(within(tl).getByRole("button", { name: "Port taraması" }));
+    fireEvent.click(within(tl).getByRole("button", { name: "Port taraması (port scan)" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Port taraması");
   });
 
@@ -127,8 +127,8 @@ describe("Olaylar", () => {
     const box = await screen.findByTestId("incident-habits");
     const [a, b] = within(box).getAllByRole("listitem");
     expect(a).toHaveTextContent("Envanter ya da izleme sunucusu");
-    expect(a).toHaveTextContent("İşinin gereği olabilir: Ağ içinde yayılma belirtisi");
-    expect(a).toHaveTextContent("Bu davranış açıklamaz, inceleyin: Düzenli dış bağlantı");
+    expect(a).toHaveTextContent("İşinin gereği olabilir: Yanal hareket");
+    expect(a).toHaveTextContent("Bu davranış açıklamaz, inceleyin: C2 bağlantısı şüphesi");
     expect(a).not.toHaveTextContent("Son 24 saatte");
     expect(b).toHaveTextContent("Bilinen bir sunucu gibi davranmıyor");
     expect(b).toHaveTextContent("Son 24 saatte 7 cihaz yokladı, alışılandan çok fazla.");

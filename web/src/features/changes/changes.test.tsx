@@ -47,7 +47,7 @@ describe("Değişiklik geçmişi", () => {
     expect(screen.getByText("40")).toBeInTheDocument();
   });
 
-  it("süzgeçler ve imleç sorguya gider, CSV hepsini içerir", async () => {
+  it("filtreler ve imleç sorguya gider, CSV hepsini içerir", async () => {
     const calls = setup("/changes?devid=FG1");
     await screen.findAllByTestId("change-row");
     fireEvent.click(screen.getByRole("button", { name: "Daha eskileri göster" }));
@@ -67,11 +67,11 @@ describe("Değişiklik geçmişi", () => {
     expect(dl.mock.calls[0][1].trim().split("\r\n")).toHaveLength(6);
   });
 
-  it("tek nesneye süzülür ve süzgeç kaldırılır", async () => {
+  it("tek nesneye filtrelenir ve filtre kaldırılır", async () => {
     const calls = setup("/changes?path=firewall.policy&obj=7");
     await screen.findAllByTestId("change-row");
     expect(calls[0].searchParams.get("obj")).toBe("7");
-    fireEvent.click(screen.getByRole("button", { name: "Nesne süzgecini kaldır" }));
+    fireEvent.click(screen.getByRole("button", { name: "Nesne filtresini kaldır" }));
     await waitFor(() => expect(calls[calls.length - 1].searchParams.has("obj")).toBe(false));
   });
 

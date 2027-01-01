@@ -10,13 +10,13 @@ import { Field } from "../../components/ui/field";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../components/ui/sheet";
 import { Textarea } from "../../components/ui/textarea";
 import { toast } from "../../components/ui/toaster";
-import { useT } from "../../i18n";
+import { useT, type TKey } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
 import { formatDateTime, formatInt, formatMax1 } from "../../lib/format";
 import { countryFlag, countryName } from "../ip/country";
 import { IpLink } from "../ip/IpLink";
 import { BanButton } from "../bans/BanButton";
-import { ACCOUNT_KINDS, banTargets, expectedLabel, formatObserved, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, UPLOAD_KINDS, type Anomaly, type AnomalyStatus } from "./anomaly";
+import { ACCOUNT_KINDS, banTargets, expectedLabel, formatObserved, kindFull, kindText, kindTitle, logsUrl, splitHost, statusKey, subject, UPLOAD_KINDS, type Anomaly, type AnomalyStatus } from "./anomaly";
 import { channelKey, type Channel } from "../uploads/uploads";
 import { BlockScript } from "./BlockScript";
 import { tacticKey, techniqueOf, techniqueUrl } from "./mitre";
@@ -79,7 +79,7 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           <SeverityBadge level={item.severity} />
           <Badge>{t(statusKey(item.status))}</Badge>
         </div>
-        <SheetTitle>{kindTitle(item.kind, t)}</SheetTitle>
+        <SheetTitle>{kindFull(item.kind, t)}</SheetTitle>
         <SheetDescription>{kindText(item.kind, "why", t)}</SheetDescription>
         <dl className="m-0">
           {on && <Row label={t("anom.subject")}>{item.kind === "password_spray" ? on : <IpLink ip={splitHost(on).ip} />}{splitHost(on).port && <span className="num">:{splitHost(on).port}</span>}</Row>}
@@ -107,14 +107,18 @@ export function AnomalySheet({ item, device, isAdmin, onClose }: { item: Anomaly
           {d.actions && <Row label={t("anom.actions")}>{d.actions}</Row>}
           {d.passed !== undefined && <Row label={t("ent.passed")}><span className="num">{formatInt(d.passed)}</span></Row>}
           {!!d.attempts && <Row label={t("anom.attempts")}><span className="num">{formatInt(d.attempts)}</span></Row>}
+          {!!d.open && <Row label={t("anom.openPorts")}><strong className="num">{formatInt(d.open)}</strong></Row>}
+          {!!d.repeats && <Row label={t("anom.repeats")}><span className="num">{t("anom.repeatsN", { n: d.repeats })}</span></Row>}
+          {d.role && <Row label={t("anom.role")}>{t(`sug.role.${d.role}` as TKey)}</Row>}
+          {item.kind === "upload_spike" && !!d.others && <Row label={t("anom.others")}><span className="num">{formatInt(d.others)}</span></Row>}
           {d.users && <Row label={t(item.kind === "config_change" ? "anom.changedBy" : item.kind === "new_upload_dest" ? "uploads.col.users" : "anom.users")}>{d.users}</Row>}
           {!!d.sources && <Row label={t("anom.sources")}><span className="num">{formatInt(d.sources)}</span></Row>}
-          {d.ips && <Row label={t("anom.topSources")}>{d.ips.split(", ").map((ip) => <div key={ip}><IpLink ip={ip} /></div>)}</Row>}
+          {d.ips && <Row label={t(item.kind === "outbreak" ? "anom.hosts" : "anom.topSources")}>{d.ips.split(", ").map((ip) => <div key={ip}><IpLink ip={ip} /></div>)}</Row>}
           {d.countries && <Row label={t("anom.countries")}>{d.countries.split(", ").map((c) => countryName(c)).join(", ")}</Row>}
           {!!d.names && <Row label={t("anom.names")}><span className="num">{formatInt(d.names)}</span></Row>}
           {d.accounts && <Row label={t("anom.realAccounts")}><strong>{d.accounts}</strong></Row>}
           {d.entered && <Row label={t("anom.entered")}><Badge variant="danger">{d.entered}</Badge>{d.peer && <> · <IpLink ip={d.peer} /></>}</Row>}
-          {d.success && !d.entered && <Row label={t("anom.success")}><Badge variant="danger">{t("anom.successYes")}</Badge></Row>}
+          {d.success && !d.entered && <Row label={t("anom.success")}><Badge variant="danger">{t("anom.successYes")}</Badge>{d.known_source && <div className="text-xs text-muted">{t("anom.knownSource")}</div>}</Row>}
           {tech && (
             <Row label="MITRE ATT&CK">
               <a href={techniqueUrl(tech.id)} target="_blank" rel="noreferrer" className="text-accent-text">{tech.id}</a> {tech.name}

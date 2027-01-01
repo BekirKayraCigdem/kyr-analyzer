@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BansPage } from "./BansPage";
+import { reasonTitle } from "./reason";
 import { connectorCli, type BanState } from "./bans";
 import { tr } from "../../i18n/tr";
 import { DirectoryTab } from "../settings/DirectoryTab";
@@ -14,7 +15,7 @@ const STATE: BanState = {
   history: [{ ...ban, id: "b3", ip: "4.4.4.4", active: false, released_by: "ali", released_at: NOW }],
   candidates: [{ ip: "8.8.8.8", host: "", scope: "public", kind: "port_scan", severity: "medium", devid: "FG1", why: "contacted", last: NOW, incident: "i7", incident_number: 7 }, { ip: "10.0.0.2", host: "dc1", scope: "public", kind: "port_scan", severity: "high", devid: "FG1", why: "protected", last: NOW, incident: "", incident_number: 0 }],
   kinds: { public: ["port_scan", "brute_force"], local: ["lateral_movement"] },
-  config: { public: { enabled: true, min_severity: "medium", kinds: ["port_scan"] }, local: { enabled: false, min_severity: "high", kinds: [] }, steps: [1, 24, 0], allow: [], include_watch: false, incidents: true, attacks: true },
+  config: { public: { enabled: true, min_severity: "medium", kinds: ["port_scan"] }, local: { enabled: false, min_severity: "high", kinds: [] }, steps: [1, 24, 0], allow: [], include_watch: false, incidents: true, attacks: true, networks: true, intel: true },
   feed: { user: "fortigate", ready: false, pulls: {} },
 };
 const DIR = { config: { enabled: true, domain: "corp.local", servers: [], tls: "ldaps", skip_verify: false, ca: "", base_dn: "", user: "kyr", password: "", dns_enabled: false, dns_servers: [], hours: 6, password_set: true }, status: { running: false, last_try: 0, last_sync: 0, error: "", users: 0, hosts: 0 } };
@@ -45,7 +46,12 @@ function setup(el: React.ReactNode, url = "/", role = "yonetici") {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Engelleme", () => {
-  it("dış ve yerel adresleri ayırır, bekleyeni süreyle engeller", async () => {
+  it("türden bağımsız kuralların nedenini yazar", () => {
+    const t = (k: string) => k;
+    expect(["network", "intel", "attacks"].map((k) => reasonTitle(k, t))).toEqual(["bans.by.network", "bans.by.intel", "bans.by.attacks"]);
+  });
+
+  it("dış ve iç adresleri ayırır, bekleyeni süreyle engeller", async () => {
     const calls = setup(<BansPage />);
     const pub = await screen.findByTestId("bans-public");
     expect(await within(pub).findByText("5.5.5.5")).toBeInTheDocument();

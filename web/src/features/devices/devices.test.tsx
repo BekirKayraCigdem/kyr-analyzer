@@ -71,7 +71,7 @@ describe("Cihazlar", () => {
     expect(new URL(screen.getByTestId("loc").textContent!, "http://x").searchParams.getAll("devid")).toEqual(["A"]);
   });
 
-  it("zaman ilerleyince sessiz rozeti kendiliğinden çıkar", async () => {
+  it("zaman ilerleyince sessiz rozeti otomatik olarak çıkar", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     setup(() => [dev("A", 4 * 60000 + 50000)]);
     const row = (await screen.findByText("fw-A", { selector: "td strong" })).closest("tr")!;

@@ -42,7 +42,7 @@ PAN-OS 10.0 ve üstü birçok log türünde zamanı saat dilimiyle birlikte gön
 
 ## Alanların karşılığı
 
-Palo Alto kayıtları panelde FortiGate terimlerine çevrilir, böylece süzgeçler, raporlar ve kurallar iki markada aynı çalışır. Özgün değerler log ayrıntısında `pan_` ile başlayan alanlarda, satırın tamamı ham kayıtta durur.
+Palo Alto kayıtları panelde FortiGate terimlerine çevrilir, böylece filtreler, raporlar ve kurallar iki markada aynı çalışır. Özgün değerler log ayrıntısında `pan_` ile başlayan alanlarda, satırın tamamı ham kayıtta durur.
 
 | Palo Alto | Panelde |
 |---|---|

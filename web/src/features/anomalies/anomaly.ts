@@ -13,7 +13,7 @@ export type Anomaly = {
   score: number;
   observed: number;
   expected: number;
-  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; peers?: string; lists?: string; direction?: string; from_cc?: string; cc?: string; known?: string; km?: number; hour?: number; org?: string; channel?: string; app?: string; sources?: number; names?: number; countries?: string; ips?: string; accounts?: string; entered?: string };
+  details: { ratio?: number; samples?: number; target?: string; attempts?: number; targets?: number; users?: string; success?: boolean; value?: string; extra?: string; source?: string; passed?: number; ports?: string; domain?: string; actions?: string; interval?: number; peer?: string; peers?: string; lists?: string; direction?: string; from_cc?: string; cc?: string; known?: string; km?: number; hour?: number; org?: string; channel?: string; app?: string; sources?: number; names?: number; countries?: string; ips?: string; accounts?: string; entered?: string; open?: number; repeats?: number; role?: string; known_source?: boolean; others?: number };
   note: string;
   updated_by: string;
   first_seen: number;
@@ -27,6 +27,12 @@ export const isActive = (a: Pick<Anomaly, "status">) => a.status === "open" || a
 
 const known = (k: string): k is TKey => k in tr;
 export const kindTitle = (kind: string, t: T): string => (known(`anom.k.${kind}`) ? t(`anom.k.${kind}` as TKey) : kind);
+// Türkçe adın yanında yerleşik İngilizce terim: "Yanal hareket (lateral movement)".
+export const kindFull = (kind: string, t: T): string => {
+  const k = `anom.k.${kind}.term`;
+  const term = known(k) ? t(k) : "";
+  return term && term.toLowerCase() !== kindTitle(kind, t).toLowerCase() ? `${kindTitle(kind, t)} (${term})` : kindTitle(kind, t);
+};
 export const kindText = (kind: string, part: "why" | "do", t: T): string => {
   const k = `anom.k.${kind}.${part}`;
   return known(k) ? t(k) : "";
@@ -36,7 +42,7 @@ export const UPLOAD_KINDS = new Set(["upload_spike", "new_upload_dest", "slow_up
 // Bulgunun suçladığı, engellenebilecek adresler; yalnız hedef alınan sunucu ve gezgin çalışan sayılmaz.
 export function banTargets(a: Anomaly): string[] {
   const d = a.details;
-  if (a.kind === "new_exposure" || ACCOUNT_KINDS.has(a.kind)) return [];
+  if (a.kind === "new_exposure" || a.kind === "outbreak" || ACCOUNT_KINDS.has(a.kind)) return [];
   if (a.kind === "threat_passed") return d.source ? [d.source] : [];
   if (a.kind === "beacon") return d.target ? [d.target] : [];
   if (a.kind === "password_spray") return [...(d.peer ? [d.peer] : []), ...(d.ips ? d.ips.split(", ") : [])];
@@ -56,13 +62,13 @@ export function subject(kind: string, entity: string): string {
 
 // Tüm bulgu türleri (istisna formu ve süzgeçler için).
 export const KINDS = [
-  "compromised_host", "threat_passed", "intel_contact", "intel_inbound", "watchlist_hit", "beacon", "lateral_movement", "dns_tunnel", "config_change", "password_spray", "brute_force", "port_scan", "host_sweep",
+  "compromised_host", "threat_passed", "intel_contact", "intel_inbound", "watchlist_hit", "beacon", "lateral_movement", "dns_tunnel", "config_change", "password_spray", "brute_force", "service_brute", "outbreak", "port_scan", "host_sweep",
   "upload_spike", "new_upload_dest", "slow_upload", "impossible_travel", "new_login_country", "odd_hour_login", "new_admin_source", "new_exposure", "new_threat", "new_country", "deny_spike", "threat_spike", "log_spike", "log_drop", "resource_high",
 ] as const;
 
 // Karşılaştırma değeri olmayan (tek başına anlamlı) türler.
 const NO_BASE = new Set(["new_upload_dest", "new_exposure", "impossible_travel", "new_login_country", "odd_hour_login", "new_admin_source", "new_country", "new_threat", "compromised_host", "threat_passed", "beacon", "config_change", "watchlist_hit", "intel_contact", "intel_inbound"]);
-const THRESHOLD = new Set(["port_scan", "host_sweep", "password_spray", "brute_force", "lateral_movement", "dns_tunnel"]);
+const THRESHOLD = new Set(["port_scan", "host_sweep", "password_spray", "brute_force", "service_brute", "outbreak", "lateral_movement", "dns_tunnel"]);
 
 // Gözlenen değerin yanındaki karşılaştırmanın anlamı türe göre değişir.
 export function expectedLabel(kind: string): TKey | null {
@@ -104,6 +110,7 @@ export function logsUrl(a: Anomaly, now: number): string {
       p.set("tab", "system");
       break;
     case "port_scan":
+    case "service_brute":
       eq("srcip", a.entity);
       eq("dstip", a.details.target ?? "");
       break;
@@ -156,6 +163,7 @@ export function logsUrl(a: Anomaly, now: number): string {
     case "brute_force":
     case "new_admin_source":
     case "new_threat":
+    case "outbreak":
     case "threat_passed":
     case "config_change":
     case "watchlist_hit":

@@ -27,7 +27,7 @@ import { formatAgo, formatDateTime } from "../../lib/format";
 import { SEVERITY_VAR } from "../../lib/severity";
 import { useNow } from "../../lib/useNow";
 import { useHostName } from "../ip/HostNames";
-import { expectedLabel, formatObserved, isActive, kindTitle, statusKey, subject, type AnomalyList } from "./anomaly";
+import { expectedLabel, formatObserved, isActive, kindFull, statusKey, subject, type AnomalyList } from "./anomaly";
 import { AnomalySheet } from "./AnomalySheet";
 import { Entities } from "./Entities";
 import { TACTICS, tacticKey, techniqueOf, type Tactic } from "./mitre";
@@ -83,7 +83,7 @@ export function AnomaliesPage() {
   const rows = inView.filter(
     (a) =>
       (!tactic || techniqueOf(a.kind)?.tactic === tactic) &&
-      (!needle || [kindTitle(a.kind, t), a.entity, hostName(a.entity), devName(a.devid), techniqueOf(a.kind)?.id ?? "", a.note].some((x) => x.toLocaleLowerCase(lang).includes(needle))),
+      (!needle || [kindFull(a.kind, t), a.entity, hostName(a.entity), devName(a.devid), techniqueOf(a.kind)?.id ?? "", a.note].some((x) => x.toLocaleLowerCase(lang).includes(needle))),
   ).sort((a, b) => (view === "active" ? (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0) : 0) || b.last_seen - a.last_seen); // açık işte ağır olan üstte
   const filtered = tactic !== null || needle !== "";
   const level = riskLevel(data?.risk ?? 0);
@@ -200,7 +200,7 @@ export function AnomaliesPage() {
                               setSelected(a.id);
                             }}
                           >
-                            {kindTitle(a.kind, t)}
+                            {kindFull(a.kind, t)}
                           </button>
                           <div className="text-xs text-muted">{[on, on && hostName(on), devName(a.devid)].filter(Boolean).join(" · ")}</div>
                         </TableCell>

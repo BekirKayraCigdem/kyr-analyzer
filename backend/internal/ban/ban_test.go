@@ -26,6 +26,15 @@ type mem struct {
 	inc   []store.Incident
 	hits  []store.AttackSource
 	err   error
+	fails []store.LoginFail
+	used  map[string]bool
+}
+
+func (m *mem) LoginFails(context.Context, time.Time, time.Time, int) ([]store.LoginFail, error) {
+	return m.fails, nil
+}
+func (m *mem) ContactedNets(context.Context, []string, time.Time) (map[string]bool, error) {
+	return m.used, nil
 }
 
 func (m *mem) List(context.Context, time.Time) ([]store.Ban, error) {
@@ -170,7 +179,10 @@ func TestPasswordSpray(t *testing.T) {
 	f.known = map[string]bool{"6.6.6.6": true}
 	at := func(ago time.Duration) int64 { return f.now.Add(-ago).Unix() }
 	f.see(anomaly.PasswordSpray, anomaly.Medium, "vpn", fmt.Sprintf(`{"attackers":{"5.5.5.5":%d,"6.6.6.6":%d,"7.7.7.7":%d,"10.0.0.9":%d}}`, at(time.Minute), at(time.Minute), at(3*time.Hour), at(time.Minute)))
-	f.apply(t, 0) // yönetici seçmeden engellenmez
+	f.config(t, func(c *Config) {
+		c.Public.Kinds = slices.DeleteFunc(c.Public.Kinds, func(k string) bool { return k == anomaly.PasswordSpray })
+	})
+	f.apply(t, 0) // yönetici kapattıysa engellenmez
 	why := func() map[string]string {
 		t.Helper()
 		_, wait, err := f.e.State(context.Background())

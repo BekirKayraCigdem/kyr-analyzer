@@ -49,7 +49,7 @@ describe("country", () => {
   it("countryName/countryFlag", () => {
     expect(countryName("DE")).toBe("Almanya");
     expect(countryFlag("DE")).toBe("🇩🇪");
-    expect(countryName("XL")).toBe("Yerel ağ");
+    expect(countryName("XL")).toBe("İç ağ");
     expect(countryFlag("XL")).toBe("");
     expect(countryName("")).toBe("Bilinmiyor");
   });
@@ -66,9 +66,9 @@ describe("IP kartı", () => {
     expect(screen.getByText("AbuseIPDB'de aç ↗")).toBeInTheDocument();
   });
 
-  it("private ip shows Yerel ağ and no AbuseIPDB link", async () => {
+  it("private ip shows İç ağ and no AbuseIPDB link", async () => {
     setup(info({ ip: "185.1.2.3", scope: "private", country_code: "XL", asn: 0, org: "", city: "", region: "" }), "/?ip=185.1.2.3");
-    expect((await screen.findAllByText("Yerel ağ")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("İç ağ")).length).toBeGreaterThan(0);
     expect(screen.queryByText("AbuseIPDB'de aç ↗")).toBeNull();
   });
 

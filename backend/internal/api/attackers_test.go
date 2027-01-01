@@ -100,3 +100,10 @@ func TestAttackersAPI(t *testing.T) {
 		}
 	}
 }
+
+func (f *fakeStore) LoginFails(context.Context, time.Time, time.Time, int) ([]store.LoginFail, error) {
+	return nil, nil
+}
+func (f *fakeStore) ContactedNets(context.Context, []string, time.Time) (map[string]bool, error) {
+	return nil, nil
+}

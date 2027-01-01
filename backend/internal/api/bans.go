@@ -62,10 +62,12 @@ type banConfigJSON struct {
 	IncludeWatch bool      `json:"include_watch"`
 	Incidents    bool      `json:"incidents"`
 	Attacks      bool      `json:"attacks"`
+	Networks     bool      `json:"networks"`
+	Intel        bool      `json:"intel"`
 }
 
 func banConfig(c ban.Config) banConfigJSON {
-	return banConfigJSON{c.Public, c.Local, c.Steps, c.Allow, c.IncludeWatch, c.Incidents, c.Attacks}
+	return banConfigJSON{c.Public, c.Local, c.Steps, c.Allow, c.IncludeWatch, c.Incidents, c.Attacks, c.Networks, c.Intel}
 }
 
 func (s *server) bansReady(w http.ResponseWriter) bool {
@@ -220,11 +222,11 @@ func (s *server) banSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := ban.Defaults()
-	body := banConfigJSON{Incidents: d.Incidents, Attacks: d.Attacks} // eski istemci bu alanları göndermez
+	body := banConfigJSON{Incidents: d.Incidents, Attacks: d.Attacks, Networks: d.Networks, Intel: d.Intel} // eski istemci bu alanları göndermez
 	if !decodeLimit(w, r, &body, maxConfigBody) {
 		return
 	}
-	n := ban.Config{Public: body.Public, Local: body.Local, Steps: body.Steps, Allow: body.Allow, IncludeWatch: body.IncludeWatch, Incidents: body.Incidents, Attacks: body.Attacks}
+	n := ban.Config{Public: body.Public, Local: body.Local, Steps: body.Steps, Allow: body.Allow, IncludeWatch: body.IncludeWatch, Incidents: body.Incidents, Attacks: body.Attacks, Networks: body.Networks, Intel: body.Intel}
 	if err := n.Normalize(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

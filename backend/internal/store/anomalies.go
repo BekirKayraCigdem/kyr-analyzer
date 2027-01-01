@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -70,10 +72,12 @@ type AnomalyStore struct {
 // NewAnomalyStore yazma yetkili bağlantıdan depo üretir.
 func NewAnomalyStore(conn driver.Conn) *AnomalyStore { return &AnomalyStore{conn: conn} }
 
-// Live motorun izlediği kayıtlardır: açık/üstlenilmiş olanların tümü ve since'ten yeni susturulmuş (dismissed) olanlar.
-func (s *AnomalyStore) Live(ctx context.Context, since time.Time) ([]Anomaly, error) {
+// Live motorun izlediği kayıtlardır: açık/üstlenilmiş olanların tümü, muted'dan yeni susturulmuş (dismissed) olanlar
+// ve resolved'dan sonra görülüp kendiliğinden kapanmış olanlar.
+func (s *AnomalyStore) Live(ctx context.Context, muted, resolved time.Time) ([]Anomaly, error) {
 	rows, err := s.conn.Query(ctx, "SELECT "+anomalyCols+` FROM anomalies FINAL
-		WHERE status IN ('open', 'ack') OR (status = 'dismissed' AND updated_at >= fromUnixTimestamp64Milli(?, 'UTC'))`, since.UnixMilli())
+		WHERE status IN ('open', 'ack') OR (status = 'dismissed' AND updated_at >= fromUnixTimestamp64Milli(?, 'UTC'))
+		OR (status = 'resolved' AND updated_by = '' AND last_seen >= fromUnixTimestamp64Milli(?, 'UTC'))`, muted.UnixMilli(), resolved.UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("etkin anomaliler: %w", err)
 	}
@@ -172,6 +176,10 @@ func (r *Reader) deviceCounts(ctx context.Context, sel, table, col string, from,
 type Upload struct {
 	Devid, IP       string
 	Bytes, PastPeak uint64
+	// Dst en çok veri giden hedef, Share onun payıdır (0-1); Others aynı kuruma son 30 günde veri gönderen başka cihaz.
+	Dst, Org, Channel string
+	Share             float64
+	Others            uint64
 }
 
 const tsRange = "ts >= fromUnixTimestamp64Milli(?, 'UTC') AND ts < fromUnixTimestamp64Milli(?, 'UTC')"
@@ -207,27 +215,36 @@ func (r *Reader) Uploads(ctx context.Context, baseFrom, from, to time.Time, minB
 		u.IP = ipString(ip)
 		out = append(out, u)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil || len(out) == 0 {
+		return out, err
+	}
+	// Kurum bilgisi yalnız önemi düşürür. IP veritabanı hazır değilse gönderim yine bildirilir.
+	if err := r.uploadTargets(ctx, out, from, to, minBytes); err != nil {
+		slog.Warn("gönderim hedefi bulunamadı", "error", err)
+	}
+	return out, nil
 }
 
 // Scan bir kaynağın port taraması ya da ağ süpürmesidir. Target: hedef IP (tarama) veya hedef port (süpürme).
+// Open: engellenmeyip yanıt veren TCP portu sayısı.
 type Scan struct {
-	Devid, Src, Target string
-	Distinct, Attempts uint64
+	Devid, Src, Target       string
+	Distinct, Attempts, Open uint64
 }
 
 // PortScans tek hedefte en az min farklı (32768 altı) port deneyen kaynaklardır. Yanıt veren UDP portları
-// sayılmaz: telefon uygulamaları aynı video ya da görüşme sunucusuna onlarca UDP portundan bağlanır.
-// Aynı portun yanıtsız ara kaydı da olabileceği için kayıt değil port düşülür.
+// sayılmaz, yerel cihazın internete giden UDP'sine hiç bakılmaz: telefon ve oyun uygulamaları aynı görüşme
+// sunucusunun onlarca UDP portunu yoklar, çoğu yanıtsız kalır. Aynı portun yanıtsız ara kaydı da olabileceği
+// için kayıt değil port düşülür.
 func (r *Reader) PortScans(ctx context.Context, from, to time.Time, min int) ([]Scan, error) {
-	return r.scans(ctx, `SELECT devid, srcip, dstip, toUInt64(uniqExact(proto, dstport) - uniqExactIf(dstport, proto = 17 AND rcvdbyte > 200)) AS n, count() FROM logs
-		WHERE type = 'traffic' AND proto IN (6, 17) AND dstport > 0 AND dstport < 32768 AND `+tsRange+`
+	return r.scans(ctx, `SELECT devid, srcip, dstip, toUInt64(uniqExact(proto, dstport) - uniqExactIf(dstport, proto = 17 AND rcvdbyte > 200)) AS n, count(), uniqExactIf(dstport, proto = 6 AND rcvdbyte > 200 AND action NOT IN `+blockedActions+`) FROM logs
+		WHERE type = 'traffic' AND (proto = 6 OR proto = 17 AND NOT (`+privateIP("srcip")+` AND `+publicIP("dstip")+`)) AND dstport > 0 AND dstport < 32768 AND `+tsRange+`
 		GROUP BY devid, srcip, dstip HAVING n >= ? ORDER BY n DESC LIMIT 50`, from, to, min, true)
 }
 
 // HostSweeps aynı hedef portta en az min farklı adrese engellenen bağlantı deneyen kaynaklardır.
 func (r *Reader) HostSweeps(ctx context.Context, from, to time.Time, min int) ([]Scan, error) {
-	return r.scans(ctx, `SELECT devid, srcip, dstport, uniqExact(dstip) AS n, count() FROM logs
+	return r.scans(ctx, `SELECT devid, srcip, dstport, uniqExact(dstip) AS n, count(), toUInt64(0) FROM logs
 		WHERE type = 'traffic' AND proto IN (6, 17) AND dstport > 0 AND action IN `+blockedActions+` AND `+tsRange+`
 		GROUP BY devid, srcip, dstport HAVING n >= ? ORDER BY n DESC LIMIT 50`, from, to, min, false)
 }
@@ -247,7 +264,7 @@ func (r *Reader) scans(ctx context.Context, sql string, from, to time.Time, min 
 		if targetIP {
 			target = &dst
 		}
-		if err := rows.Scan(&s.Devid, &src, target, &s.Distinct, &s.Attempts); err != nil {
+		if err := rows.Scan(&s.Devid, &src, target, &s.Distinct, &s.Attempts, &s.Open); err != nil {
 			return nil, err
 		}
 		s.Src, s.Target = ipString(src), fmt.Sprint(port)
@@ -273,13 +290,14 @@ type LoginFail struct {
 	Devid, Src      string
 	Fails           uint64
 	Users           []string
-	SuccessfulAfter bool // ilk başarısız denemeden sonra başarılı giriş var
+	SuccessfulAfter bool      // ilk başarısız denemeden sonra başarılı giriş var
+	Last            time.Time // son hatalı deneme
 }
 
 // LoginFails en az min başarısız girişi olan kaynaklardır.
 func (r *Reader) LoginFails(ctx context.Context, from, to time.Time, min int) ([]LoginFail, error) {
 	rows, err := r.conn.Query(ctx, "SELECT devid, "+loginSource+" AS src, countIf("+loginFail+") AS n, groupUniqArrayIf(5)(user, "+loginFail+" AND user != ''), "+
-		"maxIf(toUnixTimestamp64Milli(ts), "+loginOK+") > minIf(toUnixTimestamp64Milli(ts), "+loginFail+") AS okAfter "+
+		"maxIf(toUnixTimestamp64Milli(ts), "+loginOK+") > minIf(toUnixTimestamp64Milli(ts), "+loginFail+") AS okAfter, maxIf(ts, "+loginFail+") "+
 		"FROM logs WHERE type = 'event' AND "+tsRange+" AND src != '' GROUP BY devid, src HAVING n >= ? ORDER BY n DESC LIMIT 50", from.UnixMilli(), to.UnixMilli(), min)
 	if err != nil {
 		return nil, fmt.Errorf("giriş sorgusu: %w", err)
@@ -289,10 +307,10 @@ func (r *Reader) LoginFails(ctx context.Context, from, to time.Time, min int) ([
 	for rows.Next() {
 		var l LoginFail
 		var ok uint8
-		if err := rows.Scan(&l.Devid, &l.Src, &l.Fails, &l.Users, &ok); err != nil {
+		if err := rows.Scan(&l.Devid, &l.Src, &l.Fails, &l.Users, &ok, &l.Last); err != nil {
 			return nil, err
 		}
-		l.SuccessfulAfter = ok == 1
+		l.SuccessfulAfter, l.Last = ok == 1, l.Last.UTC()
 		out = append(out, l)
 	}
 	return out, rows.Err()
@@ -302,6 +320,7 @@ func (r *Reader) LoginFails(ctx context.Context, from, to time.Time, min int) ([
 type Fresh struct {
 	Devid, Value, Extra string
 	Count               uint64
+	Blocked             bool // yalnız NewThreats: kayıtların hepsi engellendi
 }
 
 func (r *Reader) fresh(ctx context.Context, what, sql string, args ...any) ([]Fresh, error) {
@@ -344,10 +363,14 @@ func (r *Reader) NewCountries(ctx context.Context, baseFrom, from, to time.Time)
 // NewThreats ilk kez görülen yüksek/kritik önemdeki tehdit imzalarıdır (Extra: önem).
 func (r *Reader) NewThreats(ctx context.Context, baseFrom, from, to time.Time) ([]Fresh, error) {
 	sig := threatDims["signature"].rawExpr
-	return r.fresh(ctx, "yeni tehditler", "SELECT devid, "+sig+" AS s, toString(any(severity)), count() AS n FROM logs WHERE type = 'utm' AND severity IN ('high', 'critical') AND "+tsRange+
+	list, err := r.fresh(ctx, "yeni tehditler", "SELECT devid, "+sig+" AS s, concat(if(countIf(severity = 'critical') > 0, 'critical', 'high'), if(countIf(action NOT IN "+blockedActions+") = 0, ' blocked', '')), count() AS n FROM logs WHERE type = 'utm' AND severity IN ('high', 'critical') AND "+tsRange+
 		" AND s != '' AND (devid, s) NOT IN (SELECT devid, signature FROM threats_1h WHERE hour >= fromUnixTimestamp64Milli(?, 'UTC') AND hour < toStartOfHour(fromUnixTimestamp64Milli(?, 'UTC')))"+
 		" GROUP BY devid, s ORDER BY n DESC LIMIT 50",
 		from.UnixMilli(), to.UnixMilli(), baseFrom.UnixMilli(), from.UnixMilli())
+	for i := range list {
+		list[i].Extra, list[i].Blocked = strings.CutSuffix(list[i].Extra, " blocked")
+	}
+	return list, err
 }
 
 // Resource bir cihazın penceredeki ortalama CPU ve bellek yüzdesidir (perf-stats olayları).

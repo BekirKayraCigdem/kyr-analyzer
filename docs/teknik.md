@@ -143,12 +143,12 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Oturum (çerez `kyr_session`) |
 | `GET /api/stats/summary`, `/api/stats/timeseries`, `/api/stats/top` | Genel bakış istatistikleri |
 | `GET /api/threats/top` | Tehdit top-N. Tehdit = `type='utm'`, izin verilen web, DNS ve uygulama kayıtları (sıradan gezinti) hariç |
-| `GET /api/threats/countries` | Saldırı ve engellenen bağlantıların GeoIP ülkeleri: `{"data":{"src":[{"cc","events","blocked"}],"dst":[…]}}`; yerel adresler sayılmaz |
-| `GET /api/threats/users` | En çok tehdit kaydı olan kullanıcılar (adı yoksa yerel adres): `events`, `blocked`, `passed`, `severe`, en sık `signature` |
+| `GET /api/threats/countries` | Saldırı ve engellenen bağlantıların GeoIP ülkeleri: `{"data":{"src":[{"cc","events","blocked"}],"dst":[…]}}`; iç adresler sayılmaz |
+| `GET /api/threats/users` | En çok tehdit kaydı olan kullanıcılar (adı yoksa iç adres): `events`, `blocked`, `passed`, `severe`, en sık `signature` |
 | `GET /api/web/people` | Aralıkta kaydı olan kullanıcı ve cihazlar (en çok 500); rapordaki kullanıcı seçicisi kullanır |
 | `GET /api/web/overview` | Web kullanımı: siteler, kullanıcılar, kategoriler, zaman serisi. Parametreler: `kind=web\|dns\|app` (boşsa dolu olan seçilir), `who`, `site`, `cat`, `blocked=1` |
-| `GET /api/web/bytes` | Site başına yaklaşık trafik (en çok 24 saat); ham loglardan hesaplandığı için ayrı istenir, aynı süzgeçler |
-| `GET /api/web/urls` | En çok açılan tam adresler (en çok 31 gün, `?` sonrası atılır); aynı süzgeçler |
+| `GET /api/web/bytes` | Site başına yaklaşık trafik (en çok 24 saat); ham loglardan hesaplandığı için ayrı istenir, aynı filtreler |
+| `GET /api/web/urls` | En çok açılan tam adresler (en çok 31 gün, `?` sonrası atılır); aynı filtreler |
 | `GET /api/bans` | Etkin ve biten engeller, karar bekleyen adresler, kurallar, listelerin son okunuşu |
 | `GET /api/ban-effects` | Etkin engellerin etkisi: engel kimliğine göre `blocked`, `passed`, son 24 saatte geçen `recent` ve o sürede geçiren cihazlar (`devids`) |
 | `POST /api/bans` | `{"ips":[…],"hours":24,"note":"…"}` elle engeller (`0` kalıcı); korunan adreste `409`. Yalnız `yonetici` |
@@ -156,11 +156,11 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `PUT /api/ban-settings`, `POST /api/ban-settings/token` | Engelleme kuralları; FortiGate liste parolasını üretir (bir kez gösterilir). Yalnız `yonetici` |
 | `GET /api/feed/{public,local,domains}.txt` | FortiGate harici besleme listesi (düz metin, HTTP Basic, kullanıcı `fortigate`). Hata olursa boş liste değil 5xx döner |
 | `GET/PUT /api/directory`, `POST /api/directory/test`, `POST /api/directory/sync` | AD ve DNS ayarı, bağlantı denemesi, eşitleme. Parola hiçbir yanıtta dönmez. Yalnız `yonetici` |
-| `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı. DB-IP sütunları (`src_cc` vb.) veya süzgeçleri kullanılırken IP sözlükleri hazır değilse `503` ("IP veritabanı hazır değil"); aynı süzgeçleri kabul eden tüm uç noktalar (istatistik, tehdit, log) için geçerlidir |
+| `GET /api/logs`, `GET /api/logs/{id}` | Log arama (keyset sayfalama) ve satır detayı. DB-IP sütunları (`src_cc` vb.) veya filtreleri kullanılırken IP sözlükleri hazır değilse `503` ("IP veritabanı hazır değil"); aynı filtreleri kabul eden tüm uç noktalar (istatistik, tehdit, log) için geçerlidir |
 | `GET /api/logs/counts` | Son 24 saatte `type`/`subtype` başına kayıt sayıları (`[{"type","subtype","count"}]`); yanıt 60 sn önbelleğe alınır, sekme rozetlerini besler. Herkes |
 | `GET /api/ip/{ip}` | IP bilgi kartı verisi: kapsam (`public`/`private`/`reserved`), ülke, ASN ve kurum, şehir/bölge, FortiGate ülkesi, bizde görülme, en çok portlar ve karşı IP'ler, tehdit sayısı, `geo.loaded`/`geo.version`. Geçersiz IP için `400` ("Geçersiz IP adresi"). Herkes |
 | `GET /api/devices`, `GET /api/system` | Cihazlar ve sistem durumu |
-| `GET /api/logs/count` | `/api/logs` ile aynı süzgeç parametreleriyle toplam satır sayısı: `{"data":{"total":N}}`; ClickHouse 5 sn sınırını aşarsa `total` = `null`. Herkes |
+| `GET /api/logs/count` | `/api/logs` ile aynı filtre parametreleriyle toplam satır sayısı: `{"data":{"total":N}}`; ClickHouse 5 sn sınırını aşarsa `total` = `null`. Herkes |
 | `GET /api/storage` | Depolama özeti (her rol): `groups` (logs, rollups, geo, archive, system, other bayt), `logs`, `rate` (son 7 tam gün), `disk`, `estimate` (veri < 1 gün ise `null`), `archive_failures_24h` (son 24 saatte janitor arşiv hatası sayısı) |
 | `GET /api/vpn/sessions` | VPN oturumları (en çok 1000, açık olanlar önce): kullanıcı, uzak adres ve ülke, iç IP, süre, veri; kullanıcısı boş olan satır siteler arası tüneldir. `tunnel-up/down/stats` olaylarından kurulur; kapanış kaydı hiç gelmeyen oturum `unknown` olur |
 | `GET /api/vpn/fails` | Başarısız VPN girişleri: toplam, zaman serisi, kullanıcı adına, adrese ve ülkeye göre (en çok 50'şer) |
@@ -169,12 +169,12 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/posture` | Güvenlik puanı: düzey, alanların ve nedenlerin düşürdüğü puan, güvenlik duvarı başına puan, günlük geçmiş (`days`: 30 ya da 90; `devid`) |
 | `GET /api/uploads` | Yerel ağdan internete gönderilen veri: toplam, günlük, gönderim yolu, cihazlar ve hedef kurumlar (en çok 500'er), önceki eşit dönemle (`days`: 7, 30 ya da 90; `devid`) |
 | `GET /api/uploads/detail` | Tek cihazın (`ip`) günlük gönderimi ve hedefleri (en çok 50) |
-| `GET /api/uploads/files` | Dışarıya gönderilen ya da engellenen dosyaların DLP, dosya süzgeci ve uygulama denetimi kayıtları (en çok 500, yeniden eskiye; isteğe bağlı `ip`) |
+| `GET /api/uploads/files` | Dışarıya gönderilen ya da engellenen dosyaların DLP, dosya filtresi ve uygulama kontrolü kayıtları (en çok 500, yeniden eskiye; isteğe bağlı `ip`) |
 | `GET /api/attackers` | İnternetten saldıran adresler (en çok 3000, en tehlikeli önce): yöntem (`exploit`, `password`, `scan`, `probe`), ulaştığı yer (`login`, `passed`, `service` ya da boş), denenen port, hesap ve imzalar, engel ve tehdit listesi durumu (`days`: 7, 30 ya da 90; `devid`). `total` ve `counts` listelenmeyenler dahil sayılar, `more` bundan da çok olduğu, `skipped` bilerek listelenmeyenlerdir |
-| `GET /api/risk/hosts` | Yerel cihazlar, risk puanına göre (en çok 1000): puanın nedenleri (`reasons`: `incident`, `anomaly`, `exposed`, `threats`), açık olayları, bulguları, internete açık servisleri ve dışarı gönderdiği veri (`days`: 7, 30 ya da 90; `devid`). `total` ve `counts` listelenmeyenler dahildir |
+| `GET /api/risk/hosts` | İç cihazlar, risk puanına göre (en çok 1000): puanın nedenleri (`reasons`: `incident`, `anomaly`, `exposed`, `threats`), açık olayları, bulguları, internete açık servisleri ve dışarı gönderdiği veri (`days`: 7, 30 ya da 90; `devid`). `total` ve `counts` listelenmeyenler dahildir |
 | `GET /api/attackers/detail` | Tek adresin (`ip`) günlük denemeleri, hedefleri (en çok 50), imzaları ve denediği hesaplar |
 | `GET /api/exposed` | İnternetten ulaşılabilen servisler (`days`: 7, 30 ya da 90; `devid`) |
-| `GET /api/changes` | Güvenlik duvarında yapılan ayar değişiklikleri, yeniden eskiye. Süzgeç: `user`, `category`, `action`, `path`, `obj`, `q`; sayfalama `before` ve `limit` (en çok 1000) ile. İlk sayfada `totals` ve `users` de gelir |
+| `GET /api/changes` | Güvenlik duvarında yapılan ayar değişiklikleri, yeniden eskiye. Filtre: `user`, `category`, `action`, `path`, `obj`, `q`; sayfalama `before` ve `limit` (en çok 1000) ile. İlk sayfada `totals` ve `users` de gelir |
 | `GET /api/policies` | Loglarda görülen güvenlik duvarı kuralları, bulgusu (`unused`, `broad`, `low` ya da boş) ve son `days` (30, 60, 90, 180, 365) günlük kullanımıyla; `devices` cihaz başına kaç günlük kayıt olduğunu verir |
 | `POST /api/policies/mark` | Bir bulguyu incelendi diye işaretler ya da işareti kaldırır (`devid`, `vd`, `key`, `finding`, `done`). `yonetici` |
 | `GET /api/device-health` | Cihaz sağlığı: seçilen aralıkta cihaz başına log akışı, sessiz dönemler (en az 10 dk; 7 günden uzun aralıkta 1 saat) ve hata düzeyindeki sistem olayı sayısı |
@@ -218,10 +218,10 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/anomalies/suggestions` | Normal işini yaptığı anlaşılan sunucular ve 30 günde en az iki kez yanlış alarm sayılan aynı uyarılar (`role=repeat`) için istisna önerileri. Yalnız `yonetici` |
 | `POST /api/anomalies/scan` | Taramayı şimdi çalıştırır; `204`, tarama sürüyorsa `409`. Yalnız `yonetici` |
 | `PATCH /api/anomalies/{id}` | `{"status":"open"\|"ack"\|"dismissed"\|"resolved","note":"..."}`; `200`, yoksa `404`. `dismissed` aynı durumu 7 gün susturur. Yalnız `yonetici` |
-| `GET /api/incidents` | Kapanmamış olayların tümü ve seçili aralıkla kesişen kapanmış olaylar; `devid` süzgeci geçerlidir. Herkes |
+| `GET /api/incidents` | Kapanmamış olayların tümü ve seçili aralıkla kesişen kapanmış olaylar; `devid` filtresi geçerlidir. Herkes |
 | `GET /api/incidents/{id}` | Olay, bulguları (`anomalies`) ve işlem geçmişi (`history`). Herkes |
 | `GET /api/incidents/{id}/attacks` | Olaydaki adreslerin saldırıları ile onlara ulaşıp engellenmeyen saldırıların özeti (en çok 50 satır, 7 gün). Herkes |
-| `GET /api/incidents/{id}/habits` | Olaydaki yerel cihazların (en çok 5) son 7 gündeki davranışı: `role` (`scanner`, `dc`, `dns` ya da boş), yoklanan cihaz sayıları, son gün artış (`surged`), rolün açıkladığı (`covered`) ve açıklamadığı (`open`) bulgu türleri. Herkes |
+| `GET /api/incidents/{id}/habits` | Olaydaki iç cihazların (en çok 5) son 7 gündeki davranışı: `role` (`scanner`, `dc`, `dns` ya da boş), yoklanan cihaz sayıları, son gün artış (`surged`), rolün açıkladığı (`covered`) ve açıklamadığı (`open`) bulgu türleri. Herkes |
 | `GET /api/incidents/{id}/pdf` | Olayın PDF belgesi, `lang` (`tr`/`en`). Herkes |
 | `PATCH /api/incidents/{id}` | `{"status":"new"\|"investigating"\|"closed","resolution":"handled"\|"false_positive","assignee":"...","note":"..."}`; bütün alanlar isteğe bağlı, kapatırken `resolution` zorunlu. Yalnız `yonetici` |
 | `GET /api/threats/overview` | Seçili aralığın ve önceki eşit dönemin saldırı toplamları (`current`, `previous`), kaynak → hedef eşleşmeleri (`flows`) ve engellenmeyenler (`passed`). Yalnız IPS, virüs, anomali ve WAF kayıtları. Herkes |
@@ -229,11 +229,11 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET`, `POST /api/security/list`; `DELETE /api/security/list/{id}` | İzleme listesi (`type=watch`) ve istisnalar (`type=exception`); `type=no_suggest` yalnız öneriyi kapatır: `{"type","kind","devid","values":[...],"note"}`. Okuma herkes, yazma yalnız `yonetici` |
 | `GET /api/intel` | Tehdit listeleri: açık mı, kayıt sayısı, son güncelleme, hata. Özel listelerin adresi verilmez. Herkes |
 | `PUT /api/intel` | `{"enabled":true,"lists":{"tor":true}}`; verilmeyen listeler değişmez. Yalnız `yonetici` |
-| `GET /api/intel/matches` | Seçili aralık ve cihazlarda görülen listeli adresler (en çok 200) ve toplamlar; diğer süzgeçler uygulanmaz. Herkes |
-| `GET /api/intel/contacts` | Listeli adreslere bağlanan yerel cihazlar (en çok 200), servis ve oturum sayısı; en çok son 7 gün (`clipped`). Herkes |
+| `GET /api/intel/matches` | Seçili aralık ve cihazlarda görülen listeli adresler (en çok 200) ve toplamlar; diğer filtreler uygulanmaz. Herkes |
+| `GET /api/intel/contacts` | Listeli adreslere bağlanan iç cihazlar (en çok 200), servis ve oturum sayısı; en çok son 7 gün (`clipped`). Herkes |
 | `POST /api/intel/update` | Listeleri şimdi yeniler, son bir saatte denenenleri atlar; `202`, sürüyorsa `409`. Yalnız `yonetici` |
 | `POST /api/intel/lists`; `DELETE /api/intel/lists/{id}` | Özel liste ekler (`{"name","url"}`) ya da kaldırır; `204`. Yalnız `yonetici` |
-| `GET /api/reports/pdf` | Süzgece uyan loglardan PDF raporu. Log süzgeçlerine ek olarak `sections` (`summary,posture,advice,trend,heatmap,breakdown,devices,talkers,apps,web,urls,users,threats,ports,hosts,exposed,accounts,uploads,anomalies,bans,admin,logs`; `who` varsa ayrıca `profile`), `rows` (1-1000), `lang` (`tr`/`en`), `title` (en çok 80 karakter), `download=1`. Aynı anda en çok 2 rapor, fazlasına `429`. Herkes |
+| `GET /api/reports/pdf` | Filtreye uyan loglardan PDF raporu. Log filtrelerine ek olarak `sections` (`summary,posture,advice,trend,heatmap,breakdown,devices,talkers,apps,web,urls,users,threats,ports,hosts,exposed,accounts,uploads,anomalies,bans,admin,logs`; `who` varsa ayrıca `profile`), `rows` (1-1000), `lang` (`tr`/`en`), `title` (en çok 80 karakter), `download=1`. Aynı anda en çok 2 rapor, fazlasına `429`. Herkes |
 | `GET`, `POST /api/reports/schedules`; `PUT`, `DELETE /api/reports/schedules/{id}` | Zamanlanmış raporlar (en çok 10): `{"name","every":"daily"\|"weekly"\|"monthly","hour","weekday","day","query","to","enabled"}`. Yalnız `yonetici` |
 | `POST /api/reports/schedules/{id}/send` | Raporu şimdi e-postayla gönderir; `204`, e-posta ayarsızsa `400`, posta sunucusu reddederse `502`. Yalnız `yonetici` |
 | `GET /api/settings/schema` | Ayar tanımları (`defs`) ve profil ön ayarları (`presets`) (herkes) |
@@ -253,7 +253,7 @@ Aşağıdaki parametreler `backend/internal/query` ve `backend/internal/api` kod
 | `f=<alan>[!]:<değer>` | filtre | Alan filtresi, tekrarlanabilir. Alan adının sonuna `!` eklenirse olumsuz (`f=srcip!:10.0.0.1`). Aynı alan ve aynı yön için değerler OR, farklı koşullar AND. IP alanları (`srcip`, `dstip`, `transip`, `source_ip`) IP veya CIDR, sayısal alanlar (`policyid`, `srcport`, `dstport`, `trans_port`, `proto`, `sessionid`) tam sayı kabul eder. DB-IP alanları: `src_cc`, `dst_cc` (2 harfli ülke kodu, büyük harfe çevrilir; özel ağ `XL`, ayrılmış `XR`) ve `src_asn`, `dst_asn` (sayı). Diğer alanlar: `action type logid subtype level policyname service srcintf dstintf srcintfrole dstintfrole srccountry dstcountry app appcat user hostname url attack severity virus crlevel trandisp` |
 | `q` | filtre | Serbest metin arama, en çok 256 karakter. UTF-8 büyük/küçük harf duyarsızdır (Türkçe `İ`/`ı` hariç) |
 | `limit` | `logs`: 1-500 (varsayılan 100); `stats/top`, `threats/top`: 1-100, `dim=devid` için 1-1000 (varsayılan 10) | Satır sayısı |
-| `columns` | `logs` | Virgülle ayrılmış sütun listesi; boşsa varsayılan sütunlar. DB-IP sanal sütunları: `src_cc`, `dst_cc`, `src_asn`, `dst_asn`, `src_org`, `dst_org` (`*_org` yalnız sütundur, süzgeç değildir) |
+| `columns` | `logs` | Virgülle ayrılmış sütun listesi; boşsa varsayılan sütunlar. DB-IP sanal sütunları: `src_cc`, `dst_cc`, `src_asn`, `dst_asn`, `src_org`, `dst_org` (`*_org` yalnız sütundur, filtre değildir) |
 | `cursor` | `logs` | Sayfalama imleci: önceki yanıttaki `next` değeri (son satırın id'si); sonuç `limit`'ten azsa `next` boştur |
 | `dim` | `stats/top`: `srcip dstip app appcat srccountry dstcountry action type subtype devid vd` ve yalnız ham loglardan `service`; `threats/top`: `signature srcip dstip severity subtype` | Gruplama boyutu |
 | `metric` | `stats/top` | `logs` (varsayılan), `sessions`, `bytes` |
@@ -289,7 +289,7 @@ Migration'ları `collector` uygular; `api` bunlar bitene dek bekler ve `/api/hea
 `web` servisi arayüzü sunar (oturum açılır, her sayfada zaman aralığı seçilir) ve sayfalar sol menüde konularına göre gruplanır:
 
 - **Dil / Language:** arayüz Türkçe ve İngilizce kullanılabilir. Üst çubuktaki ve giriş sayfasındaki `TR | EN` düğmesiyle değiştirilir; seçim tarayıcıda saklanır. Sunucunun Türkçe hata mesajları İngilizce arayüzde çevrilerek gösterilir. Yeni sunucu metinleri İngilizce yazılır.
-- **Sol menü:** altı açılır-kapanır grup vardır: **Genel** (Genel bakış, Özel panel, Raporlar), **Tehditler** (Olaylar, Anomaliler, Güvenlik olayları, Saldırganlar, Engelleme), **Risk** (Güvenlik durumu, Riskli iç cihazlar, Dışa açık servisler, Veri sızıntısı, Hesap güvenliği), **Trafik** (Loglar, Web kullanımı, VPN, IP sorgula), **Güvenlik duvarı** (Cihazlar, Cihaz sağlığı, Kural temizliği, Değişiklik geçmişi) ve **Yönetim** (Ayarlar, Güncelleme). İlk ikisi ile bulunulan sayfanın grubu açık gelir, seçim tarayıcıda saklanır. Menü yalnız ikonlara daraltılabilir; 900 px'den dar ekranda ☰ düğmesiyle açılır. İkonlar [Lucide](https://lucide.dev) (ISC lisansı) setindendir.
+- **Sol menü:** altı açılır-kapanır grup vardır: **Genel** (Genel bakış, Özel panel, Raporlar), **Tehditler** (Olaylar, Anomaliler, Güvenlik olayları, Saldırganlar, Engelleme), **Risk** (Güvenlik durumu, Riskli iç cihazlar, Dışa açık servisler, Veri sızıntısı, Hesap güvenliği), **Trafik** (Loglar, Web kullanımı, VPN, IP sorgula), **Güvenlik duvarı** (Cihazlar, Cihaz sağlığı, Politika temizliği, Değişiklik geçmişi) ve **Yönetim** (Ayarlar, Güncelleme). İlk ikisi ile bulunulan sayfanın grubu açık gelir, seçim tarayıcıda saklanır. Menü yalnız ikonlara daraltılabilir; 900 px'den dar ekranda ☰ düğmesiyle açılır. İkonlar [Lucide](https://lucide.dev) (ISC lisansı) setindendir.
 
 
 - **Genel Bakış**: varsayılan olarak özet sayıları, zaman serisi ve en çok kullanılan IP/uygulama/ülke listeleri; her kullanıcı widget'larla kendi düzenini kurabilir (bkz. [Genel Bakış](#genel-bakış)).
@@ -393,21 +393,33 @@ Ayarlar ve gizli bilgiler `/var/lib/kyr-analyzer/alerts/config.json` dosyasında
 
 ## Anomaliler
 
-API süreci logları 5 dakikada bir tarar (`backend/internal/anomaly`) ve bulguları `anomalies` tablosunda 180 gün saklar. Saatlik log, engelleme ve tehdit sayıları cihazın kendi geçmişiyle (medyan ve MAD) karşılaştırılır. Ayrıca internete olağan dışı veri gönderimi (iç ağdaki yedekleme ve kopyalama sayılmaz), port ve ağ taraması, tekrarlanan başarısız giriş, yeni adresten yönetici girişi, ilk kez görülen ülke ya da tehdit ve yüksek CPU/bellek kullanımı aranır. Geçmişe dayanan denetimler yeterli geçmiş birikene kadar bulgu üretmez. İlk açılışta son 72 saat taranır.
+API süreci logları 5 dakikada bir tarar (`backend/internal/anomaly`) ve bulguları `anomalies` tablosunda 180 gün saklar. Saatlik log, engelleme ve tehdit sayıları cihazın kendi geçmişiyle (medyan ve MAD) karşılaştırılır. Ayrıca internete olağan dışı veri gönderimi (iç ağdaki yedekleme ve kopyalama sayılmaz), port ve ağ taraması, kaba kuvvet (brute force), yeni adresten yönetici girişi, ilk kez görülen ülke ya da tehdit ve yüksek CPU/bellek kullanımı aranır. Geçmişe dayanan denetimler yeterli geçmiş birikene kadar bulgu üretmez. İlk açılışta son 72 saat taranır.
+
+**Önem düzeyi** tek ölçüye değil, kanıtların birleşmesine bakar:
+
+- **Saatlik artışlar** hem aynı saatlerin ortancasını hem de en yoğun %10'luk dilimi belirgin aşmalıdır; her iş günü aynı saatte gelen yoğunluk bulgu üretmez. Log artışı en çok orta, engelleme ve tehdit artışı en çok yüksek olur.
+- **İnternetten tarama** hiçbir porttan yanıt alamadıysa düşük, açık port bulduysa orta önemdedir. Engelli adresin durdurulan taraması bildirilmez.
+- **İlk kez görülen imza** engellendiyse orta, geçtiyse imzanın kendi önemindedir (yüksek ya da kritik).
+- **Veri çıkışı** ağdaki birçok cihazın da kullandığı bir kuruma gidiyorsa düşüktür.
+- **Kaba kuvvet** sonrası başarılı giriş kritiktir; adres daha önce de başarıyla giriş yaptıysa ortadır.
+- **Her gün aynı işi yapan** envanter sunucusu ya da etki alanı sunucusunun yanal hareket ve tarama bulguları düşük önemle listelenir. Bağlantı sayısı birden artarsa ya da cihazda başka bir ele geçirilme belirtisi varsa düşürülmez.
+- **Yinelenen durum:** orta ve daha düşük bir bulgu kapandıktan sonra 24 saat içinde yeniden başlarsa yeni kayıt açılmaz, aynı kayıt sürer ve kaç kez başladığı yazılır.
 
 Güvenlik denetimleri:
 
 | Tür | Neye bakar? |
 |---|---|
-| `compromised_host` | Yerel cihazın botnet/C2 kaydı ya da engellenmeyen virüs |
+| `compromised_host` | İç cihazın botnet/C2 kaydı ya da engellenmeyen virüs |
 | `threat_passed` | Yüksek/kritik önemde olup engellenmeyen IPS, virüs, anomali, WAF kaydı |
-| `beacon` | Son 3 saatte yeni bir dış adrese düzenli aralıklı (sapma en çok %15) bağlantı. En çok iki yerel cihazın konuştuğu, son 72 saatte ilk kez görülen hedefler sayılır; cihazın en az 4 günlük geçmişi olmalı |
-| `lateral_movement` | Yerel cihazın 22, 23, 135, 139, 445, 3389, 5985, 5986 portlarından çok sayıda iç adrese bağlanması |
-| `dns_tunnel` | Tek alan adının altında çok sayıda uzun ve farklı sorgu (FortiGate DNS süzgeci logları gerekir) |
+| `beacon` | Son 3 saatte yeni bir dış adrese düzenli aralıklı bağlantı: ortanca aralık 30 saniye ile 15 dakika arasında, aralıkların %10-%80 dilimi ortancanın %40'ından dar. Arada kaçan bağlantılar ve küçük oynamalar düzeni bozmaz. En çok iki iç cihazın konuştuğu, son 72 saatte ilk kez görülen hedefler sayılır; cihazın en az 4 günlük geçmişi olmalı |
+| `lateral_movement` | İç cihazın 22, 23, 135, 139, 445, 3389, 5985, 5986 portlarından çok sayıda iç adrese bağlanması |
+| `dns_tunnel` | Tek alan adının altında çok sayıda uzun ve farklı sorgu (FortiGate DNS filtresi logları gerekir) |
 | `config_change` | Yönetici, kural, VPN, arayüz ya da log ayarı değişikliği |
 | `watchlist_hit` | İzleme listesindeki IP, ağ ya da alan adıyla trafik |
-| `intel_contact` | Yerel cihazın tehdit listesindeki bir adrese ya da alan adına bağlantısı (engellense de) |
+| `intel_contact` | İç cihazın tehdit listesindeki bir adrese ya da alan adına bağlantısı (engellense de) |
 | `password_spray` | Bir saatte en az 8 adresten (orta duyarlılık; düşük 20, yüksek 5) ve en az 24 denemeyle parola saldırısı. İki biçimi vardır: son 90 günde hiç giriş yapmamış adların denenmesi ya da tek hesabın bu kadar adresten denenmesi. Cihaz başına VPN ve yönetim girişi için birer kayıt açılır (`vpn`, `admin`), 6 saat sessizlikten sonra kapanır. 40 adres ya da 3 gerçek hesap yüksek; en az 3 başka ad denemiş bir adresin sonradan giriş yapması kritiktir |
+| `service_brute` | İnternetteki bir adresin, yayındaki bir oturum açma servisine (RDP, SSH, FTP, Telnet, VNC, WinRM, veritabanı) bir saatte açtığı çok sayıda kısa bağlantı. Adres son 30 günün en az 3 gününde de görüldüyse düşük önemdedir |
+| `outbreak` | Aynı virüsün ya da yüksek/kritik IPS imzasının 6 saatte en az 3 iç cihazdan çıkması |
 | `impossible_travel` | Aynı hesabın, aradaki sürede uçakla da gidilemeyecek (saatte 900 km'den hızlı) ve en az 1000 km uzak iki ülkeden giriş yapması |
 | `new_login_country` | Hesabın son 90 günde hiç kullanmadığı ülkeden giriş; hesabın en az 7 günlük geçmişi ve 3 farklı günde girişi olmalı |
 | `odd_hour_login` | Hesabın son 90 günde (bir saat öncesi ve sonrası dahil) hiç giriş yapmadığı saatte giriş; en az 10 farklı günde girişi olmalı |
@@ -420,15 +432,15 @@ Bu denetimler FortiGate'in gönderdiği loglara dayanır: ilgili güvenlik profi
 
 **Riskli adresler** sekmesi, bir adresin etkin anomalilerini ve saldırı kayıtlarını 0-100 puanda toplar. **İzleme ve istisnalar** sekmesindeki kayıtlar `security_list` tablosunda durur (en çok 1000 kayıt, 100 ağ, 200 alan adı). İstisnaya giren açık kayıt sonraki taramada kapanır. Ayrıntıdaki FortiGate engelleme komutu yalnız metindir; uygulama güvenlik duvarına bağlanmaz.
 
-**Port taraması**: yanıt veren (200 bayttan çok) UDP portları sayılmaz. Telefon uygulamaları aynı video ya da görüşme sunucusuna onlarca UDP portundan bağlanır; bu tarama değildir. TCP portlarının hepsi sayılır.
+**Port taraması**: yanıt veren (200 bayttan çok) UDP portları sayılmaz. Telefon uygulamaları aynı video ya da görüşme sunucusuna onlarca UDP portundan bağlanır; bu tarama değildir. TCP portlarının hepsi sayılır. İç cihazın internete giden UDP trafiği tarama sayılmaz; görüşme uygulamaları yanıt vermeyen portları da dener.
 
-**İstisna önerileri** (`backend/internal/anomaly/suggest.go`): son 7 günde yanal hareket, ağ süpürme ya da port taraması kaydı olan yerel adreslerin davranışı loglardan ölçülür. Yönetici onaylamadan hiçbir uyarı susturulmaz.
+**İstisna önerileri** (`backend/internal/anomaly/suggest.go`): son 7 günde yanal hareket, ağ taraması ya da port taraması kaydı olan iç adreslerin davranışı loglardan ölçülür. Yönetici onaylamadan hiçbir uyarı susturulmaz.
 
 | Rol | Koşul | Önerilen türler |
 |---|---|---|
-| Etki alanı sunucusu | Son 24 saatte en az 5 yerel cihaz hem Kerberos hem LDAP yanıtı aldı; 7 günün en az 3'ünde 5+ cihaza yönetim portundan bağlandı | Yanal hareket, ağ süpürme |
-| Envanter ya da izleme sunucusu | 7 günün en az 5'inde 10+ cihazı yönetim portlarından yokladı | Yanal hareket, ağ süpürme, port taraması |
-| DNS sunucusu | En az 5 yerel cihaz DNS yanıtı aldı | 53 portundaki ağ süpürme |
+| Etki alanı sunucusu | Son 24 saatte en az 5 iç cihaz hem Kerberos hem LDAP yanıtı aldı; 7 günün en az 3'ünde 5+ cihaza yönetim portundan bağlandı | Yanal hareket, ağ taraması |
+| Envanter ya da izleme sunucusu | 7 günün en az 5'inde 10+ cihazı yönetim portlarından yokladı | Yanal hareket, ağ taraması, port taraması |
+| DNS sunucusu | En az 5 iç cihaz DNS yanıtı aldı | 53 portundaki ağ taraması |
 
 Cihaz adı kanıt sayılmaz, çünkü taklit edilebilir. Son günkü bağlantı sayısı önceki günlerin en yükseğinin iki katını aşarsa ya da adresin ele geçirilmiş cihaz, düzenli bağlantı, tehdit listesi, DNS tüneli, parola denemesi, izleme listesi veya engellenmemiş saldırı kaydı varsa öneri yapılmaz. Ölçüm adres başına bir saat saklanır.
 
@@ -446,7 +458,7 @@ API, bilinen zararlı adreslerin açık listelerini günde bir indirir (`backend
 | [Tor](https://check.torproject.org/) | Tor çıkış noktaları | Kapalı | `check.torproject.org` |
 
 - **Önem:** komuta sunucusuna ya da suç ağına engellenmeyen bağlantı kritik; komuta sunucusuna engellenen bağlantı ve özel listeye engellenmeyen bağlantı yüksektir. Saldırgan ve Tor listeleri en çok orta önem üretir.
-- **Sayım:** bağlanan cihazlar ham loglardan oturum bazında sayılır; oturumun herhangi bir kaydı engel diyorsa (ör. web süzgeci) oturum engellenmiş sayılır. Yalnız NTP ya da ping görülen bağlantılar düşük önemdedir: ortak zaman sunucusu havuzlarındaki adresler listeli ağlarda bulunabilir.
+- **Sayım:** bağlanan cihazlar ham loglardan oturum bazında sayılır; oturumun herhangi bir kaydı engel diyorsa (ör. web filtresi) oturum engellenmiş sayılır. Yalnız NTP ya da ping görülen bağlantılar düşük önemdedir: ortak zaman sunucusu havuzlarındaki adresler listeli ağlarda bulunabilir.
 - **Özel liste:** yönetici en çok 20 `https://` adresi ekleyebilir. Dosya satır başına bir IP, ağ, `IP:port` ya da alan adı içeren düz metin veya hosts biçiminde olmalıdır. Adres erişim anahtarı içerebileceğinden panelde bir daha gösterilmez. abuse.ch'nin ThreatFox ve URLhaus listeleri ücretsiz anahtar ister ve ticari kullanımda ücretli olabilir; koşullarını okuyup özel liste olarak ekleyin.
 - **Yanlış eşleşme:** adresi Anomaliler > İzleme ve istisnalar'a istisna olarak ekleyin; o adres artık bulgu üretmez.
 - **Dosyalar:** ayar `alerts/intel.json` (0600), listelerin son kopyası `geoip/intel/`. İndirme başarısız olursa son kopya kullanılır ve bir saat sonra yeniden denenir.
@@ -465,17 +477,17 @@ Ayarlar: `anomaly.enabled`, `anomaly.sensitivity`. Yüksek ve kritik bulgular `a
 
 ## Raporlar
 
-Raporlar sayfası grafikli PDF üretir. Önce rapor seçilir (yönetici özeti, güvenlik, web kullanımı, kullanıcı raporu, tam rapor), sonra dönem. Log süzgeci, bölümler, başlık ve dil "Gelişmiş" altındadır. **Kullanıcı raporu** tek kişi ya da cihaz içindir: hesap bilgileri, gezdiği siteler ve tam adresler, uygulamalar, yoğun olduğu saatler ve tehdit kayıtları (`who` parametresi; kullanıcı adı ya da IP). Web kullanımı sayfasında kişi seçiliyken "Bu kullanıcının raporu" bağlantısı da aynı rapora gider. Loglar sayfasındaki "Rapor oluştur" geçerli süzgeci taşır. PDF, Go içinde çizilir (`backend/internal/report`, gömülü Inter yazı tipi, SIL OFL 1.1); tarayıcı ya da dış servis gerekmez. Anomaliler bölümü cihaz geneline aittir, log süzgecinden etkilenmez.
+Raporlar sayfası grafikli PDF üretir. Önce rapor seçilir (yönetici özeti, güvenlik, web kullanımı, kullanıcı raporu, tam rapor), sonra dönem. Log filtresi, bölümler, başlık ve dil "Gelişmiş" altındadır. **Kullanıcı raporu** tek kişi ya da cihaz içindir: hesap bilgileri, gezdiği siteler ve tam adresler, uygulamalar, yoğun olduğu saatler ve tehdit kayıtları (`who` parametresi; kullanıcı adı ya da IP). Web kullanımı sayfasında kişi seçiliyken "Bu kullanıcının raporu" bağlantısı da aynı rapora gider. Loglar sayfasındaki "Rapor oluştur" geçerli filtresi taşır. PDF, Go içinde çizilir (`backend/internal/report`, gömülü Inter yazı tipi, SIL OFL 1.1); tarayıcı ya da dış servis gerekmez. Anomaliler bölümü cihaz geneline aittir, log filtresinden etkilenmez.
 
 Seçilebilen bölümler: kullanıcı bilgileri (yalnız kullanıcı raporunda), en çok açılan adresler, özet, güvenlik durumu, öneriler, zaman çizelgesi, yoğunluk haritası, dağılım, cihazlar, en aktif adresler, uygulamalar, web kullanımı, kullanıcılar, tehditler (ülkeler ve saldırgan-hedef eşleşmeleriyle), engellenen portlar, dışa açık servisler, hesap güvenliği, dışarıya gönderilen veri, anomaliler, engellenen adresler, yönetici etkinliği ve log kayıtları. Bölümleri önceden seçilmiş zamanlanmış raporlar yeni bölümleri kendiliğinden almaz; raporu düzenleyip ekleyin.
 
-Güvenlik durumu, dışa açık servisler, hesap güvenliği ve dışarıya gönderilen veri bölümleri paneldeki sayfalarla aynı kuralları kullanır. Yalnız cihaz ve dönem seçimine uyarlar; log süzgecinden etkilenmez, kullanıcı raporuna girmezler. Güvenlik puanı raporun hazırlandığı andaki durumdur; geçmişi en az 30, en çok 90 gün çizilir. Bu bölüm seçiliyse kapaktaki gösterge risk puanı yerine güvenlik puanını gösterir. Gönderim özeti günlük tutulduğundan dönem takvim günlerine yuvarlanır.
+Güvenlik durumu, dışa açık servisler, hesap güvenliği ve dışarıya gönderilen veri bölümleri paneldeki sayfalarla aynı kuralları kullanır. Yalnız cihaz ve dönem seçimine uyarlar; log filtresinden etkilenmez, kullanıcı raporuna girmezler. Güvenlik puanı raporun hazırlandığı andaki durumdur; geçmişi en az 30, en çok 90 gün çizilir. Bu bölüm seçiliyse kapaktaki gösterge risk puanı yerine güvenlik puanını gösterir. Gönderim özeti günlük tutulduğundan dönem takvim günlerine yuvarlanır.
 
 Zamanlanmış raporlar e-posta kanalının SMTP ayarlarıyla gönderilir ve uyarı dizinindeki `reports.json` dosyasında tutulur. Saatler `DEVICE_DEFAULT_TZ` dilimindedir. Başarısız gönderim 24 saat boyunca 15 dakikada bir yeniden denenir.
 
 ## Web kullanımı
 
-Sayfa üç kaynaktan beslenir: web süzgeci, DNS süzgeci ve uygulama denetimi logları. Kaynak seçilmezse dolu olan kullanılır. Saatlik toplamlar `web_1h` tablosunda tutulur (migration 0023); tam adresler ham loglardan okunur, `?` sonrası atılır ve en çok 31 gün sorgulanır.
+Sayfa üç kaynaktan beslenir: web filtresi, DNS filtresi ve uygulama kontrolü logları. Kaynak seçilmezse dolu olan kullanılır. Saatlik toplamlar `web_1h` tablosunda tutulur (migration 0023); tam adresler ham loglardan okunur, `?` sonrası atılır ve en çok 31 gün sorgulanır.
 
 Kullanıcı adı logda varsa ad, yoksa cihazın adresi yazılır. Adların gelmesi için FortiGate'te kimlik doğrulama ya da FSSO gerekir. HTTPS'te tam adres yalnız derin SSL incelemesiyle görünür; sertifika incelemesinde yalnız site adı gelir. Gerekli FortiGate ayarı: [docs/fortigate-setup.md](fortigate-setup.md#web-kullanımı-için).
 
@@ -484,21 +496,24 @@ Kullanıcı adı logda varsa ad, yoksa cihazın adresi yazılır. Adların gelme
 Uygulama FortiGate'e bağlanmaz ve yönetici yetkisi istemez. Üç düz metin liste yayımlar, FortiGate bunları **External Connector** (harici besleme) olarak okur: `public.txt`, `local.txt`, `domains.txt`. Engelin işe yaraması için bağlayıcı kurulmalı ve engel kuralları kural listesinin en üstüne taşınmalıdır (bkz. [docs/fortigate-setup.md](fortigate-setup.md#engel-listeleri-external-connector)).
 
 - **Dış adresler:** otomatik engel açık gelir (en az orta önem).
-- **Yerel adresler:** otomatik engel kapalı gelir; adresler "karar bekleyen" olarak listelenir.
+- **İç adresler:** otomatik engel kapalı gelir; adresler "karar bekleyen" olarak listelenir.
 - **Olaylar:** açık, yüksek ya da kritik bir olayın son 2 saatte görülen dış saldırganı engellenir. Saldırgan olduğu kesin olmayan dış adres (örneğin veri gönderilen kurum) ve olaydaki iç cihaz engellenmez, onayınıza sunulur. Kurallar sayfasından kapatılabilir (`incidents`).
-- **Yinelenen ağır saldırı:** 2 saatte en az 3 yüksek ya da kritik IPS, WAF veya virüs kaydı üreten dış adres engellenir (`attacks`). Her iki kural da "Dış adresler" otomatik engeli açıkken çalışır ve açık gelir.
+- **Yinelenen ağır saldırı:** 2 saatte en az 3 yüksek ya da kritik IPS, WAF veya virüs kaydı üreten dış adres engellenir (`attacks`). Bu kuralların hepsi "Dış adresler" otomatik engeli açıkken çalışır ve açık gelir.
 - **Engelin etkisi:** her etkin engel için engelden sonra durdurulan ve yine de geçen kayıtlar sayılır. İlk 5 dakika sayılmaz; bir günden eski engelde ilk saatin kalanı da sayılmaz. Uyarı yalnız son 24 saatte trafiği geçen engelde çıkar ve kaydı geçiren güvenlik duvarını gösterir. Ağ (CIDR) engelleri ölçülmez.
 - **Engelle düğmesi** IP kartında, anomali ayrıntısında, olayda, Saldırganlar ve Riskli iç cihazlar sayfalarında da vardır.
 - **Süre:** 1 saat, tekrarında 24 saat, 7 gün, sonra kalıcı (son 90 gündeki engeller sayılır). Basamaklar değiştirilebilir.
 - **Korunanlar:** izin listesi, FortiGate adresleri, bu sunucu, AD/DNS sunucuları, sunucu işletim sistemli cihazlar ve yönetici girişi yapılan adresler hiç engellenmez.
-- **Dağıtık parola saldırısı:** dış adres kurallarında seçilirse (kapalı gelir) saldırıya katılıp en az 3 gerçek olmayan ad denemiş adresler engellenir. Her adresin kendi son denemesine bakılır; denemeyi bırakan adres, saldırı sürse de yeniden engellenmez. Son 30 günde (son 24 saat hariç) başarılı giriş yapılmış adres engellenmez, "karar bekleyen" olarak listelenir.
+- **Tehdit istihbaratı:** listelerdeki bir adres tek bir yüksek ya da kritik saldırı kaydında ya da 2 saatte en az 3 başarısız girişte engellenir (`intel`). Yalnız listede olmak engel nedeni değildir.
+- **C2 şüphesi (beaconing):** düzenli bağlantının hedefi tehdit listesindeyse ya da bulgu yüksek önemde bir olayın parçasıysa engellenir; yoksa onayınıza sunulur, çünkü meşru bir bulut servisi olabilir.
+- **Saldırgan ağ:** aynı /24 ağından 7 günde en az 3 saldırgan çıkarsa tekil engellerin yerini ağın engeli alır (`networks`). Ağda korunan bir adres, iç cihazların bağlandığı bir adres, başarılı giriş yapılmış bir adres ya da elle kaldırılmış bir engel varsa ağ engellenmez.
+- **Parola püskürtme (password spraying):** açık gelir. Saldırıya katılıp en az 3 gerçek olmayan ad denemiş adresler engellenir. Her adresin kendi son denemesine bakılır; denemeyi bırakan adres, saldırı sürse de yeniden engellenmez. Son 30 günde (son 24 saat hariç) başarılı giriş yapılmış adres engellenmez, "karar bekleyen" olarak listelenir.
 - Elle kaldırılan adres 24 saat boyunca otomatik engellenmez. Denetim dakikada bir çalışır, bir seferde en çok 200 yeni engel ekler.
 
 Kurallar uyarı dizinindeki `bans.json`, engeller `bans` tablosunda durur. Liste parolası yalnız üretildiğinde gösterilir, dosyada özeti saklanır.
 
-## Kural temizliği
+## Politika temizliği
 
-Kural temizliği sayfası güvenlik duvarı kurallarını loglardaki kullanımına göre ayırır. Güvenlik duvarına bağlanmaz, hiçbir şey değiştirmez.
+Politika temizliği sayfası güvenlik duvarı kurallarını loglardaki kullanımına göre ayırır. Güvenlik duvarına bağlanmaz, hiçbir şey değiştirmez.
 
 - **Kullanılmayan:** önceden görülmüş, seçilen dönem boyunca hiç kaydı gelmeyen kural. Süre cihazın son kaydına göre ölçülür; susan bir cihazın kuralları bu yüzden listeye girmez.
 - **Fazla geniş:** dönemde en az 20 farklı hedefe ve 50 farklı porta izin veren kural.
@@ -543,7 +558,7 @@ Yerel ağdan internete hangi cihazın, nereye, hangi yolla, ne kadar veri gönde
 - **Yol:** uygulama adı, türü ve porttan belirlenir (`uploadChannel`, `backend/internal/store/uploads.go`).
 - **Yeni hedef:** ilk gönderimi dönem içinde olan kurum; kayıtlar ondan en az 7 gün önce başlamış olmalıdır.
 - **Değişim:** önceki eşit dönemin tamamı kayıtlı değilse gösterilmez. Günler UTC'dir.
-- **Dosyalar:** ham loglardan okunur, o yüzden ham log süresi kadar geriye gider. Güvenlik duvarında DLP, dosya süzgeci ya da uygulama denetimi kaydı yoksa boştur. İçerik incelenmez, yalnız güvenlik duvarının yazdığı ad ve boyut gösterilir.
+- **Dosyalar:** ham loglardan okunur, o yüzden ham log süresi kadar geriye gider. Güvenlik duvarında DLP, dosya filtresi ya da uygulama kontrolü kaydı yoksa boştur. İçerik incelenmez, yalnız güvenlik duvarının yazdığı ad ve boyut gösterilir.
 - İki güvenlik duvarından da geçen trafik iki kez sayılır; üst çubuktan tek cihaz seçilebilir.
 - İstisnaya cihazın adresi, hedef adres ya da kurumun adı yazılabilir (son ikisi yalnız `new_upload_dest` için).
 
@@ -551,7 +566,7 @@ Yerel ağdan internete hangi cihazın, nereye, hangi yolla, ne kadar veri gönde
 
 Güvenlik duvarının internetten içeri geçirdiği TCP/UDP bağlantılarından, hangi sunucuya hangi porttan ulaşılabildiğini çıkarır. Dışarıdan tarama yapmaz. Günlük özet `exposed_1d` tablosundadır (migration 0036, mevcut loglardan doldurulur, süresi `retention.hour_days` ayarına uyar).
 
-- **Hangi trafik:** kaynağı genel adres olan, engellenmemiş bağlantılar. Hedef yerel adres (hedef NAT varsa çevrilen adres) olmalıdır. Genel adresli sunucular yalnız FortiGate'te gelen arayüzün rolü `wan`, gidenin rolü başka bir şeyse sayılır; rol yazılmamışsa ve Palo Alto'da bu sunucular görünmez.
+- **Hangi trafik:** kaynağı genel adres olan, engellenmemiş bağlantılar. Hedef iç adres (hedef NAT varsa çevrilen adres) olmalıdır. Genel adresli sunucular yalnız FortiGate'te gelen arayüzün rolü `wan`, gidenin rolü başka bir şeyse sayılır; rol yazılmamışsa ve Palo Alto'da bu sunucular görünmez.
 - **Güvenlik duvarının kendisi:** FortiGate'in `local` trafiği (yönetim sayfası, VPN).
 - **Yanıt yok:** bağlantı geçirilmiş ama karşılık gelmemiş (TCP'de 200 bayt ve altı). Bir sunucunun 10'dan çok yanıtsız portu varsa tek satırda toplanır; bu satırdaki kaynak sayısı en az değerdir.
 - **Risk:** yanıt veren uzak yönetim, dosya paylaşımı ya da veritabanı portu veya engellenmeyen saldırı yüksektir. Engellenen saldırı ya da yanıt vermeyen hassas port ortadır. Portlar `riskPorts` listesindedir (`backend/internal/store/exposed.go`); yönlendirmede arkadaki port esas alınır.
@@ -567,7 +582,7 @@ Güvenlik duvarının internetten içeri geçirdiği TCP/UDP bağlantılarından
 - **Tarama:** dönemde en az 10 farklı port ya da adrese engellenen deneme. **Israrlı deneme:** daha az porta en az 50 engellenen deneme. Bunların altındaki adresler listelenmez.
 - **Sonuç:** giriş yaptı (uydurma adların ardından aynı gün başarılı giriş ya da `brute_force` bulgusundaki başarılı giriş), saldırısı engellenmedi, açık servise ulaştı (bir bağlantısı yanıt aldı; tek başına sızma değildir) ya da hepsi engellendi.
 - **Tehlike:** ilk iki sonuç yüksek; bilinen saldırı, parola denemesi ve yanıt almış tarayıcı orta; gerisi düşüktür.
-- **Listelenmeyenler:** asla engellenmeyecekler listesi ve güvenlik duvarlarının adresleri. Yalnız engellenen paketi olan adreslerden, yerel cihazların bağlandıkları ve başarılı giriş yapılanlar da çıkarılır. Web ve DNS gibi sunucu portlarından yüksek porta gelen engellenmiş paketler geç kalmış yanıttır, hiç sayılmaz.
+- **Listelenmeyenler:** asla engellenmeyecekler listesi ve güvenlik duvarlarının adresleri. Yalnız engellenen paketi olan adreslerden, iç cihazların bağlandıkları ve başarılı giriş yapılanlar da çıkarılır. Web ve DNS gibi sunucu portlarından yüksek porta gelen engellenmiş paketler geç kalmış yanıttır, hiç sayılmaz.
 - **Ağ görünümü:** listelenen adresler /24 (IPv6'da /48) ağlarına toplanır; yönetici ağı tek seferde engelleyebilir.
 - Ayrıntıdaki hedefler ham loglardan, adresin son görüldüğü 3 günden okunur. Port ve hedef sayısı adres başına en çok 100 sayılır.
 
@@ -638,14 +653,14 @@ VPN sekmesi boşsa FortiGate'te VPN olay loglamasının açık olduğunu denetle
 
 IP'ler (Log Gezgini, Tehditler, Genel Bakış) tıklanabilir; tıklayınca ya da üst çubuktaki "IP sorgula" kutusuna IP yazınca IP bilgi kartı açılır (`GET /api/ip/{ip}`). Kart şunları gösterir: kapsam (genel IP, yerel ağ, ayrılmış), ülke, ASN ve kurum, şehir/bölge (yalnız genel IP'ler), FortiGate'in bildirdiği ülke, bizde ilk/son görülme ve kayıt sayısı, son görüldüğü 24 saatin en çok portları ve karşı IP'leri, tehdit sayısı.
 
-DB-IP verisi loglara sanal sütun ve süzgeç olarak da bağlanır. Bunlar sorgu anında hesaplanır, tabloda saklanmaz:
+DB-IP verisi loglara sanal sütun ve filtre olarak da bağlanır. Bunlar sorgu anında hesaplanır, tabloda saklanmaz:
 
 - Sütunlar: `src_cc`, `dst_cc` (ülke kodu), `src_asn`, `dst_asn`, `src_org`, `dst_org` (kurum adı).
-- Süzgeçler (`f=`): `src_cc`, `dst_cc`, `src_asn`, `dst_asn`. Örnek: `f=dst_cc:DE`, `f=src_cc!:TR`.
+- Filtreler (`f=`): `src_cc`, `dst_cc`, `src_asn`, `dst_asn`. Örnek: `f=dst_cc:DE`, `f=src_cc!:TR`.
 - Özel ağ adresleri (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, loopback, link-local, `fc00::/7`, `fe80::/10`) `XL`, ayrılmış adresler (çok noktaya yayın, `0.0.0.0/8`, belgeleme aralıkları vb.) `XR` kodunu alır; kurum alanları boş kalır.
 - FortiGate'in kendi `srccountry`/`dstcountry` alanları ayrıdır ve loga olduğu gibi yazılır (genelde İngilizce ülke adı, ör. `Germany`). DB-IP sütunları bunlardan bağımsızdır; kart ikisi farklıysa ikisini de gösterir. Canlı örneklemde (2026-12-15, 24 saat) farklar yalnız Fortinet'in kendi sunucularındaydı (FortiGuard; ör. FortiGate "Canada", DB-IP `US`): FortiGate kendi altyapısının fiziksel konumunu, DB-IP ise blok kaydını esas alır.
 
-DB-IP sütunu veya süzgeci içeren bir istek (log araması, istatistik, tehdit), IP sözlükleri hazır değilken `503` ("IP veritabanı hazır değil") döner. API sözlükleri kurmayı başarana dek her 60 sn'de arka planda yeniden dener; o sırada `/api/ip` çalışmaya devam eder (`geo.loaded=false`). DB-IP sütunu ve süzgeci içermeyen aramalar bu hatadan etkilenmez.
+DB-IP sütunu veya filtresi içeren bir istek (log araması, istatistik, tehdit), IP sözlükleri hazır değilken `503` ("IP veritabanı hazır değil") döner. API sözlükleri kurmayı başarana dek her 60 sn'de arka planda yeniden dener; o sırada `/api/ip` çalışmaya devam eder (`geo.loaded=false`). DB-IP sütunu ve filtresi içermeyen aramalar bu hatadan etkilenmez.
 
 ## IP veritabanı
 

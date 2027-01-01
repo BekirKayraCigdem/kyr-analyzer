@@ -55,9 +55,9 @@ afterEach(() => {
 });
 
 describe("Raporlar", () => {
-  it("Loglar'dan gelen süzgeci, şablonu ve başlığı PDF isteğine taşır", async () => {
+  it("Loglar'dan gelen filtresi, şablonu ve başlığı PDF isteğine taşır", async () => {
     const calls = setup({ url: "/reports?range=7d&tab=security&f=action:deny&q=ssh&devid=FG1" });
-    expect(await screen.findByText("Süzgece uyan 57.293 log")).toBeInTheDocument();
+    expect(await screen.findByText("Filtreye uyan 57.293 log")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Yönetici özeti/ }));
     fireEvent.change(screen.getByLabelText("Rapor başlığı"), { target: { value: "Haftalık" } });
     fireEvent.click(screen.getByRole("button", { name: "PDF indir" }));
@@ -70,7 +70,7 @@ describe("Raporlar", () => {
     expect(Number(p.get("to")) - Number(p.get("from"))).toBe(7 * 86_400_000);
   });
 
-  it("kullanıcı raporu: kişi aranıp seçilir, istek ve sayım ona göre süzülür", async () => {
+  it("kullanıcı raporu: kişi aranıp seçilir, istek ve sayım ona göre filtrelenir", async () => {
     const calls = setup();
     fireEvent.click(screen.getByRole("button", { name: /Kullanıcı raporu/ }));
     expect(screen.getByText("Önce bir kullanıcı seçin.")).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe("Raporlar", () => {
     const p = q(calls.find((c) => c.url.startsWith("/api/reports/pdf"))!.url);
     expect([p.get("who"), p.get("sections")]).toEqual(["ayse", "profile,summary,trend,heatmap,apps,web,urls,threats"]);
     await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/logs/count") && c.url.includes("who=ayse"))).toBe(true));
-    // Başka rapora geçince kişi süzgeci sessizce taşınmaz.
+    // Başka rapora geçince kişi filtresi sessizce taşınmaz.
     fireEvent.click(screen.getByRole("button", { name: /Tam rapor/ }));
     fireEvent.click(screen.getByRole("button", { name: "PDF indir" }));
     await waitFor(() => expect(calls.filter((c) => c.url.startsWith("/api/reports/pdf"))).toHaveLength(2));

@@ -6,7 +6,7 @@ export type Ban = {
 };
 export type Candidate = { ip: string; host: string; scope: Scope; kind: string; severity: string; devid: string; why: string; last: number; incident: string; incident_number: number };
 export type ScopeRule = { enabled: boolean; min_severity: string; kinds: string[] };
-export type BanConfig = { public: ScopeRule; local: ScopeRule; steps: number[]; allow: string[]; include_watch: boolean; incidents: boolean; attacks: boolean };
+export type BanConfig = { public: ScopeRule; local: ScopeRule; steps: number[]; allow: string[]; include_watch: boolean; incidents: boolean; attacks: boolean; networks: boolean; intel: boolean };
 export type FeedName = "public" | "local" | "domains";
 export type BanState = {
   active: Ban[]; history: Ban[]; candidates: Candidate[]; kinds: Record<Scope, string[]>; config: BanConfig;

@@ -99,7 +99,7 @@ describe("Log Gezgini", () => {
     expect(screen.getByRole("button", { name: "Sonraki" })).toBeEnabled();
   });
 
-  it("süzgeç değişince 1. sayfaya dönülür ve imleç gönderilmez", async () => {
+  it("filtre değişince 1. sayfaya dönülür ve imleç gönderilmez", async () => {
     const { logCalls } = setup((u) =>
       u.includes("cursor=2-b") ? ok({ rows: mk(["3-c"]), next: "" }) : ok({ rows: mk(["1-a", "2-b"]), next: "2-b" }),
     );
@@ -529,12 +529,12 @@ describe("Tutarlı düzen: alt bilgi, sayfa boyutu, dışa aktarma", () => {
     await waitFor(() => expect(logCalls().some((u) => u.includes("limit=25"))).toBe(true));
   });
 
-  it("süzgeçli görünümde de toplam sayım uç noktasından gelir", async () => {
+  it("filtreli görünümde de toplam sayım uç noktasından gelir", async () => {
     setup(withCounts(mk(["1-a", "2-b"])), "/logs?range=24h&f=srcip:10.0.0.1");
     expect(await screen.findByText("1–2 / 3.460 log gösteriliyor")).toBeInTheDocument();
   });
 
-  it("Dışa Aktar: geçerli süzgeçle sayfalar ve başlık + satırlarla CSV indirir", async () => {
+  it("Dışa Aktar: geçerli filtrele sayfalar ve başlık + satırlarla CSV indirir", async () => {
     const dl = vi.spyOn(csv, "downloadText").mockImplementation(() => {});
     const { logCalls } = setup(withCounts(mk(["1-a", "2-b"])), "/logs?range=24h&f=srcip:10.0.0.1");
     await screen.findByText("1–2 / 3.460 log gösteriliyor");
@@ -588,7 +588,7 @@ describe("Tutarlı düzen: alt bilgi, sayfa boyutu, dışa aktarma", () => {
   });
 });
 
-describe("Sayfa boyutu (ps) ve süzgeçli toplam", () => {
+describe("Sayfa boyutu (ps) ve filtreli toplam", () => {
   const withCount = (total: number | null, rows = mk(["1-a", "2-b"])) => (u: string) =>
     u.startsWith("/api/logs/count?") ? ok({ total }) : u.startsWith("/api/logs/counts") ? ok(COUNTS) : ok({ rows, next: "" });
   const countCalls = (fetchMock: ReturnType<typeof setup>["fetchMock"]) =>
@@ -632,7 +632,7 @@ describe("Sayfa boyutu (ps) ve süzgeçli toplam", () => {
     expect(screen.getByTestId("loc").textContent).toContain("tab=traffic");
   });
 
-  it("toplam /api/logs/count'tan gelir ve sayfa ile aynı süzgeci kullanır", async () => {
+  it("toplam /api/logs/count'tan gelir ve sayfa ile aynı filtresi kullanır", async () => {
     const { fetchMock, logCalls } = setup(withCount(1234), "/logs?range=24h&tab=traffic&f=srcip:10.0.0.1&q=x&ps=25");
     expect(await screen.findByText("1–2 / 1.234 log gösteriliyor")).toBeInTheDocument();
     await waitFor(() => expect(countCalls(fetchMock)).toHaveLength(1));

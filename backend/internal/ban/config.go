@@ -3,6 +3,7 @@
 package ban
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -35,12 +36,37 @@ type Config struct {
 	IncludeWatch bool     `json:"include_watch"`
 	Incidents    bool     `json:"incidents"` // yüksek ve kritik olayların dış saldırganları engellenir, iç cihazları yöneticiye sorulur
 	Attacks      bool     `json:"attacks"`   // ağır saldırıyı yineleyen dış adresler engellenir
+	Networks     bool     `json:"networks"`  // aynı /24 ağından birkaç saldırgan çıkınca ağ engellenir
+	Intel        bool     `json:"intel"`     // tehdit listesindeki adres tek saldırıda ya da birkaç hatalı girişte engellenir
 	FeedHash     string   `json:"feed_hash"`
+	Rules        int      `json:"rules"` // kural kümesinin sürümü; bkz. UnmarshalJSON
+}
+
+const rulesNow = 2
+
+// UnmarshalJSON eski ayar dosyasına sonradan eklenen saldırı türlerini bir kez katar; yönetici sonra kapatırsa kapalı kalır.
+func (c *Config) UnmarshalJSON(b []byte) error {
+	type plain Config
+	p := plain(*c)
+	p.Rules = 0
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*c = Config(p)
+	if c.Rules < rulesNow {
+		for _, k := range []string{anomaly.PasswordSpray, anomaly.ServiceBrute} {
+			if c.Public.Enabled && !slices.Contains(c.Public.Kinds, k) {
+				c.Public.Kinds = append(c.Public.Kinds, k)
+			}
+		}
+		c.Rules = rulesNow
+	}
+	return nil
 }
 
 // Kinds kapsama göre bir adrese bağlanabilen bulgu türleridir.
 var Kinds = map[string][]string{
-	Public: {anomaly.BruteForce, anomaly.PasswordSpray, anomaly.PortScan, anomaly.HostSweep, anomaly.ThreatPassed, anomaly.WatchlistHit, anomaly.Beacon},
+	Public: {anomaly.BruteForce, anomaly.PasswordSpray, anomaly.ServiceBrute, anomaly.PortScan, anomaly.HostSweep, anomaly.ThreatPassed, anomaly.WatchlistHit, anomaly.Beacon},
 	Local:  {anomaly.Compromised, anomaly.Lateral, anomaly.DNSTunnel, anomaly.Beacon, anomaly.BruteForce, anomaly.PortScan, anomaly.HostSweep, anomaly.UploadSpike, anomaly.SlowUpload, anomaly.NewUploadDest, anomaly.WatchlistHit, anomaly.IntelContact},
 }
 
@@ -48,6 +74,8 @@ var Kinds = map[string][]string{
 const (
 	ByIncident = "incident"
 	ByAttacks  = "attacks"
+	ByNetwork  = "network"
+	ByIntel    = "intel"
 )
 
 const (
@@ -59,16 +87,19 @@ const (
 )
 
 // Defaults varsayılan ayarlardır. Yerel cihazlar kendiliğinden engellenmez: yanlış karar bir kullanıcının
-// işini durdurur, önce yöneticinin açması gerekir. Parola saldırısı da yönetici seçince engellenir.
+// işini durdurur, önce yöneticinin açması gerekir.
 func Defaults() Config {
 	return Config{
-		Public: Scope{Enabled: true, MinSeverity: anomaly.Medium, Kinds: slices.DeleteFunc(slices.Clone(Kinds[Public]), func(k string) bool { return k == anomaly.PasswordSpray })},
+		Public: Scope{Enabled: true, MinSeverity: anomaly.Medium, Kinds: slices.Clone(Kinds[Public])},
 		Local:  Scope{MinSeverity: anomaly.High, Kinds: slices.Clone(Kinds[Local])},
 		Steps:  []int{1, 24, 168, 0},
 		Allow:  []string{},
 
 		Incidents: true,
 		Attacks:   true,
+		Networks:  true,
+		Intel:     true,
+		Rules:     rulesNow,
 	}
 }
 
@@ -112,7 +143,7 @@ func (c *Config) Normalize() error {
 			out = append(out, s)
 		}
 	}
-	c.Allow = out
+	c.Allow, c.Rules = out, rulesNow
 	return nil
 }
 

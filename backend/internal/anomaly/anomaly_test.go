@@ -11,6 +11,7 @@ import (
 )
 
 type fakeSrc struct {
+	threats    []store.Fresh
 	hours, win []store.DeviceHour
 	ups        []store.Upload
 	ports      []store.Scan
@@ -28,6 +29,18 @@ type fakeSrc struct {
 	records    []store.Anomaly
 	traits     map[string]store.HostTraits
 	asked      []string
+	known      map[string]bool
+	guesses    []store.ServiceGuess
+}
+
+func (f *fakeSrc) LoginSources(context.Context, []string, time.Time, time.Time) (map[string]bool, error) {
+	return f.known, nil
+}
+func (f *fakeSrc) Outbreaks(context.Context, time.Time, time.Time, int) ([]store.Signal, error) {
+	return f.sig["Outbreak"], nil
+}
+func (f *fakeSrc) ServiceGuesses(context.Context, time.Time, time.Time, int) ([]store.ServiceGuess, error) {
+	return f.guesses, nil
 }
 
 func (f *fakeSrc) Compromised(context.Context, time.Time, time.Time) ([]store.Signal, error) {
@@ -101,7 +114,7 @@ func (f *fakeSrc) NewCountries(context.Context, time.Time, time.Time, time.Time)
 	return f.countries, nil
 }
 func (f *fakeSrc) NewThreats(context.Context, time.Time, time.Time, time.Time) ([]store.Fresh, error) {
-	return nil, nil
+	return f.threats, nil
 }
 func (f *fakeSrc) Resources(context.Context, time.Time, time.Time) ([]store.Resource, error) {
 	return nil, nil
@@ -109,10 +122,10 @@ func (f *fakeSrc) Resources(context.Context, time.Time, time.Time) ([]store.Reso
 
 type memStore struct{ m map[string]store.Anomaly }
 
-func (s *memStore) Live(_ context.Context, since time.Time) ([]store.Anomaly, error) {
+func (s *memStore) Live(_ context.Context, since, resolved time.Time) ([]store.Anomaly, error) {
 	var out []store.Anomaly
 	for _, a := range s.m {
-		if a.Status == Open || a.Status == Ack || a.Status == Dismissed && !a.UpdatedAt.Before(since) {
+		if a.Status == Open || a.Status == Ack || a.Status == Dismissed && !a.UpdatedAt.Before(since) || a.Status == Resolved && a.UpdatedBy == "" && !a.LastSeen.Before(resolved) {
 			out = append(out, a)
 		}
 	}
@@ -250,7 +263,7 @@ func TestOtherDetectors(t *testing.T) {
 		hours: steady(5, 250, 0), win: []store.DeviceHour{{Devid: "FG1", Logs: 250}},
 		ups: []store.Upload{{Devid: "FG1", IP: "10.0.0.5", Bytes: 2 << 30, PastPeak: 10 << 20}, {Devid: "FG1", IP: "8.8.8.8", Bytes: 2 << 30},
 			{Devid: "FG1", IP: "10.0.0.6", Bytes: 200 << 20, PastPeak: 150 << 20}},
-		ports:     []store.Scan{{Devid: "FG1", Src: "1.2.3.4", Target: "10.0.0.1", Distinct: 500, Attempts: 600}, {Devid: "FG1", Src: "1.2.3.4", Target: "10.0.0.2", Distinct: 60}},
+		ports:     []store.Scan{{Devid: "FG1", Src: "1.2.3.4", Target: "10.0.0.1", Distinct: 500, Attempts: 600}, {Devid: "FG1", Src: "1.2.3.4", Target: "10.0.0.2", Distinct: 60}, {Devid: "FG1", Src: "10.0.0.7", Target: "10.0.0.2", Distinct: 500}},
 		fails:     []store.LoginFail{{Devid: "FG1", Src: "5.6.7.8", Fails: 9, Users: []string{"admin"}, SuccessfulAfter: true}},
 		countries: []store.Fresh{{Devid: "FG1", Value: "Brazil", Extra: "src", Count: 4}},
 	}
@@ -263,7 +276,7 @@ func TestOtherDetectors(t *testing.T) {
 	for _, a := range st.m {
 		got[a.Kind+"/"+a.Entity] = a
 	}
-	want := map[string]string{"upload_spike/10.0.0.5": High, "port_scan/1.2.3.4": High, "brute_force/5.6.7.8": Critical, "new_country/src:Brazil": Medium}
+	want := map[string]string{"upload_spike/10.0.0.5": High, "port_scan/1.2.3.4": Low, "brute_force/5.6.7.8": Critical, "new_country/src:Brazil": Medium, "port_scan/10.0.0.7": High}
 	if len(got) != len(want) {
 		t.Errorf("bulgular: %+v", got)
 	}

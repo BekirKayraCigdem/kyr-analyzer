@@ -33,10 +33,10 @@ const (
 // stageOf anomalinin saldırının hangi aşamasını anlattığıdır; boş: aşama değil.
 var stageOf = map[string]string{
 	anomaly.PortScan: Recon, anomaly.HostSweep: Recon,
-	anomaly.ThreatPassed: Attack, anomaly.BruteForce: Attack, anomaly.PasswordSpray: Attack, anomaly.IntelInbound: Attack, anomaly.WatchlistHit: Attack,
+	anomaly.ThreatPassed: Attack, anomaly.BruteForce: Attack, anomaly.ServiceBrute: Attack, anomaly.PasswordSpray: Attack, anomaly.IntelInbound: Attack, anomaly.WatchlistHit: Attack,
 	anomaly.ImpossibleTravel: Attack, anomaly.LoginCountry: Attack,
 	anomaly.NewAdminSource: Admin, anomaly.ConfigChange: Admin,
-	anomaly.Lateral: Spread, anomaly.UploadSpike: Exfil, anomaly.SlowUpload: Exfil, anomaly.NewUploadDest: Exfil,
+	anomaly.Lateral: Spread, anomaly.Outbreak: Infection, anomaly.UploadSpike: Exfil, anomaly.SlowUpload: Exfil, anomaly.NewUploadDest: Exfil,
 	anomaly.Compromised: Infection, anomaly.Beacon: Infection, anomaly.DNSTunnel: Infection, anomaly.IntelContact: Infection,
 }
 
@@ -96,7 +96,11 @@ func keys(a store.Anomaly) (actors, victims []string) {
 		}
 	}
 	switch a.Kind {
-	case anomaly.PortScan, anomaly.HostSweep, anomaly.UploadSpike, anomaly.SlowUpload, anomaly.NewUploadDest, anomaly.Lateral, anomaly.Compromised, anomaly.DNSTunnel:
+	case anomaly.Outbreak:
+		for _, ip := range strings.Split(str("ips"), ", ") {
+			add(&actors, cleanIP(ip))
+		}
+	case anomaly.PortScan, anomaly.HostSweep, anomaly.ServiceBrute, anomaly.UploadSpike, anomaly.SlowUpload, anomaly.NewUploadDest, anomaly.Lateral, anomaly.Compromised, anomaly.DNSTunnel:
 		add(&actors, cleanIP(a.Entity))
 	case anomaly.Beacon:
 		add(&actors, cleanIP(a.Entity))

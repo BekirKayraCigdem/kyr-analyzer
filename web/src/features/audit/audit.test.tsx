@@ -52,7 +52,7 @@ describe("İşlem kaydı", () => {
     expect(rows[2]).toHaveTextContent("Sunucu konsolu");
   });
 
-  it("süzgeçler sorguya gider, daha eskiler imleçle eklenir", async () => {
+  it("filtreler sorguya gider, daha eskiler imleçle eklenir", async () => {
     const calls = setup();
     await screen.findAllByTestId("audit-row");
     fireEvent.click(screen.getByRole("button", { name: "Daha eskileri göster" }));

@@ -41,7 +41,7 @@ describe("Web kullanımı", () => {
     expect(within(users).getByRole("button", { name: "pc7" })).toBeInTheDocument(); // adı bilinen cihaz, IP altında
     fireEvent.click(within(users).getByRole("button", { name: "Ayşe Yılmaz" }));
     await waitFor(() => expect(screen.getByTestId("loc")).toHaveTextContent("who=ayse"));
-    fireEvent.click(screen.getByRole("button", { name: "ornek.com süzgecini kaldır" }));
+    fireEvent.click(screen.getByRole("button", { name: "ornek.com filtresini kaldır" }));
     await waitFor(() => expect(screen.getByTestId("loc")).not.toHaveTextContent("site="));
   });
 
@@ -76,7 +76,7 @@ describe("Web kullanımı", () => {
     expect(calls.some((u) => u.startsWith("/api/web/bytes"))).toBe(false);
   });
 
-  it("tam adresleri süzgeçle birlikte ister", async () => {
+  it("tam adresleri filtrele birlikte ister", async () => {
     const calls = setup(FULL, "/web?tab=urls&who=ayse");
     expect(await screen.findByText("ornek.com/spor")).toBeInTheDocument();
     expect(calls.find((u) => u.startsWith("/api/web/urls"))).toContain("who=ayse");

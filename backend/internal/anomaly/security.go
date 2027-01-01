@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,8 @@ const (
 	WatchlistHit  = "watchlist_hit"
 	IntelContact  = "intel_contact" // yerel cihaz tehdit listesindeki bir adrese bağlandı
 	IntelInbound  = "intel_inbound" // tehdit listesindeki bir adres içeri ulaştı
+	Outbreak      = "outbreak"      // aynı zararlı birden çok yerel cihazda
+	ServiceBrute  = "service_brute" // yayındaki giriş servisine dışarıdan art arda deneme
 	NewExposure   = "new_exposure"  // sunucu ya da güvenlik duvarı internetten yeni bir portta yanıt verdi
 	beaconWindow  = 3 * time.Hour
 	beaconHistory = 72 * time.Hour
@@ -57,6 +60,52 @@ func passedThreats(ctx context.Context, src Source, now time.Time, _ Limits) ([]
 			sev = Critical
 		}
 		out = append(out, signal(ThreatPassed, sev, s, float64(s.Count), 0, map[string]any{"target": s.Target, "source": s.Extra, "targets": s.Distinct}))
+	}
+	return out, err
+}
+
+const (
+	outbreakWindow = 6 * time.Hour
+	outbreakHosts  = 3
+	serviceDays    = 3 // bu kadar gündür görülen adres (izleme servisi, iş ortağı) saldırgan sayılmaz
+)
+
+func outbreaks(ctx context.Context, src Source, now time.Time, _ Limits) ([]Finding, error) {
+	list, err := src.Outbreaks(ctx, now.Add(-outbreakWindow), now, outbreakHosts)
+	var out []Finding
+	for _, s := range list {
+		sev := Medium
+		switch {
+		case s.Passed > 0 && s.Extra == "virus":
+			sev = Critical
+		case s.Passed > 0, s.Distinct >= 10:
+			sev = High
+		}
+		f := signal(Outbreak, sev, s, float64(s.Distinct), outbreakHosts, map[string]any{"ips": s.Target, "attempts": s.Count, "passed": s.Passed})
+		out = append(out, f)
+	}
+	return out, err
+}
+
+func serviceGuesses(ctx context.Context, src Source, now time.Time, l Limits) ([]Finding, error) {
+	min := 12 * l.Logins
+	list, err := src.ServiceGuesses(ctx, now.Add(-window), now, min)
+	seen := map[string]bool{}
+	var out []Finding
+	for _, g := range list { // en çok denenen hedef önce gelir
+		if seen[g.Devid+"|"+g.Src] {
+			continue
+		}
+		seen[g.Devid+"|"+g.Src] = true
+		sev := Medium
+		switch {
+		case g.Days >= serviceDays:
+			sev = Low
+		case g.Sessions >= uint64(10*min):
+			sev = High
+		}
+		out = append(out, Finding{Kind: ServiceBrute, Devid: g.Devid, Entity: g.Src, Severity: sev, Score: float64(g.Sessions), Observed: float64(g.Sessions), Expected: float64(min),
+			Details: map[string]any{"target": g.Dst, "ports": strconv.Itoa(int(g.Port)), "days": g.Days}})
 	}
 	return out, err
 }
@@ -312,7 +361,11 @@ func Entities(list []store.Anomaly, threats []store.ThreatIP, limit int) []Entit
 			continue
 		}
 		seen := map[string]bool{}
-		for _, ip := range []string{a.Entity, detail(a, "peer")} {
+		ips := []string{a.Entity, detail(a, "peer")}
+		if a.Kind == UploadSpike && a.Severity == Low {
+			ips = ips[:1] // herkesin kullandığı kurum riskli adres değildir
+		}
+		for _, ip := range ips {
 			e := at(ip)
 			if e == nil || seen[e.IP] {
 				continue

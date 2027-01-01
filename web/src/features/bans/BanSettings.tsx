@@ -11,7 +11,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { toast } from "../../components/ui/toaster";
 import { useT } from "../../i18n";
 import { translateServerMessage } from "../../i18n/serverMessages";
-import { kindTitle } from "../anomalies/anomaly";
+import { kindFull } from "../anomalies/anomaly";
 import { BANS_KEY, HOURS, type BanConfig, type Scope, type ScopeRule } from "./bans";
 import { hoursLabel } from "./BanForm";
 
@@ -35,7 +35,7 @@ function ScopeBox({ scope, rule, kinds, onChange }: { scope: Scope; rule: ScopeR
         {kinds.map((k) => (
           <label key={k} className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={rule.kinds.includes(k)} onChange={(e) => onChange({ ...rule, kinds: e.target.checked ? [...rule.kinds, k] : rule.kinds.filter((x) => x !== k) })} />
-            <span>{kindTitle(k, t)}{k === "password_spray" && <span className="block text-xs text-muted">{t("bans.sprayHint")}</span>}</span>
+            <span>{kindFull(k, t)}{k === "password_spray" && <span className="block text-xs text-muted">{t("bans.sprayHint")}</span>}{k === "beacon" && scope === "public" && <span className="block text-xs text-muted">{t("bans.beaconHint")}</span>}</span>
           </label>
         ))}
       </fieldset>
@@ -65,7 +65,7 @@ export function BanSettings({ config, kinds }: { config: BanConfig; kinds: Recor
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {(["public", "local"] as const).map((s) => <ScopeBox key={s} scope={s} rule={c[s]} kinds={kinds[s]} onChange={(r) => setC({ ...c, [s]: r })} />)}
         <Panel title={t("bans.more")} description={t("bans.more.desc")} testId="ban-rule-more" bodyClassName="grid content-start gap-4 p-4">
-          {(["incidents", "attacks"] as const).map((k) => (
+          {(["incidents", "attacks", "intel", "networks"] as const).map((k) => (
             <label key={k} className="flex items-start gap-3 text-sm">
               <Switch className="mt-0.5" checked={c[k]} onCheckedChange={(v) => setC({ ...c, [k]: v })} />
               <span><span className="block font-medium">{t(`bans.rule.${k}`)}</span><span className="text-xs text-muted">{t(`bans.rule.${k}.help`)}</span></span>
