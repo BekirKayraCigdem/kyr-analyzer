@@ -297,6 +297,7 @@ func NewRouter(o Options) http.Handler {
 	route("POST", "/api/directory/test", hf(s.directoryTest), adminOnly)
 	route("POST", "/api/directory/sync", hf(s.directorySync), adminOnly)
 	route("GET", "/api/risk/entities", hf(s.riskEntities), authed)
+	route("GET", "/api/risk/hosts", hf(s.riskHosts), authed)
 	route("GET", "/api/security/list", hf(s.securityList), authed)
 	route("POST", "/api/security/list", hf(s.securityAdd), adminOnly)
 	route("DELETE", "/api/security/list/{id}", hf(s.securityDelete), adminOnly)

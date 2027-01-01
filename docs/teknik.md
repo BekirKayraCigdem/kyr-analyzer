@@ -170,6 +170,7 @@ Servisler: `kyr-api` (`127.0.0.1:8080`, dışarı açık değil) ve Caddy (`WEB_
 | `GET /api/uploads/detail` | Tek cihazın (`ip`) günlük gönderimi ve hedefleri (en çok 50) |
 | `GET /api/uploads/files` | Dışarıya gönderilen ya da engellenen dosyaların DLP, dosya süzgeci ve uygulama denetimi kayıtları (en çok 500, yeniden eskiye; isteğe bağlı `ip`) |
 | `GET /api/attackers` | İnternetten saldıran adresler (en çok 3000, en tehlikeli önce): yöntem (`exploit`, `password`, `scan`, `probe`), ulaştığı yer (`login`, `passed`, `service` ya da boş), denenen port, hesap ve imzalar, engel ve tehdit listesi durumu (`days`: 7, 30 ya da 90; `devid`). `total` ve `counts` listelenmeyenler dahil sayılar, `more` bundan da çok olduğu, `skipped` bilerek listelenmeyenlerdir |
+| `GET /api/risk/hosts` | Yerel cihazlar, risk puanına göre (en çok 1000): puanın nedenleri (`reasons`: `incident`, `anomaly`, `exposed`, `threats`), açık olayları, bulguları, internete açık servisleri ve dışarı gönderdiği veri (`days`: 7, 30 ya da 90; `devid`). `total` ve `counts` listelenmeyenler dahildir |
 | `GET /api/attackers/detail` | Tek adresin (`ip`) günlük denemeleri, hedefleri (en çok 50), imzaları ve denediği hesaplar |
 | `GET /api/exposed` | İnternetten ulaşılabilen servisler (`days`: 7, 30 ya da 90; `devid`) |
 | `GET /api/changes` | Güvenlik duvarında yapılan ayar değişiklikleri, yeniden eskiye. Süzgeç: `user`, `category`, `action`, `path`, `obj`, `q`; sayfalama `before` ve `limit` (en çok 1000) ile. İlk sayfada `totals` ve `users` de gelir |
@@ -559,6 +560,23 @@ Güvenlik duvarının internetten içeri geçirdiği TCP/UDP bağlantılarından
 - **Listelenmeyenler:** asla engellenmeyecekler listesi ve güvenlik duvarlarının adresleri. Yalnız engellenen paketi olan adreslerden, yerel cihazların bağlandıkları ve başarılı giriş yapılanlar da çıkarılır. Web ve DNS gibi sunucu portlarından yüksek porta gelen engellenmiş paketler geç kalmış yanıttır, hiç sayılmaz.
 - **Ağ görünümü:** listelenen adresler /24 (IPv6'da /48) ağlarına toplanır; yönetici ağı tek seferde engelleyebilir.
 - Ayrıntıdaki hedefler ham loglardan, adresin son görüldüğü 3 günden okunur. Port ve hedef sayısı adres başına en çok 100 sayılır.
+
+## Riskli iç cihazlar
+
+Ağdaki bilgisayar ve sunucuları, önce hangisine bakılacağını söyleyecek biçimde sıralar. Yeni tablo tutmaz; hesap `internal/hostrisk` paketindedir ve her istekte olay, bulgu, dışa açık servis, tehdit ve gönderim özetlerinden yapılır. Yalnız özel adresler ve internete servis açan sunucular listelenir.
+
+| Neden | Puan |
+|---|---|
+| Açık olay (cihaz olayı yapan ya da etkilenen taraf) | düşük 12, orta 28, yüksek 60, kritik 80 |
+| Açık bir olaya girmemiş bulgu (türü başına en ağırı) | düşük 8, orta 20, yüksek 40, kritik 65; kendiliğinden bittiyse bunun %40'ı |
+| İnternete açık servis (en ağırı) | düşük 5, orta 15, yüksek 30 |
+| Cihazdan çıkan saldırı ya da zararlı kaydı | sayıya ve öneme göre en çok 25 |
+| Cihaza ulaşan, engellenmeyen saldırı | 20 |
+
+- Puanlar `100 × (1 − ∏(1 − p/100))` ile birleşir. 60 ve üstü yüksek, 25 ve üstü ortadır.
+- Açık olaydaki bulgular gösterilir ama yeniden puanlanmaz. Kapanan olaydaki ve yanlış alarm işaretli bulgular hiç sayılmaz.
+- Yalnız saldırı hedefi olmak neden değildir: internete açık her sunucu sürekli yoklanır.
+- Cihaz adresiyle tanınır. Şubelerde aynı iç adres kullanılıyorsa üst çubuktan tek güvenlik duvarı seçin.
 
 ## Değişiklik geçmişi
 

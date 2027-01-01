@@ -50,6 +50,7 @@ Sonraki güncellemeler **Güncelleme** sayfasından kurulur. Yeni sürüm düzg�
 | **Olaylar** | İlişkili bulgular zaman çizelgesi, sorumlu, notlar ve PDF ile tek olayda toplanır; saldırı tek yerden izlenir |
 | **Kural temizliği** | Loglara göre kullanılmayan, fazla geniş ve az kullanılan güvenlik duvarı kuralları; yalnız gösterir, güvenlik duvarını değiştirmez |
 | **Saldırganlar** | Ağa internetten saldıran adresler, yöntemleri (bilinen saldırı, parola denemesi, tarama) ve nereye ulaşabildikleri; ağa göre toplanır, aynı sayfadan engellenir |
+| **Riskli iç cihazlar** | Bilgisayar ve sunucular; olay, bulgu, internete açık servis ve saldırı kayıtlarından çıkan, nedenini de gösteren risk puanına göre sıralı |
 | **Hesap güvenliği** | VPN'e ve güvenlik duvarının yönetimine giren hesaplar, ülkeleri, giriş saatleri ve risk puanları; iki uzak ülkeden, yeni ülkeden ya da alışılmadık saatte girişte uyarı |
 | **Güvenlik durumu** | 0-100 arası tek puan, puanı neyin ne kadar düşürdüğü, günlük geçmişi, güvenlik duvarı başına puan ve önce bakılacaklar |
 | **Veri sızıntısı** | Hangi cihazın hangi kuruma, hangi yolla ne kadar veri gönderdiği, gönderilen ya da engellenen dosyalar; yeni kuruma büyük gönderimde ve güne yayılmış gönderimde uyarı |

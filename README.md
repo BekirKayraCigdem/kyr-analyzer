@@ -50,6 +50,7 @@ Later updates are installed from the **Update** page. If a new version does not 
 | **Incidents** | Related findings are grouped into one incident with a timeline, assignee, notes and a PDF, so an attack is followed in one place |
 | **Rule cleanup** | Firewall rules that are unused, too broad or rarely used, worked out from the logs; read only, nothing is changed on the firewall |
 | **Attackers** | Internet addresses attacking the network, by method (known attack, password guessing, scanning) and how far they got, grouped by network and bannable from the same page |
+| **Internal hosts at risk** | Computers and servers ranked by a risk score that shows its reasons: incidents, findings, services open to the internet and attack records |
 | **Account security** | Accounts signing in to the VPN and firewall administration, their countries, hours and risk score, with alerts for sign-ins from two distant countries, a new country or an unusual hour |
 | **Security posture** | One score from 0 to 100, exactly what lowers it and by how much, its daily history, a score per firewall, and what to look at first |
 | **Data leaks** | Which devices send how much data to which organizations and how, uploaded or blocked files, with alerts for large uploads to a new destination and uploads spread over the day |

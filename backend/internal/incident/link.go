@@ -142,6 +142,18 @@ func keys(a store.Anomaly) (actors, victims []string) {
 	return actors, victims
 }
 
+// Addresses bulguyla ilgili adreslerdir: işi yapanlar ve başarılı saldırının hedefleri.
+func Addresses(a store.Anomaly) []string {
+	actors, victims := keys(a)
+	var out []string
+	for _, k := range slices.Concat(actors, victims) {
+		if !strings.HasPrefix(k, userKey) && !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // near iki aralığın arasındaki boşluk gap'i aşmıyorsa doğrudur.
 func near(aFrom, aTo, bFrom, bTo time.Time, gap time.Duration) bool {
 	return aFrom.Sub(bTo) <= gap && bFrom.Sub(aTo) <= gap
